@@ -16,6 +16,7 @@ import (
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 
@@ -143,14 +144,14 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 		WithdrawCredentials: validator.Validator.WithdrawalCredentials,
 		TabView:             tabView,
 		ElectraIsActive:     specs.ElectraForkEpoch != nil && uint64(chainState.CurrentEpoch()) >= *specs.ElectraForkEpoch,
-		ShowPQKeys:          specs.Eip8450ForkEpoch != nil && uint64(chainState.CurrentEpoch()) >= *specs.Eip8450ForkEpoch,
 	}
 
-	if pqKeys, changeEpoch := services.GlobalBeaconService.GetBeaconIndexer().GetValidatorPQKeys(validator.Index); pqKeys != nil {
-		pageData.PQKeysRegistered = true
-		pageData.XMSSPublicKey = pqKeys.XMSSPublicKey[:]
-		pageData.VRFRoot = pqKeys.VRFRoot[:]
-		pageData.PQKeyChangeEpoch = uint64(changeEpoch)
+	if chainState.IsPqEnabled(chainState.CurrentEpoch()) {
+		pageData.XMSSPublicKey = validator.Validator.PublicKey[pq.DepositPrefixSize:]
+
+		if _, vrfRoot, found := services.GlobalBeaconService.GetBeaconIndexer().GetValidatorXMSSKeys(validator.Index); found {
+			pageData.VRFRoot = vrfRoot[:]
+		}
 	}
 
 	// The actual balance is only available while a recent epoch state is loaded; right
