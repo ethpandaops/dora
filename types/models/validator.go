@@ -92,6 +92,9 @@ type ValidatorPageDataBlock struct {
 	Status       uint64    `json:"status"`
 	BlockRoot    string    `json:"block_root"`
 	Graffiti     []byte    `json:"graffiti"`
+	UpgradeLink  string    `json:"upgrade_link"`
+	UpgradeTitle string    `json:"upgrade_title"`
+	UpgradeIcon  string    `json:"upgrade_icon"`
 }
 
 type ValidatorPageDataAttestation struct {
