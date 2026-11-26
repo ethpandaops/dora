@@ -1,11 +1,11 @@
 package handlers
 
 import (
-	"context"
-
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+
+	"github.com/ethpandaops/dora/services"
 )
 
-func electedAggregators(_ context.Context, _ phase0.Slot) [][]phase0.ValidatorIndex {
-	return nil
+func electedAggregators(slot phase0.Slot) [][]phase0.ValidatorIndex {
+	return services.GlobalBeaconService.GetBeaconIndexer().GetAggregationCommittees(slot)
 }
