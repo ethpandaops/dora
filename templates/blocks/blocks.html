@@ -145,7 +145,7 @@
                       {{ else if not $slot.Synchronized }}
                         <span class="badge rounded-pill text-bg-secondary">?</span>
                       {{ else if eq $slot.Status 0 }}
-                        <span class="badge rounded-pill text-bg-warning">Missed</span>
+                        <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeWindow $slot.Slot $slot.Proposer }}
                       {{ else }}
                         <span class="badge rounded-pill text-bg-dark {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-html="true" data-bs-title="{{ formatSlotStatusTooltip $slot.Status $slot.PayloadStatus }}">Unknown</span>
                       {{ end }}

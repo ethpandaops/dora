@@ -42,6 +42,7 @@ type ChainService struct {
 	validatorNames        *ValidatorNames
 	builderNames          *BuilderNames
 	buildoorInventory     *BuildoorInventory
+	upgradoorMaintenance  *UpgradoorMaintenance
 	depositIndexer        *syscontracts.DepositIndexer
 	consolidationIndexer  *syscontracts.ConsolidationIndexer
 	withdrawalIndexer     *syscontracts.WithdrawalIndexer
@@ -74,6 +75,7 @@ func InitChainService(ctx context.Context, logger logrus.FieldLogger) {
 	validatorNames := NewValidatorNames(ctx, beaconIndexer, chainState)
 	builderNames := NewBuilderNames(ctx, beaconIndexer, chainState)
 	buildoorInventory := NewBuildoorInventory(ctx)
+	upgradoorMaintenance := NewUpgradoorMaintenance(ctx)
 	mevRelayIndexer := mevrelay.NewMevIndexer(ctx, logger.WithField("service", "mev-relay"), beaconIndexer, chainState)
 	snooperManager := snooper.NewSnooperManager(ctx, logger.WithField("service", "snooper-manager"), beaconIndexer)
 	ensResolver := NewEnsResolver(ctx, logger.WithField("service", "ens-resolver"), executionPool)
@@ -82,17 +84,18 @@ func InitChainService(ctx context.Context, logger logrus.FieldLogger) {
 	beaconIndexer.SetExecutionTimeProvider(snooper.NewExecutionTimeProvider(snooperManager.GetCache()))
 
 	GlobalBeaconService = &ChainService{
-		ctx:               ctx,
-		logger:            logger,
-		consensusPool:     consensusPool,
-		executionPool:     executionPool,
-		beaconIndexer:     beaconIndexer,
-		validatorNames:    validatorNames,
-		builderNames:      builderNames,
-		buildoorInventory: buildoorInventory,
-		mevRelayIndexer:   mevRelayIndexer,
-		snooperManager:    snooperManager,
-		ensResolver:       ensResolver,
+		ctx:                  ctx,
+		logger:               logger,
+		consensusPool:        consensusPool,
+		executionPool:        executionPool,
+		beaconIndexer:        beaconIndexer,
+		validatorNames:       validatorNames,
+		builderNames:         builderNames,
+		buildoorInventory:    buildoorInventory,
+		upgradoorMaintenance: upgradoorMaintenance,
+		mevRelayIndexer:      mevRelayIndexer,
+		snooperManager:       snooperManager,
+		ensResolver:          ensResolver,
 	}
 }
 
@@ -384,6 +387,7 @@ func (cs *ChainService) StartService() error {
 
 	cs.builderNames.StartUpdater()
 	cs.buildoorInventory.StartUpdater()
+	cs.upgradoorMaintenance.StartUpdater()
 
 	// start chain indexer
 	cs.beaconIndexer.StartIndexer()

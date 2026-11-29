@@ -28,7 +28,7 @@
                   {{ if eq $block.Slot 0 }}
                     <span class="badge rounded-pill text-bg-info">Genesis</span>
                   {{ else if eq .Status 0 }}
-                    <span class="badge rounded-pill text-bg-warning">Missed</span>
+                    <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeWindow $block.Slot $.Index }}
                   {{ else if eq .Status 1 }}
                     <span class="badge rounded-pill text-bg-success">Proposed</span>
                   {{ else if eq .Status 2 }}
