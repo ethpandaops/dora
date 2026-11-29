@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"html"
 	"html/template"
+	"net/url"
 )
 
 type UpgradeWindow struct {
 	Host   string
+	URL    string
 	Work   string
 	Open   bool
 	Failed bool
@@ -40,5 +42,12 @@ func FormatUpgradeWindow(slot uint64, proposer uint64) template.HTML {
 		title += " (the upgrade failed)"
 	}
 
-	return template.HTML(fmt.Sprintf(`<i class="fas fa-wrench text-info ms-1" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="%s"></i>`, html.EscapeString(title)))
+	icon := fmt.Sprintf(`<i class="fas fa-wrench text-info ms-1" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="%s"></i>`, html.EscapeString(title))
+	if w.URL == "" {
+		return template.HTML(icon)
+	}
+
+	link := fmt.Sprintf("%s/?host=%s&view=history", w.URL, url.QueryEscape(w.Host))
+
+	return template.HTML(fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>`, html.EscapeString(link), icon))
 }

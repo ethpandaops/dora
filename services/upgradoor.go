@@ -139,7 +139,7 @@ func (u *UpgradoorMaintenance) Lookup(slot uint64, proposer uint64) *utils.Upgra
 
 		for _, r := range w.Validators {
 			if proposer >= r.Start && proposer < r.End {
-				return &utils.UpgradeWindow{Host: w.Host, Work: w.Work, Open: w.Open, Failed: w.Failed}
+				return &utils.UpgradeWindow{Host: w.Host, URL: u.url, Work: w.Work, Open: w.Open, Failed: w.Failed}
 			}
 		}
 	}
