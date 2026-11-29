@@ -524,6 +524,8 @@ func buildIndexPageRecentSlotsData(ctx context.Context, pageData *models.IndexPa
 			}
 			if dbSlot.Status > 0 {
 				slotData.HasBuilder, slotData.BuilderIndex, slotData.BuilderName, slotData.BuilderURL = resolveBuildSource(dbSlot.BuilderIndex)
+			} else if link, title, ok := utils.UpgradeWindowLink(slot, dbSlot.Proposer); ok {
+				slotData.UpgradeLink, slotData.UpgradeTitle = link, title
 			}
 			pageData.RecentSlots = append(pageData.RecentSlots, slotData)
 			blockCount++

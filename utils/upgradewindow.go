@@ -18,14 +18,14 @@ type UpgradeWindow struct {
 
 var UpgradeWindowLookup func(slot uint64, proposer uint64) *UpgradeWindow
 
-func FormatUpgradeWindow(slot uint64, proposer uint64) template.HTML {
+func UpgradeWindowLink(slot uint64, proposer uint64) (link string, title string, ok bool) {
 	if UpgradeWindowLookup == nil {
-		return ""
+		return "", "", false
 	}
 
 	w := UpgradeWindowLookup(slot, proposer)
 	if w == nil {
-		return ""
+		return "", "", false
 	}
 
 	work := "an upgrade"
@@ -38,19 +38,31 @@ func FormatUpgradeWindow(slot uint64, proposer uint64) template.HTML {
 		work = "a reboot"
 	}
 
-	title := fmt.Sprintf("Expected downtime: upgradoor was running %s on %s", work, w.Host)
+	title = fmt.Sprintf("Expected downtime: upgradoor was running %s on %s", work, w.Host)
 	if w.Failed {
 		title += " (the upgrade failed)"
 	}
 
-	icon := fmt.Sprintf(`<i class="fas fa-wrench text-info ms-1" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="%s"></i>`, html.EscapeString(title))
-	if w.URL == "" {
-		return template.HTML(icon)
+	switch {
+	case w.URL == "":
+	case w.Lease != "":
+		link = fmt.Sprintf("%s/#lease/%s", w.URL, url.PathEscape(w.Lease))
+	default:
+		link = fmt.Sprintf("%s/?host=%s&view=history", w.URL, url.QueryEscape(w.Host))
 	}
 
-	link := fmt.Sprintf("%s/?host=%s&view=history", w.URL, url.QueryEscape(w.Host))
-	if w.Lease != "" {
-		link = fmt.Sprintf("%s/#lease/%s", w.URL, url.PathEscape(w.Lease))
+	return link, title, true
+}
+
+func FormatUpgradeWindow(slot uint64, proposer uint64) template.HTML {
+	link, title, ok := UpgradeWindowLink(slot, proposer)
+	if !ok {
+		return ""
+	}
+
+	icon := fmt.Sprintf(`<i class="fas fa-wrench text-info ms-1" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="%s"></i>`, html.EscapeString(title))
+	if link == "" {
+		return template.HTML(icon)
 	}
 
 	return template.HTML(fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>`, html.EscapeString(link), icon))

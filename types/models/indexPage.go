@@ -104,6 +104,8 @@ type IndexPageDataSlots struct {
 	BuilderName   string                    `json:"builder_name"`
 	BuilderURL    string                    `json:"builder_url"`
 	Safe          bool                      `json:"safe"`
+	UpgradeLink   string                    `json:"upgrade_link"`
+	UpgradeTitle  string                    `json:"upgrade_title"`
 	BlockRoot     []byte                    `json:"block_root" ssz-size:"32"`
 	ParentRoot    []byte                    `json:"parent_root" ssz-size:"32"`
 	ForkGraph     []*IndexPageDataForkGraph `json:"fork_graph"`
