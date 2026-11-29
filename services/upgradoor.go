@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -15,7 +16,10 @@ import (
 
 var logger_upgradoor = logrus.StandardLogger().WithField("module", "upgradoor_maintenance")
 
-const upgradoorMaintenanceWindow = 14 * 24 * time.Hour
+const (
+	upgradoorMaintenanceWindow = 14 * 24 * time.Hour
+	upgradoorMaxResponseBytes  = 8 << 20
+)
 
 type UpgradoorMaintenance struct {
 	ctx             context.Context
@@ -104,7 +108,7 @@ func (u *UpgradoorMaintenance) refresh() error {
 	}
 
 	var body upgradoorMaintenanceResponse
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, upgradoorMaxResponseBytes)).Decode(&body); err != nil {
 		return fmt.Errorf("decode: %w", err)
 	}
 
