@@ -32,6 +32,7 @@ type upgradoorRange struct {
 }
 
 type upgradoorWindow struct {
+	Lease      string           `json:"lease"`
 	Host       string           `json:"host"`
 	Validators []upgradoorRange `json:"validators"`
 	FromSlot   *uint64          `json:"fromSlot"`
@@ -139,7 +140,7 @@ func (u *UpgradoorMaintenance) Lookup(slot uint64, proposer uint64) *utils.Upgra
 
 		for _, r := range w.Validators {
 			if proposer >= r.Start && proposer < r.End {
-				return &utils.UpgradeWindow{Host: w.Host, URL: u.url, Work: w.Work, Open: w.Open, Failed: w.Failed}
+				return &utils.UpgradeWindow{Lease: w.Lease, Host: w.Host, URL: u.url, Work: w.Work, Open: w.Open, Failed: w.Failed}
 			}
 		}
 	}

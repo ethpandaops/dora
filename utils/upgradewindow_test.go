@@ -16,7 +16,7 @@ func TestFormatUpgradeWindow(t *testing.T) {
 		if slot != 10 {
 			return nil
 		}
-		return &UpgradeWindow{Host: "prysm-geth-1", URL: "https://upgradoor.example", Work: "image"}
+		return &UpgradeWindow{Lease: "ls-1", Host: "prysm-geth-1", URL: "https://upgradoor.example", Work: "image"}
 	}
 
 	if got := FormatUpgradeWindow(11, 1); got != "" {
@@ -25,7 +25,7 @@ func TestFormatUpgradeWindow(t *testing.T) {
 
 	got := string(FormatUpgradeWindow(10, 1))
 	for _, want := range []string{
-		`href="https://upgradoor.example/?host=prysm-geth-1&amp;view=history"`,
+		`href="https://upgradoor.example/#lease/ls-1"`,
 		"a container upgrade on prysm-geth-1",
 		"fa-wrench",
 	} {

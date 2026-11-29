@@ -8,6 +8,7 @@ import (
 )
 
 type UpgradeWindow struct {
+	Lease  string
 	Host   string
 	URL    string
 	Work   string
@@ -48,6 +49,9 @@ func FormatUpgradeWindow(slot uint64, proposer uint64) template.HTML {
 	}
 
 	link := fmt.Sprintf("%s/?host=%s&view=history", w.URL, url.QueryEscape(w.Host))
+	if w.Lease != "" {
+		link = fmt.Sprintf("%s/#lease/%s", w.URL, url.PathEscape(w.Lease))
+	}
 
 	return template.HTML(fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener noreferrer">%s</a>`, html.EscapeString(link), icon))
 }
