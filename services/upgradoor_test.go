@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -23,7 +24,7 @@ func TestUpgradoorMaintenanceWindows(t *testing.T) {
 	slot := func(s uint64) *uint64 { return &s }
 	validators := []upgradoorRange{{Start: 100, End: 200}, {Start: 500, End: 600}}
 	finished := upgradoorWindow{Lease: "done", Host: "prysm-geth-1", Validators: validators, FromSlot: slot(10), ToSlot: slot(20), Work: "image"}
-	open := upgradoorWindow{Lease: "open", Host: "prysm-geth-1", Validators: validators, FromSlot: slot(50), Open: true, Work: "reboot"}
+	open := upgradoorWindow{Lease: "open", Host: "prysm-geth-1", Validators: validators, FromSlot: slot(50), ToSlot: slot(55), Open: true, Work: "reboot"}
 
 	marked := func(u *UpgradoorMaintenance, s uint64, proposer uint64) bool {
 		_, title, _ := u.Windows(ctx, s, s, nil).Marker(s, proposer)
@@ -37,6 +38,7 @@ func TestUpgradoorMaintenanceWindows(t *testing.T) {
 	require.Nil(t, u.Windows(ctx, 0, 100, nil))
 
 	u.url = "https://upgradoor.example"
+	u.refreshInterval = time.Minute
 	u.apply([]upgradoorWindow{finished, open})
 	require.Len(t, u.pending, 1)
 	require.True(t, marked(u, 15, 150))
@@ -44,6 +46,13 @@ func TestUpgradoorMaintenanceWindows(t *testing.T) {
 	require.False(t, marked(u, 15, 250))
 	require.False(t, marked(u, 9, 150))
 	require.False(t, marked(u, 21, 150))
+	require.True(t, marked(u, 60, 150))
+
+	u.refreshed = time.Now().Add(-upgradoorStaleRefreshes*u.refreshInterval - time.Second)
+	require.True(t, marked(u, 55, 150))
+	require.False(t, marked(u, 60, 150))
+
+	u.refreshed = time.Now()
 	require.True(t, marked(u, 60, 150))
 
 	link, title, icon := u.Windows(ctx, 0, 100, nil).Marker(15, 150)
@@ -61,6 +70,7 @@ func TestUpgradoorMaintenanceWindows(t *testing.T) {
 
 	restarted := NewUpgradoorMaintenance(ctx)
 	restarted.url = u.url
+	restarted.refreshInterval = u.refreshInterval
 	restarted.apply(nil)
 	require.True(t, marked(restarted, 15, 150))
 	require.False(t, marked(restarted, 60, 150))

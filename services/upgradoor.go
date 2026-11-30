@@ -22,6 +22,10 @@ var logger_upgradoor = logrus.StandardLogger().WithField("module", "upgradoor_ma
 const (
 	upgradoorMaintenanceWindow = 14 * 24 * time.Hour
 	upgradoorMaxResponseBytes  = 8 << 20
+
+	// upgradoorStaleRefreshes is the number of refresh intervals without a
+	// successful refresh after which open windows are treated as closed.
+	upgradoorStaleRefreshes = 5
 )
 
 type UpgradoorMaintenance struct {
@@ -32,6 +36,7 @@ type UpgradoorMaintenance struct {
 	pendingMutex sync.RWMutex
 	pending      []upgradoorWindow
 	stored       map[string]struct{}
+	refreshed    time.Time
 }
 
 type UpgradeWindows struct {
@@ -150,7 +155,7 @@ func (u *UpgradoorMaintenance) apply(reported []upgradoorWindow) {
 		case w.FromSlot == nil:
 		case ok:
 			stored[w.Lease] = struct{}{}
-		case w.Lease != "" && !w.Open && w.ToSlot != nil:
+		case w.Lease != "" && !w.Open && w.ToSlot != nil && len(w.Validators) > 0:
 			finished = append(finished, w)
 		default:
 			pending = append(pending, w)
@@ -170,6 +175,7 @@ func (u *UpgradoorMaintenance) apply(reported []upgradoorWindow) {
 	u.pendingMutex.Lock()
 	u.pending = pending
 	u.stored = stored
+	u.refreshed = time.Now()
 	u.pendingMutex.Unlock()
 }
 
@@ -238,15 +244,19 @@ func (u *UpgradoorMaintenance) Windows(ctx context.Context, minSlot uint64, maxS
 	u.pendingMutex.RLock()
 	defer u.pendingMutex.RUnlock()
 
+	// An open window is only open-ended while upgradoor keeps confirming it.
+	// Without recent refreshes it ends at the last slot upgradoor reported.
+	stale := time.Since(u.refreshed) > upgradoorStaleRefreshes*u.refreshInterval
+
 	for i := range u.pending {
 		w := &u.pending[i]
 		if *w.FromSlot > maxSlot {
 			continue
 		}
 
-		span := upgradeSpan{lease: w.Lease, host: w.Host, work: w.Work, failed: w.Failed, open: w.Open, fromSlot: *w.FromSlot}
+		span := upgradeSpan{lease: w.Lease, host: w.Host, work: w.Work, failed: w.Failed, open: w.Open && !stale, fromSlot: *w.FromSlot}
 
-		if !w.Open {
+		if !span.open {
 			if w.ToSlot == nil || *w.ToSlot+grace < minSlot {
 				continue
 			}
