@@ -6,11 +6,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ethpandaops/dora/db"
+	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/utils"
+	"github.com/jmoiron/sqlx"
 	"github.com/sirupsen/logrus"
 )
 
@@ -28,6 +32,7 @@ type UpgradoorMaintenance struct {
 
 	windowsMutex sync.RWMutex
 	windows      []upgradoorWindow
+	stored       map[string]upgradoorWindow
 }
 
 type upgradoorRange struct {
@@ -65,9 +70,102 @@ func (u *UpgradoorMaintenance) StartUpdater() {
 		u.refreshInterval = time.Minute
 	}
 
+	u.loadStored()
+
 	utils.UpgradeWindowLookup = u.Lookup
 
 	go u.runUpdaterLoop()
+}
+
+func (u *UpgradoorMaintenance) loadStored() {
+	u.stored = map[string]upgradoorWindow{}
+
+	rows, err := db.GetUpgradoorWindows(u.ctx)
+	if err != nil {
+		logger_upgradoor.WithError(err).Warn("loading stored upgradoor maintenance windows failed")
+		return
+	}
+
+	for _, row := range rows {
+		w := upgradoorWindow{Lease: row.Lease, Host: row.Host, FromSlot: &row.FromSlot, ToSlot: &row.ToSlot, Work: row.Work, Failed: row.Failed}
+		if err := json.Unmarshal([]byte(row.Validators), &w.Validators); err != nil {
+			logger_upgradoor.WithError(err).Warnf("stored upgradoor maintenance window %s has unreadable validators", row.Lease)
+			continue
+		}
+
+		u.stored[w.Lease] = w
+		u.windows = append(u.windows, w)
+	}
+}
+
+func (u *UpgradoorMaintenance) store(windows []upgradoorWindow) {
+	rows := make([]*dbtypes.UpgradoorWindow, 0, len(windows))
+
+	for i := range windows {
+		validators, err := json.Marshal(windows[i].Validators)
+		if err != nil {
+			logger_upgradoor.WithError(err).Warnf("encoding upgradoor maintenance window %s failed", windows[i].Lease)
+			return
+		}
+
+		rows = append(rows, &dbtypes.UpgradoorWindow{
+			Lease:      windows[i].Lease,
+			Host:       windows[i].Host,
+			Validators: string(validators),
+			FromSlot:   *windows[i].FromSlot,
+			ToSlot:     *windows[i].ToSlot,
+			Work:       windows[i].Work,
+			Failed:     windows[i].Failed,
+		})
+	}
+
+	err := db.RunDBTransaction(func(tx *sqlx.Tx) error {
+		for _, row := range rows {
+			if err := db.InsertUpgradoorWindow(u.ctx, tx, row); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		logger_upgradoor.WithError(err).Warn("storing upgradoor maintenance windows failed")
+		return
+	}
+
+	for i := range windows {
+		u.stored[windows[i].Lease] = windows[i]
+	}
+}
+
+func (u *UpgradoorMaintenance) merge(reported []upgradoorWindow) []upgradoorWindow {
+	finished := []upgradoorWindow{}
+	merged := make([]upgradoorWindow, 0, len(u.stored)+len(reported))
+
+	for i := range reported {
+		w := reported[i]
+		if _, ok := u.stored[w.Lease]; ok {
+			continue
+		}
+
+		merged = append(merged, w)
+
+		if w.Lease != "" && !w.Open && w.FromSlot != nil && w.ToSlot != nil {
+			finished = append(finished, w)
+		}
+	}
+
+	if len(finished) > 0 {
+		u.store(finished)
+	}
+
+	for _, w := range u.stored {
+		if !slices.ContainsFunc(finished, func(f upgradoorWindow) bool { return f.Lease == w.Lease }) {
+			merged = append(merged, w)
+		}
+	}
+
+	return merged
 }
 
 func (u *UpgradoorMaintenance) runUpdaterLoop() {
@@ -112,8 +210,10 @@ func (u *UpgradoorMaintenance) refresh() error {
 		return fmt.Errorf("decode: %w", err)
 	}
 
+	windows := u.merge(body.Windows)
+
 	u.windowsMutex.Lock()
-	u.windows = body.Windows
+	u.windows = windows
 	u.windowsMutex.Unlock()
 
 	logger_upgradoor.Debugf("upgradoor maintenance refreshed: %d windows", len(body.Windows))
