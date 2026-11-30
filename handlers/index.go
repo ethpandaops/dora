@@ -526,8 +526,8 @@ func buildIndexPageRecentSlotsData(ctx context.Context, pageData *models.IndexPa
 				slotData.HasBuilder, slotData.BuilderIndex, slotData.BuilderName, slotData.BuilderURL = resolveBuildSource(dbSlot.BuilderIndex)
 			}
 			if dbSlot.Status == dbtypes.Missing || dbSlot.Status == dbtypes.Orphaned {
-				if link, title, ok := utils.UpgradeWindowLink(slot, dbSlot.Proposer); ok {
-					slotData.UpgradeLink, slotData.UpgradeTitle = link, title
+				if link, title, icon, ok := utils.UpgradeWindowLink(slot, dbSlot.Proposer); ok {
+					slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = link, title, icon
 				}
 			}
 			pageData.RecentSlots = append(pageData.RecentSlots, slotData)

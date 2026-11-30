@@ -27,7 +27,7 @@ func TestFormatUpgradeWindow(t *testing.T) {
 	for _, want := range []string{
 		`href="https://upgradoor.example/#lease/ls-1"`,
 		"a container upgrade on prysm-geth-1",
-		"fa-wrench",
+		"fa-code-merge",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)
