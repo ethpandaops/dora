@@ -139,13 +139,13 @@
                       {{ else if eq $slot.Status 1 }}
                         <span class="badge rounded-pill text-bg-success {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-html="true" data-bs-title="{{ formatSlotStatusTooltip $slot.Status $slot.PayloadStatus }}">Proposed</span>
                       {{ else if eq $slot.Status 2 }}
-                        <span class="badge rounded-pill text-bg-info {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-html="true" data-bs-title="{{ formatSlotStatusTooltip $slot.Status $slot.PayloadStatus }}">Orphaned</span>{{ formatUpgradeWindow $slot.Slot $slot.Proposer }}
+                        <span class="badge rounded-pill text-bg-info {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-html="true" data-bs-title="{{ formatSlotStatusTooltip $slot.Status $slot.PayloadStatus }}">Orphaned</span>{{ formatUpgradeMarker $slot.UpgradeLink $slot.UpgradeTitle $slot.UpgradeIcon }}
                       {{ else if $slot.Scheduled }}
                         <span class="badge rounded-pill text-bg-secondary">Scheduled</span>
                       {{ else if not $slot.Synchronized }}
                         <span class="badge rounded-pill text-bg-secondary">?</span>
                       {{ else if eq $slot.Status 0 }}
-                        <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeWindow $slot.Slot $slot.Proposer }}
+                        <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeMarker $slot.UpgradeLink $slot.UpgradeTitle $slot.UpgradeIcon }}
                       {{ else }}
                         <span class="badge rounded-pill text-bg-dark {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-html="true" data-bs-title="{{ formatSlotStatusTooltip $slot.Status $slot.PayloadStatus }}">Unknown</span>
                       {{ end }}

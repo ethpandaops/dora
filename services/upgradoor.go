@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,9 +29,26 @@ type UpgradoorMaintenance struct {
 	url             string
 	refreshInterval time.Duration
 
-	windowsMutex sync.RWMutex
-	windows      []upgradoorWindow
-	stored       map[string]upgradoorWindow
+	pendingMutex sync.RWMutex
+	pending      []upgradoorWindow
+	stored       map[string]struct{}
+}
+
+type UpgradeWindows struct {
+	url   string
+	spans []upgradeSpan
+}
+
+type upgradeSpan struct {
+	lease    string
+	host     string
+	work     string
+	failed   bool
+	open     bool
+	fromSlot uint64
+	toSlot   uint64
+	valStart uint64
+	valEnd   uint64
 }
 
 type upgradoorRange struct {
@@ -56,7 +72,7 @@ type upgradoorMaintenanceResponse struct {
 }
 
 func NewUpgradoorMaintenance(ctx context.Context) *UpgradoorMaintenance {
-	return &UpgradoorMaintenance{ctx: ctx}
+	return &UpgradoorMaintenance{ctx: ctx, stored: map[string]struct{}{}}
 }
 
 func (u *UpgradoorMaintenance) StartUpdater() {
@@ -70,102 +86,7 @@ func (u *UpgradoorMaintenance) StartUpdater() {
 		u.refreshInterval = time.Minute
 	}
 
-	u.loadStored()
-
-	utils.UpgradeWindowLookup = u.Lookup
-
 	go u.runUpdaterLoop()
-}
-
-func (u *UpgradoorMaintenance) loadStored() {
-	u.stored = map[string]upgradoorWindow{}
-
-	rows, err := db.GetUpgradoorWindows(u.ctx)
-	if err != nil {
-		logger_upgradoor.WithError(err).Warn("loading stored upgradoor maintenance windows failed")
-		return
-	}
-
-	for _, row := range rows {
-		w := upgradoorWindow{Lease: row.Lease, Host: row.Host, FromSlot: &row.FromSlot, ToSlot: &row.ToSlot, Work: row.Work, Failed: row.Failed}
-		if err := json.Unmarshal([]byte(row.Validators), &w.Validators); err != nil {
-			logger_upgradoor.WithError(err).Warnf("stored upgradoor maintenance window %s has unreadable validators", row.Lease)
-			continue
-		}
-
-		u.stored[w.Lease] = w
-		u.windows = append(u.windows, w)
-	}
-}
-
-func (u *UpgradoorMaintenance) store(windows []upgradoorWindow) {
-	rows := make([]*dbtypes.UpgradoorWindow, 0, len(windows))
-
-	for i := range windows {
-		validators, err := json.Marshal(windows[i].Validators)
-		if err != nil {
-			logger_upgradoor.WithError(err).Warnf("encoding upgradoor maintenance window %s failed", windows[i].Lease)
-			return
-		}
-
-		rows = append(rows, &dbtypes.UpgradoorWindow{
-			Lease:      windows[i].Lease,
-			Host:       windows[i].Host,
-			Validators: string(validators),
-			FromSlot:   *windows[i].FromSlot,
-			ToSlot:     *windows[i].ToSlot,
-			Work:       windows[i].Work,
-			Failed:     windows[i].Failed,
-		})
-	}
-
-	err := db.RunDBTransaction(func(tx *sqlx.Tx) error {
-		for _, row := range rows {
-			if err := db.InsertUpgradoorWindow(u.ctx, tx, row); err != nil {
-				return err
-			}
-		}
-
-		return nil
-	})
-	if err != nil {
-		logger_upgradoor.WithError(err).Warn("storing upgradoor maintenance windows failed")
-		return
-	}
-
-	for i := range windows {
-		u.stored[windows[i].Lease] = windows[i]
-	}
-}
-
-func (u *UpgradoorMaintenance) merge(reported []upgradoorWindow) []upgradoorWindow {
-	finished := []upgradoorWindow{}
-	merged := make([]upgradoorWindow, 0, len(u.stored)+len(reported))
-
-	for i := range reported {
-		w := reported[i]
-		if _, ok := u.stored[w.Lease]; ok {
-			continue
-		}
-
-		merged = append(merged, w)
-
-		if w.Lease != "" && !w.Open && w.FromSlot != nil && w.ToSlot != nil {
-			finished = append(finished, w)
-		}
-	}
-
-	if len(finished) > 0 {
-		u.store(finished)
-	}
-
-	for _, w := range u.stored {
-		if !slices.ContainsFunc(finished, func(f upgradoorWindow) bool { return f.Lease == w.Lease }) {
-			merged = append(merged, w)
-		}
-	}
-
-	return merged
 }
 
 func (u *UpgradoorMaintenance) runUpdaterLoop() {
@@ -210,18 +131,83 @@ func (u *UpgradoorMaintenance) refresh() error {
 		return fmt.Errorf("decode: %w", err)
 	}
 
-	windows := u.merge(body.Windows)
-
-	u.windowsMutex.Lock()
-	u.windows = windows
-	u.windowsMutex.Unlock()
+	u.apply(body.Windows)
 
 	logger_upgradoor.Debugf("upgradoor maintenance refreshed: %d windows", len(body.Windows))
 
 	return nil
 }
 
-func (u *UpgradoorMaintenance) Lookup(slot uint64, proposer uint64) *utils.UpgradeWindow {
+func (u *UpgradoorMaintenance) apply(reported []upgradoorWindow) {
+	finished := []upgradoorWindow{}
+	pending := []upgradoorWindow{}
+	stored := make(map[string]struct{}, len(reported))
+
+	for i := range reported {
+		w := reported[i]
+
+		switch _, ok := u.stored[w.Lease]; {
+		case w.FromSlot == nil:
+		case ok:
+			stored[w.Lease] = struct{}{}
+		case w.Lease != "" && !w.Open && w.ToSlot != nil:
+			finished = append(finished, w)
+		default:
+			pending = append(pending, w)
+		}
+	}
+
+	if err := storeUpgradoorWindows(u.ctx, finished); err != nil {
+		logger_upgradoor.WithError(err).Warn("storing upgradoor maintenance windows failed")
+
+		pending = append(pending, finished...)
+	} else {
+		for i := range finished {
+			stored[finished[i].Lease] = struct{}{}
+		}
+	}
+
+	u.pendingMutex.Lock()
+	u.pending = pending
+	u.stored = stored
+	u.pendingMutex.Unlock()
+}
+
+func storeUpgradoorWindows(ctx context.Context, windows []upgradoorWindow) error {
+	if len(windows) == 0 {
+		return nil
+	}
+
+	return db.RunDBTransaction(func(tx *sqlx.Tx) error {
+		for i := range windows {
+			w := &windows[i]
+
+			for _, r := range w.Validators {
+				err := db.InsertUpgradoorWindow(ctx, tx, &dbtypes.UpgradoorWindow{
+					Lease:    w.Lease,
+					ValStart: r.Start,
+					ValEnd:   r.End,
+					Host:     w.Host,
+					FromSlot: *w.FromSlot,
+					ToSlot:   *w.ToSlot,
+					Work:     w.Work,
+					Failed:   w.Failed,
+				})
+				if err != nil {
+					return err
+				}
+			}
+		}
+
+		return nil
+	})
+}
+
+func (u *UpgradoorMaintenance) Windows(ctx context.Context, minSlot uint64, maxSlot uint64, validator *uint64) *UpgradeWindows {
+	if u.url == "" || minSlot > maxSlot {
+		return nil
+	}
+
 	grace := uint64(0)
 	if GlobalBeaconService != nil {
 		if specs := GlobalBeaconService.GetChainState().GetSpecs(); specs != nil {
@@ -229,25 +215,69 @@ func (u *UpgradoorMaintenance) Lookup(slot uint64, proposer uint64) *utils.Upgra
 		}
 	}
 
-	u.windowsMutex.RLock()
-	defer u.windowsMutex.RUnlock()
+	windows := &UpgradeWindows{url: u.url}
 
-	for i := range u.windows {
-		w := &u.windows[i]
-		if w.FromSlot == nil || slot < *w.FromSlot {
+	rows, err := db.GetUpgradoorWindows(ctx, minSlot-min(minSlot, grace), maxSlot, validator)
+	if err != nil {
+		logger_upgradoor.WithError(err).Warn("loading upgradoor maintenance windows failed")
+	}
+
+	for _, row := range rows {
+		windows.spans = append(windows.spans, upgradeSpan{
+			lease:    row.Lease,
+			host:     row.Host,
+			work:     row.Work,
+			failed:   row.Failed,
+			fromSlot: row.FromSlot,
+			toSlot:   row.ToSlot + grace,
+			valStart: row.ValStart,
+			valEnd:   row.ValEnd,
+		})
+	}
+
+	u.pendingMutex.RLock()
+	defer u.pendingMutex.RUnlock()
+
+	for i := range u.pending {
+		w := &u.pending[i]
+		if *w.FromSlot > maxSlot {
 			continue
 		}
 
-		if !w.Open && (w.ToSlot == nil || slot > *w.ToSlot+grace) {
-			continue
+		span := upgradeSpan{lease: w.Lease, host: w.Host, work: w.Work, failed: w.Failed, open: w.Open, fromSlot: *w.FromSlot}
+
+		if !w.Open {
+			if w.ToSlot == nil || *w.ToSlot+grace < minSlot {
+				continue
+			}
+
+			span.toSlot = *w.ToSlot + grace
 		}
 
 		for _, r := range w.Validators {
-			if proposer >= r.Start && proposer < r.End {
-				return &utils.UpgradeWindow{Lease: w.Lease, Host: w.Host, URL: u.url, Work: w.Work, Open: w.Open, Failed: w.Failed}
-			}
+			span.valStart, span.valEnd = r.Start, r.End
+			windows.spans = append(windows.spans, span)
 		}
 	}
 
-	return nil
+	return windows
+}
+
+func (w *UpgradeWindows) Marker(slot uint64, proposer uint64) (link string, title string, icon string) {
+	if w == nil {
+		return "", "", ""
+	}
+
+	for i := range w.spans {
+		span := &w.spans[i]
+		if slot < span.fromSlot || (!span.open && slot > span.toSlot) || proposer < span.valStart || proposer >= span.valEnd {
+			continue
+		}
+
+		window := utils.UpgradeWindow{Lease: span.lease, Host: span.host, URL: w.url, Work: span.work, Failed: span.failed}
+
+		return window.Marker()
+	}
+
+	return "", "", ""
 }

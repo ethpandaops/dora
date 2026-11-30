@@ -11,13 +11,14 @@ type ValidatorName struct {
 }
 
 type UpgradoorWindow struct {
-	Lease      string `db:"lease"`
-	Host       string `db:"host"`
-	Validators string `db:"validators"`
-	FromSlot   uint64 `db:"from_slot"`
-	ToSlot     uint64 `db:"to_slot"`
-	Work       string `db:"work"`
-	Failed     bool   `db:"failed"`
+	Lease    string `db:"lease"`
+	ValStart uint64 `db:"val_start"`
+	ValEnd   uint64 `db:"val_end"`
+	Host     string `db:"host"`
+	FromSlot uint64 `db:"from_slot"`
+	ToSlot   uint64 `db:"to_slot"`
+	Work     string `db:"work"`
+	Failed   bool   `db:"failed"`
 }
 
 // ValidatorNameSnapshot describes one historic validator name assignment period:

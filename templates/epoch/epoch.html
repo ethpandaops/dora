@@ -206,11 +206,11 @@
                     {{ else if eq $slot.Status 1 }}
                       <span class="badge rounded-pill text-bg-success {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}">Proposed</span>
                     {{ else if eq $slot.Status 2 }}
-                      <span class="badge rounded-pill text-bg-info {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}">Orphaned</span>{{ formatUpgradeWindow $slot.Slot $slot.Proposer }}
+                      <span class="badge rounded-pill text-bg-info {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}">Orphaned</span>{{ formatUpgradeMarker $slot.UpgradeLink $slot.UpgradeTitle $slot.UpgradeIcon }}
                     {{ else if not $epoch.Synchronized }}
                       <span class="badge rounded-pill text-bg-secondary">?</span>
                     {{ else if eq $slot.Status 0 }}
-                      <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeWindow $slot.Slot $slot.Proposer }}
+                      <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeMarker $slot.UpgradeLink $slot.UpgradeTitle $slot.UpgradeIcon }}
                     {{ else }}
                       <span class="badge rounded-pill text-bg-dark {{ if eq $slot.PayloadStatus 0 }}split-warning{{ else if eq $slot.PayloadStatus 2 }}split-info{{ end }}">Unknown</span>
                     {{ end }}

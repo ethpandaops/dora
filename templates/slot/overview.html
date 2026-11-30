@@ -65,12 +65,12 @@
             {{ if .Future }}
               <span class="badge rounded-pill text-bg-secondary" style="font-size: 12px; font-weight: 500;">Scheduled</span>
             {{ else }}
-              <span class="badge rounded-pill text-bg-warning" style="font-size: 12px; font-weight: 500;">Missed</span>{{ formatUpgradeWindow .Slot .Proposer }}
+              <span class="badge rounded-pill text-bg-warning" style="font-size: 12px; font-weight: 500;">Missed</span>{{ formatUpgradeMarker .UpgradeLink .UpgradeTitle .UpgradeIcon }}
             {{ end }}
           {{ else if eq .Status 1 }}
             <span class="badge rounded-pill text-bg-success" style="font-size: 12px; font-weight: 500;">Proposed</span>
           {{ else if eq .Status 2 }}
-            <span class="badge rounded-pill text-bg-info" style="font-size: 12px; font-weight: 500;">Missed (Orphaned)</span>{{ formatUpgradeWindow .Slot .Proposer }}
+            <span class="badge rounded-pill text-bg-info" style="font-size: 12px; font-weight: 500;">Missed (Orphaned)</span>{{ formatUpgradeMarker .UpgradeLink .UpgradeTitle .UpgradeIcon }}
           {{ else if eq .Status 3 }}
             <span class="badge rounded-pill text-bg-secondary" style="font-size: 12px; font-weight: 500;" data-bs-toggle="tooltip" data-bs-placement="bottom" data-bs-title="A canonical block was proposed for this slot, but its contents are currently unavailable from any connected client or the block store.">Proposed <i class="fas fa-question-circle ms-1"></i> Data Unavailable</span>
           {{ end }}

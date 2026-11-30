@@ -5,29 +5,31 @@ import (
 	"testing"
 )
 
-func TestFormatUpgradeWindow(t *testing.T) {
-	defer func() { UpgradeWindowLookup = nil }()
-
-	if got := FormatUpgradeWindow(1, 1); got != "" {
-		t.Fatalf("expected nothing without a lookup, got %q", got)
+func TestFormatUpgradeMarker(t *testing.T) {
+	if got := FormatUpgradeMarker("", "", ""); got != "" {
+		t.Fatalf("expected nothing without a marker, got %q", got)
 	}
 
-	UpgradeWindowLookup = func(slot, proposer uint64) *UpgradeWindow {
-		if slot != 10 {
-			return nil
-		}
-		return &UpgradeWindow{Lease: "ls-1", Host: "prysm-geth-1", URL: "https://upgradoor.example", Work: "image"}
-	}
+	window := UpgradeWindow{Lease: "ls-1", Host: "prysm-geth-1", URL: "https://upgradoor.example", Work: "image"}
 
-	if got := FormatUpgradeWindow(11, 1); got != "" {
-		t.Fatalf("expected nothing outside a window, got %q", got)
-	}
-
-	got := string(FormatUpgradeWindow(10, 1))
+	got := string(FormatUpgradeMarker(window.Marker()))
 	for _, want := range []string{
 		`href="https://upgradoor.example/#lease/ls-1"`,
 		"a container upgrade on prysm-geth-1",
 		"fa-code-merge",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in %q", want, got)
+		}
+	}
+
+	window = UpgradeWindow{Host: "teku-besu-1", URL: "https://upgradoor.example", Work: "reboot", Failed: true}
+
+	got = string(FormatUpgradeMarker(window.Marker()))
+	for _, want := range []string{
+		`href="https://upgradoor.example/?host=teku-besu-1&amp;view=history"`,
+		"a reboot on teku-besu-1 (the upgrade failed)",
+		"fa-power-off",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in %q", want, got)

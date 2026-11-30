@@ -496,6 +496,8 @@ func buildIndexPageRecentSlotsData(ctx context.Context, pageData *models.IndexPa
 	blockCount := uint64(0)
 	openForks := map[int][]byte{}
 	maxOpenFork := 0
+	upgrades := services.GlobalBeaconService.GetUpgradeWindows(ctx, lastSlot, uint64(firstSlot), nil)
+
 	for slotIdx := int64(firstSlot); slotIdx >= int64(lastSlot); slotIdx-- {
 		slot := uint64(slotIdx)
 		for dbIdx < dbCnt && dbSlots[dbIdx] != nil && dbSlots[dbIdx].Slot == slot {
@@ -526,9 +528,7 @@ func buildIndexPageRecentSlotsData(ctx context.Context, pageData *models.IndexPa
 				slotData.HasBuilder, slotData.BuilderIndex, slotData.BuilderName, slotData.BuilderURL = resolveBuildSource(dbSlot.BuilderIndex)
 			}
 			if dbSlot.Status == dbtypes.Missing || dbSlot.Status == dbtypes.Orphaned {
-				if link, title, icon, ok := utils.UpgradeWindowLink(slot, dbSlot.Proposer); ok {
-					slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = link, title, icon
-				}
+				slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = upgrades.Marker(slot, dbSlot.Proposer)
 			}
 			pageData.RecentSlots = append(pageData.RecentSlots, slotData)
 			blockCount++

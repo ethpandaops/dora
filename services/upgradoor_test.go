@@ -11,7 +11,7 @@ import (
 	"github.com/ethpandaops/dora/types"
 )
 
-func TestUpgradoorMaintenanceKeepsFinishedWindows(t *testing.T) {
+func TestUpgradoorMaintenanceWindows(t *testing.T) {
 	db.MustInitDB(&types.DatabaseConfig{
 		Engine: "sqlite",
 		Sqlite: &types.SqliteDatabaseConfig{File: filepath.Join(t.TempDir(), "test.sqlite")},
@@ -19,34 +19,49 @@ func TestUpgradoorMaintenanceKeepsFinishedWindows(t *testing.T) {
 	t.Cleanup(db.MustCloseDB)
 	require.NoError(t, db.ApplyEmbeddedDbSchema(-2))
 
+	ctx := context.Background()
 	slot := func(s uint64) *uint64 { return &s }
-	validators := []upgradoorRange{{Start: 100, End: 200}}
+	validators := []upgradoorRange{{Start: 100, End: 200}, {Start: 500, End: 600}}
 	finished := upgradoorWindow{Lease: "done", Host: "prysm-geth-1", Validators: validators, FromSlot: slot(10), ToSlot: slot(20), Work: "image"}
 	open := upgradoorWindow{Lease: "open", Host: "prysm-geth-1", Validators: validators, FromSlot: slot(50), Open: true, Work: "reboot"}
 
-	u := NewUpgradoorMaintenance(context.Background())
-	u.loadStored()
-	u.windows = u.merge([]upgradoorWindow{finished, open})
-	require.NotNil(t, u.Lookup(15, 150))
-	require.NotNil(t, u.Lookup(60, 150))
+	marked := func(u *UpgradoorMaintenance, s uint64, proposer uint64) bool {
+		_, title, _ := u.Windows(ctx, s, s, nil).Marker(s, proposer)
+		_, filtered, _ := u.Windows(ctx, s, s, &proposer).Marker(s, proposer)
+		require.Equal(t, title, filtered)
 
-	u.windows = u.merge(nil)
-	require.NotNil(t, u.Lookup(15, 150))
-	require.Nil(t, u.Lookup(60, 150))
+		return title != ""
+	}
+
+	u := NewUpgradoorMaintenance(ctx)
+	require.Nil(t, u.Windows(ctx, 0, 100, nil))
+
+	u.url = "https://upgradoor.example"
+	u.apply([]upgradoorWindow{finished, open})
+	require.Len(t, u.pending, 1)
+	require.True(t, marked(u, 15, 150))
+	require.True(t, marked(u, 15, 550))
+	require.False(t, marked(u, 15, 250))
+	require.False(t, marked(u, 9, 150))
+	require.False(t, marked(u, 21, 150))
+	require.True(t, marked(u, 60, 150))
+
+	link, title, icon := u.Windows(ctx, 0, 100, nil).Marker(15, 150)
+	require.Equal(t, "https://upgradoor.example/#lease/done", link)
+	require.Contains(t, title, "a container upgrade on prysm-geth-1")
+	require.Equal(t, "fa-code-merge", icon)
 
 	changed := finished
 	changed.Validators = []upgradoorRange{{Start: 300, End: 400}}
-	u.windows = u.merge([]upgradoorWindow{changed})
-	require.Len(t, u.windows, 1)
-	require.NotNil(t, u.Lookup(15, 150))
-	require.Nil(t, u.Lookup(15, 350))
+	u.apply([]upgradoorWindow{changed})
+	require.Empty(t, u.pending)
+	require.True(t, marked(u, 15, 150))
+	require.False(t, marked(u, 15, 350))
+	require.False(t, marked(u, 60, 150))
 
-	restarted := NewUpgradoorMaintenance(context.Background())
-	restarted.loadStored()
-
-	w := restarted.Lookup(15, 150)
-	require.NotNil(t, w)
-	require.Equal(t, "done", w.Lease)
-	require.Equal(t, "image", w.Work)
-	require.Nil(t, restarted.Lookup(60, 150))
+	restarted := NewUpgradoorMaintenance(ctx)
+	restarted.url = u.url
+	restarted.apply(nil)
+	require.True(t, marked(restarted, 15, 150))
+	require.False(t, marked(restarted, 60, 150))
 }

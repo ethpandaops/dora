@@ -171,6 +171,10 @@ func applyAuthGroupToEndpoint(endpoint *types.EndpointConfig) (*types.EndpointCo
 }
 
 // StartService is used to start the beaconchain service
+func (cs *ChainService) GetUpgradeWindows(ctx context.Context, minSlot uint64, maxSlot uint64, validator *uint64) *UpgradeWindows {
+	return cs.upgradoorMaintenance.Windows(ctx, minSlot, maxSlot, validator)
+}
+
 func (cs *ChainService) StartService() error {
 	if cs.started {
 		return fmt.Errorf("service already started")

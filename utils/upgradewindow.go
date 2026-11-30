@@ -12,24 +12,13 @@ type UpgradeWindow struct {
 	Host   string
 	URL    string
 	Work   string
-	Open   bool
 	Failed bool
 }
 
-var UpgradeWindowLookup func(slot uint64, proposer uint64) *UpgradeWindow
-
-func UpgradeWindowLink(slot uint64, proposer uint64) (link string, title string, icon string, ok bool) {
-	if UpgradeWindowLookup == nil {
-		return "", "", "", false
-	}
-
-	w := UpgradeWindowLookup(slot, proposer)
-	if w == nil {
-		return "", "", "", false
-	}
-
+func (w *UpgradeWindow) Marker() (link string, title string, icon string) {
 	work := "an upgrade"
 	icon = "fa-wrench"
+
 	switch w.Work {
 	case "image":
 		work = "a container upgrade"
@@ -54,16 +43,15 @@ func UpgradeWindowLink(slot uint64, proposer uint64) (link string, title string,
 		link = fmt.Sprintf("%s/?host=%s&view=history", w.URL, url.QueryEscape(w.Host))
 	}
 
-	return link, title, icon, true
+	return link, title, icon
 }
 
-func FormatUpgradeWindow(slot uint64, proposer uint64) template.HTML {
-	link, title, icon, ok := UpgradeWindowLink(slot, proposer)
-	if !ok {
+func FormatUpgradeMarker(link string, title string, icon string) template.HTML {
+	if title == "" {
 		return ""
 	}
 
-	marker := fmt.Sprintf(`<i class="fas %s text-info ms-1" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="%s"></i>`, icon, html.EscapeString(title))
+	marker := fmt.Sprintf(`<i class="fas %s text-info ms-1" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="%s"></i>`, html.EscapeString(icon), html.EscapeString(title))
 	if link == "" {
 		return template.HTML(marker)
 	}
