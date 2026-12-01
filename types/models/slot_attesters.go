@@ -7,6 +7,9 @@ type SlotAttestersResponse struct {
 	BucketMs         uint32                 `json:"bucket_ms"`
 	AttestationDueMs uint32                 `json:"attestation_due_ms"`
 	AggregateDueMs   uint32                 `json:"aggregate_due_ms"`
+	LateMs           uint32                 `json:"late_ms"`
+	AggregateSendMs  []uint32               `json:"aggregate_send_ms,omitempty"`
+	CutoffMs         []uint32               `json:"aggregation_cutoff_ms,omitempty"`
 	Expected         uint64                 `json:"expected"`
 	Seen             uint64                 `json:"seen"`
 	OtherRoots       uint64                 `json:"other_roots"`
@@ -52,6 +55,9 @@ type EpochAttestersResponse struct {
 	BucketMs         uint32                 `json:"bucket_ms"`
 	AttestationDueMs uint32                 `json:"attestation_due_ms"`
 	AggregateDueMs   uint32                 `json:"aggregate_due_ms"`
+	LateMs           uint32                 `json:"late_ms"`
+	AggregateSendMs  []uint32               `json:"aggregate_send_ms,omitempty"`
+	CutoffMs         []uint32               `json:"aggregation_cutoff_ms,omitempty"`
 	Expected         uint64                 `json:"expected"`
 	Seen             uint64                 `json:"seen"`
 	Clients          []*SlotAttestersClient `json:"clients,omitempty"`
@@ -62,6 +68,9 @@ type AttestersNodeResponse struct {
 	Node             string                    `json:"node"`
 	AttestationDueMs uint32                    `json:"attestation_due_ms"`
 	AggregateDueMs   uint32                    `json:"aggregate_due_ms"`
+	LateMs           uint32                    `json:"late_ms"`
+	AggregateSendMs  []uint32                  `json:"aggregate_send_ms,omitempty"`
+	CutoffMs         []uint32                  `json:"aggregation_cutoff_ms,omitempty"`
 	Total            uint64                    `json:"total"`
 	Validators       []*AttestersNodeValidator `json:"validators,omitempty"`
 }
@@ -74,26 +83,28 @@ type AttestersNodeValidator struct {
 }
 
 type SlotAggregate struct {
-	CommitteeIndex  uint64 `json:"committee_index"`
-	AggregatorIndex uint64 `json:"aggregator_index"`
-	AggregatorName  string `json:"aggregator_name,omitempty"`
-	Continent       string `json:"continent,omitempty"`
-	Country         string `json:"country,omitempty"`
-	CountryCode     string `json:"country_code,omitempty"`
-	Client          string `json:"client"`
-	Seen            bool   `json:"seen"`
-	Redundant       bool   `json:"redundant,omitempty"`
-	SeenMs          uint32 `json:"seen_ms"`
-	DueMs           uint32 `json:"due_ms"`
-	SizeBytes       uint32 `json:"size_bytes"`
-	Observers       uint64 `json:"observers"`
-	ObserversP50Ms  uint32 `json:"observers_p50_ms"`
-	ObserversShared bool   `json:"observers_shared,omitempty"`
-	Attesters       uint64 `json:"attesters"`
-	CommitteeSize   uint64 `json:"committee_size"`
-	LastIncludedMs  uint32 `json:"last_included_ms"`
-	IncludedUnseen  uint64 `json:"included_unseen"`
-	LeftOut         uint64 `json:"left_out"`
+	CommitteeIndex  uint64  `json:"committee_index"`
+	AggregatorIndex uint64  `json:"aggregator_index"`
+	AggregatorName  string  `json:"aggregator_name,omitempty"`
+	Continent       string  `json:"continent,omitempty"`
+	Country         string  `json:"country,omitempty"`
+	CountryCode     string  `json:"country_code,omitempty"`
+	Client          string  `json:"client"`
+	Seen            bool    `json:"seen"`
+	Redundant       bool    `json:"redundant,omitempty"`
+	SeenMs          uint32  `json:"seen_ms"`
+	DueMs           uint32  `json:"due_ms"`
+	Position        *uint32 `json:"position,omitempty" ssz-type:"optional"`
+	CutoffMs        uint32  `json:"cutoff_ms,omitempty"`
+	SizeBytes       uint32  `json:"size_bytes"`
+	Observers       uint64  `json:"observers"`
+	ObserversP50Ms  uint32  `json:"observers_p50_ms"`
+	ObserversShared bool    `json:"observers_shared,omitempty"`
+	Attesters       uint64  `json:"attesters"`
+	CommitteeSize   uint64  `json:"committee_size"`
+	LastIncludedMs  uint32  `json:"last_included_ms"`
+	IncludedUnseen  uint64  `json:"included_unseen"`
+	LeftOut         uint64  `json:"left_out"`
 }
 
 type EpochAggregates struct {

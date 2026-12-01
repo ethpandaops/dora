@@ -153,13 +153,15 @@ func buildEpochAttestersData(ctx context.Context, epoch phase0.Epoch) (*models.E
 		BucketMs:         attesterBucketMs,
 		AttestationDueMs: attestationDeadlineMs(chainState, firstSlot),
 		AggregateDueMs:   aggregateDeadlineMs(chainState, firstSlot),
+		LateMs:           lateAttestationMs(chainState, firstSlot),
 	}
+	response.AggregateSendMs, response.CutoffMs = aggregatorSchedule(chainState, firstSlot)
 
 	groups := &attesterGroups{
 		groups:           map[string]*attesterGroup{},
 		slotMs:           response.SlotMs,
 		attestationDueMs: response.AttestationDueMs,
-		aggregateDueMs:   response.AggregateDueMs,
+		lateMs:           response.LateMs,
 	}
 
 	if err := epochAttesterArrivals(queryCtx, firstSlot, endSlot, settled, nil, func(index phase0.ValidatorIndex, slot phase0.Slot, seenMs uint32) {
