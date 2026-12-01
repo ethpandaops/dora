@@ -33,8 +33,17 @@
     .agg-table tr.agg-child > td:first-child { padding-left: 1.5rem; }
     tr.attester-hover > td { background: var(--bs-tertiary-bg); }
     .agg-table { width: auto; }
-    .agg-table td, .agg-table th { font-size: 0.8rem; white-space: nowrap; vertical-align: middle; padding: 0.25rem 0.75rem; }
-    .agg-table th { vertical-align: bottom; }
+    .agg-table td, .agg-table th { font-size: 0.8rem; vertical-align: middle; padding: 0.25rem 0.5rem; }
+    .agg-table td:has(> .arrival-heat-key) { white-space: nowrap; }
+    .agg-table th { vertical-align: bottom; white-space: normal; }
+    .agg-table td.agg-who { min-width: 8rem; }
+    .agg-fit { container-type: inline-size; }
+    @container (max-width: 1000px) {
+      table[data-sort-key="slot-aggregates"] tr > :nth-child(7), table[data-sort-key="slot-aggregates"] tr > :nth-child(11), table[data-sort-key="slot-aggregates"] tr > :nth-child(12) { display: none; }
+    }
+    @container (max-width: 700px) {
+      table[data-sort-key="slot-aggregates"] tr > :nth-child(9), table[data-sort-key="slot-aggregates"] tr > :nth-child(10) { display: none; }
+    }
     .agg-table td + td, .agg-table th + th, .cols-faint td + td, .cols-faint th + th { border-left: 1px solid rgba(var(--bs-border-color-rgb, 128, 128, 128), 0.35); }
     .cols-faint td, .cols-faint th { padding-left: 0.6rem; padding-right: 0.6rem; }
     th[data-colsort] { cursor: pointer; user-select: none; }
@@ -56,7 +65,7 @@
     }
     :root { --arrival-gutter: 5.5rem; }
     .arrival-plot { margin-left: var(--arrival-gutter); }
-    .arrival-hist .deadline.cutoff { border-left: 1px dashed #f1b44c; }
+    .arrival-lanes .vline.cutoff { border-left: 1px dashed #f1b44c; opacity: 0.8; }
     .arrival-lanes { position: relative; margin-top: 8px; border-left: 1px solid var(--bs-border-color); }
     .arrival-lanes .lane { position: relative; }
     .arrival-lanes .lane-bg { position: absolute; left: 0; right: 0; top: 2px; bottom: 2px; background: var(--bs-secondary-bg); opacity: 0.5; }
@@ -128,8 +137,7 @@
       function nodeLocation(node) {
         if (!node || !(node.continent || node.country_code)) return '';
 
-        return ' <span class="small" title="' + esc(node.country || '') + '">' + flag((node.country_code || '').toUpperCase()) + ' ' +
-          esc(continentNames[node.continent] || node.continent || '') + '</span>';
+        return ' <span class="small" title="' + esc([node.country, continentNames[node.continent] || node.continent].filter(Boolean).join(', ')) + '">' + flag((node.country_code || '').toUpperCase()) + '</span>';
       }
       function fmtStr(ms) {
         if (ms >= 1000) return (ms / 1000).toFixed(2) + 's';
@@ -284,7 +292,7 @@
               '<td>' + note + '</td></tr>';
           });
 
-          return '<div class="table-responsive" style="max-height:320px;overflow-y:auto"><table data-sort-key="attester-node" class="table table-sm small mb-0 cols-faint" style="width:auto">' +
+          return '<div style="max-height:320px;overflow-y:auto;overflow-x:hidden"><table data-sort-key="attester-node" class="table table-sm small mb-0 cols-faint" style="width:auto">' +
             '<thead><tr class="text-muted"><th>validator</th><th>slot</th><th class="text-end">first seen</th><th></th></tr></thead><tbody>' +
             rows + '</tbody></table></div>' +
             (detail.total > detail.validators.length
@@ -364,18 +372,10 @@
             });
           });
 
-          var cutoffs = data.aggregation_cutoff_ms || [];
-          [[data.attestation_due_ms, 'attestation deadline', '', 'Attestations seen after here are late']].concat(cutoffs.length ? cutoffs.map(function(ms, i) {
-            return [ms, 'p' + i, 'cutoff', 'Aggregators at position ' + i + ' stop collecting at ' + fmtStr(ms) + ': an attestation seen later is not in their aggregate' +
-              (i === cutoffs.length - 1 ? ', and none at all can include it' : '')];
-          }) : [[data.aggregate_due_ms, 'aggregate deadline', '', 'Aggregators publish their aggregates by here']]).reduce(function(placed, d) {
-            if (!d[0] || d[0] >= slotMs) return placed;
-            var x = d[0] / slotMs * 100, w = d[1].length * 0.55, row = 0;
-            while (placed.some(function(pm) { return pm.row === row && x < pm.x + pm.w + 1 && x + w > pm.x; })) row++;
-            chart += '<div class="deadline' + (d[2] ? ' ' + d[2] : '') + '" style="left:' + x + '%" title="' + esc(d[3]) + '"><span class="note" style="top:' + (1 + row * 13) + 'px' +
-              (d[2] ? ';color:#f1b44c' : '') + '">' + d[1] + '</span></div>';
-            return placed.concat([{ x: x, w: w, row: row }]);
-          }, []);
+          [[data.attestation_due_ms, 'attestation deadline']].concat(data.aggregation_cutoff_ms ? [] : [[data.aggregate_due_ms, 'aggregate deadline']]).forEach(function(d) {
+            if (!d[0] || d[0] >= slotMs) return;
+            chart += '<div class="deadline" style="left:' + (d[0] / slotMs * 100) + '%"><span class="note">' + d[1] + '</span></div>';
+          });
 
           var aggregates = data.aggregates || [];
           var marks = Array.isArray(aggregates) ? aggregates.filter(function(a) { return a.seen; }) : [];
@@ -455,9 +455,6 @@
             (data.expected ? '<span class="text-muted">/' + data.expected.toLocaleString() + '</span>' : '') +
             ' <span class="text-muted">attesters seen, per ' + step + 'ms</span>';
 
-          if (data.aggregation_cutoff_ms && data.aggregation_cutoff_ms.length) {
-            stats += sep + '<span style="color:#f1b44c">p0\u2013p' + (data.aggregation_cutoff_ms.length - 1) + '</span> <span class="text-muted">aggregation cutoffs</span>';
-          }
 
           if (data.other_roots) {
             stats += sep + '<span class="num" style="color:#f46a6a"><b>' + data.other_roots.toLocaleString() +
@@ -608,6 +605,10 @@
             (line[3] ? '<span class="note">' + line[3] + '</span>' : '') + '</div>';
         });
 
+        (data.aggregation_cutoff_ms || []).forEach(function(ms, i) {
+          html += '<div class="vline cutoff" style="left:' + pos(ms) + '%" title="' + esc('p' + i + ' aggregation cutoff ' + fmtStr(ms) + ': the aggregator at position ' + i + ' stops collecting attestations here and builds its proof until its send time') + '"></div>';
+        });
+
         keys.forEach(function(committee) {
           html += '<div class="lane" style="height:' + laneH + 'px"><div class="lane-bg"></div>' +
             '<span class="lane-label" data-agg-committee="' + committee + '"' + (laneH < 20 ? ' style="font-size:0.6rem"' : '') + '>committee ' + committee + '</span>';
@@ -673,7 +674,7 @@
         function aggregatorRow(a) {
           var name = a.aggregator_name ? ' <span class="text-muted">' + esc(a.aggregator_name) + '</span>' + nodeLocation(a) : '';
           var cells = '<td class="num">' + a.committee_index + '</td>' +
-            '<td class="num"><a href="/validator/' + a.aggregator_index + '">' + a.aggregator_index + '</a>' + name + '</td>' +
+            '<td class="num agg-who"><a href="/validator/' + a.aggregator_index + '">' + a.aggregator_index + '</a>' + name + '</td>' +
             '<td><span class="arrival-heat-key" style="background:' + clientColor(a.client) + '"></span> ' + esc(a.client) + '</td>' +
             '<td class="text-end num" title="' + esc(aggregateTips.position) + '">' + (a.position != null ? 'p' + a.position + ' <span class="text-muted">' + fmtStr(a.due_ms) + '</span>' : '&mdash;') + '</td>';
           var open = '<tr class="agg-child" data-agg-key="' + a.committee_index + ':' + a.aggregator_index + '">';
@@ -754,8 +755,9 @@
           });
 
           body.innerHTML = '<div class="mb-1">' + summary + '</div>' + aggregateLanes(data) +
-            '<div class="text-muted small mb-1">Click a committee to list its aggregators; hover a row, dot or diamond to find it in the charts.</div>' +
-            '<div class="table-responsive"><table data-sort-key="slot-aggregates" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
+            '<div class="text-muted small mb-1">' + (data.aggregation_cutoff_ms ? '<span style="color:#f1b44c">- - -</span> aggregation cutoff, <b>|</b> send time per position p0\u2013p' + (data.aggregation_cutoff_ms.length - 1) + '. ' : '') +
+            'Click a committee to list its aggregators; hover a row, dot or diamond to find it in the charts.</div>' +
+            '<div class="agg-fit"><table data-sort-key="slot-aggregates" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
             th('committee', aggregateTips.committee) + th('aggregator', aggregateTips.aggregator) + th('client', aggregateTips.client) + th('position', aggregateTips.position, 'text-end') +
             th('first seen', aggregateTips.firstSeen, 'text-end') + th('after send', aggregateTips.afterSend, 'text-end') + th('p50 (nodes)', aggregateTips.nodesP50, 'text-end') +
             th('attesters', aggregateTips.attestersRow, 'text-end') + th('last single', aggregateTips.lastSingle, 'text-end') + th('left out', aggregateTips.leftOut, 'text-end') +
@@ -945,7 +947,7 @@
           }).join('');
 
           return '<div class="mt-2"><b>' + esc(soloNode) + '</b> <span class="text-muted">&middot; ' + plural(points.length, 'aggregation duty') + '</span>' +
-            '<div class="table-responsive" style="max-height:320px;overflow-y:auto"><table data-sort-key="node-duties" class="table table-sm agg-table text-left mb-0"><thead><tr class="text-muted">' +
+            '<div style="max-height:320px;overflow-y:auto;overflow-x:hidden"><table data-sort-key="node-duties" class="table table-sm agg-table text-left mb-0"><thead><tr class="text-muted">' +
             th('slot', aggregateTips.slot) + th('committee', aggregateTips.committee) + th('aggregator', aggregateTips.aggregator) +
             th('first seen', aggregateTips.state, 'text-end') + th('after send', aggregateTips.afterSend, 'text-end') + th('attesters', aggregateTips.attestersRow, 'text-end') +
             '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
@@ -977,7 +979,7 @@
           body.innerHTML = '<div class="mb-1">' + summary + '</div>' +
             epochAggregateScatter(data, focus) +
             '<div class="text-muted small mb-1">Hover an aggregator client to highlight its aggregates, click it for its nodes, click a node for its aggregation duties.</div>' +
-            '<div class="table-responsive"><table data-sort-key="epoch-aggregators" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
+            '<div><table data-sort-key="epoch-aggregators" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
             th('client', aggregateTips.client) + th('aggregates', aggregateTips.aggregates, 'text-end') + th('missed', aggregateTips.notSeen, 'text-end') +
             th('missed, covered', aggregateTips.redundant, 'text-end') + th('p50', aggregateTips.p50, 'text-end') + th('p90', aggregateTips.p90, 'text-end') +
             th('late', aggregateTips.late, 'text-end') + th('attesters', aggregateTips.attesters, 'text-end') +
