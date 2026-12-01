@@ -96,6 +96,7 @@ type SlotAggregate struct {
 
 type EpochAggregates struct {
 	Aggregates uint64                   `json:"aggregates"`
+	Elected    bool                     `json:"elected,omitempty"`
 	Missing    uint64                   `json:"missing"`
 	Redundant  uint64                   `json:"redundant"`
 	SizeBytes  uint64                   `json:"size_bytes"`

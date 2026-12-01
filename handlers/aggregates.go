@@ -202,6 +202,7 @@ type slotAggregates struct {
 	covered   uint64
 	missing   uint64
 	redundant uint64
+	elected   bool
 	firstMs   uint32
 	seen      uint64
 	sizeBytes uint64
@@ -209,7 +210,7 @@ type slotAggregates struct {
 
 func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xatuAggregate, observers map[string]*aggregateObservers, committees [][]phase0.ValidatorIndex, arrivals map[phase0.ValidatorIndex]uint32) *slotAggregates {
 	elected := electedAggregators(ctx, slot)
-	result := &slotAggregates{}
+	result := &slotAggregates{elected: elected != nil}
 	seenAggregators := map[uint64]map[phase0.ValidatorIndex]bool{}
 	coverage := map[uint64]map[int]bool{}
 	saturated := map[uint64]bool{}
@@ -471,6 +472,7 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 		result.Aggregates += built.seen
 		result.Missing += built.missing
 		result.Redundant += built.redundant
+		result.Elected = result.Elected || built.elected
 		result.SizeBytes += built.sizeBytes
 		result.Members += built.members
 		result.Covered += built.covered
