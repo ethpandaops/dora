@@ -43,6 +43,7 @@ type SlotAggregateWave struct {
 	// DeadlineMs is when aggregates are due: AGGREGATE_DUE_BPS of the slot,
 	// moved earlier by gloas.
 	DeadlineMs uint32                   `json:"deadline_ms,omitempty"`
+	SendMs     []uint32                 `json:"send_ms,omitempty"`
 	Buckets    []*SlotAttestationBucket `json:"buckets,omitempty"`
 }
 

@@ -957,7 +957,14 @@
           });
         }
 
-        if (agg && agg.deadline_ms > 0) {
+        if (agg && agg.send_ms && agg.send_ms.length > 1) {
+          agg.send_ms.forEach(function(ms, i) {
+            marks.push({
+              ms: ms, label: i ? 'p' + i : 'aggregate send p0', color: '#f46a6a', series: 'aggregates seen',
+              title: 'Aggregators at position ' + i + ' of their aggregation committee broadcast here (AGGREGATE_DUE_BPS_PQ + ' + i + ' \u00d7 AGGREGATOR_DELAY_BPS)',
+            });
+          });
+        } else if (agg && agg.deadline_ms > 0) {
           marks.push({
             ms: agg.deadline_ms, label: 'aggregate deadline', color: '#f46a6a', series: 'aggregates seen',
             title: 'AGGREGATE_DUE_BPS into the slot: aggregators publish their aggregates by here',
