@@ -29,7 +29,6 @@
     }
     .arrival-hist .agg-mark.agg-focus { width: 18px; height: 18px; z-index: 3; box-shadow: 0 0 0 2px #fff; }
     .agg-faded { opacity: 0.15; }
-    circle.agg-focus { stroke: #fff; stroke-width: 2; }
     .agg-table tr[data-agg-committee] { cursor: pointer; }
     .agg-table tr.agg-child > td:first-child { padding-left: 1.5rem; }
     tr.attester-hover > td { background: var(--bs-tertiary-bg); }
@@ -55,14 +54,26 @@
       border-left: 2px dashed #f46a6a;
       opacity: 0.9;
     }
-    .arrival-hist .cutoff-band {
-      position: absolute; top: 0; bottom: 0;
-      background: rgba(241, 180, 76, 0.12);
-      border-left: 1px dashed rgba(241, 180, 76, 0.7);
-      border-right: 1px dashed rgba(241, 180, 76, 0.7);
-      pointer-events: auto;
+    :root { --arrival-gutter: 5.5rem; }
+    .arrival-plot { margin-left: var(--arrival-gutter); }
+    .arrival-hist .deadline.cutoff { border-left: 1px dashed #f1b44c; }
+    .arrival-lanes { position: relative; margin-top: 8px; border-left: 1px solid var(--bs-border-color); }
+    .arrival-lanes .lane { position: relative; }
+    .arrival-lanes .lane-bg { position: absolute; left: 0; right: 0; top: 2px; bottom: 2px; background: var(--bs-secondary-bg); opacity: 0.5; }
+    .arrival-lanes .lane-label {
+      position: absolute; right: 100%; top: 50%; transform: translateY(-50%);
+      padding-right: 6px; font-size: 0.7rem; color: var(--bs-secondary-color); white-space: nowrap; cursor: default;
     }
-    .arrival-hist .cutoff-band .note, .arrival-hist .deadline .note {
+    .arrival-lanes .vline { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--bs-secondary-color); }
+    .arrival-lanes .vline.grid { border-left-color: var(--bs-border-color); opacity: 0.6; }
+    .arrival-lanes .vline .note { position: absolute; top: -1px; padding-left: 2px; font-size: 0.55rem; color: var(--bs-secondary-color); }
+    .arrival-lanes .dot {
+      position: absolute; top: 50%; border-radius: 50%; transform: translate(-50%, -50%);
+      border: 1px solid var(--bs-body-bg); z-index: 2;
+    }
+    .arrival-lanes .dot.agg-focus { box-shadow: 0 0 0 2px #fff; z-index: 3; }
+    .arrival-lanes .miss { position: absolute; top: 50%; transform: translate(-50%, -50%); font-size: 0.7rem; line-height: 1; z-index: 2; cursor: default; }
+    .arrival-hist .deadline .note {
       position: absolute;
       top: 1px;
       padding-left: 5px;
@@ -354,16 +365,17 @@
           });
 
           var cutoffs = data.aggregation_cutoff_ms || [];
-          if (cutoffs.length) {
-            var bandLo = cutoffs[0], bandHi = cutoffs[cutoffs.length - 1];
-            chart += '<div class="cutoff-band" style="left:' + (bandLo / slotMs * 100) + '%;width:' + ((bandHi - bandLo) / slotMs * 100) + '%" title="' +
-              esc('Aggregation cutoffs: aggregators stop collecting at ' + cutoffs.map(function(ms, i) { return 'p' + i + ' ' + fmtStr(ms); }).join(', ') + '. An attestation seen after ' + fmtStr(bandHi) + ' is in no aggregate') +
-              '"><span class="note">aggregation cutoffs</span></div>';
-          }
-          [[data.attestation_due_ms, 'attestation deadline']].concat(cutoffs.length ? [] : [[data.aggregate_due_ms, 'aggregate deadline']]).forEach(function(d) {
-            if (!d[0] || d[0] >= slotMs) return;
-            chart += '<div class="deadline" style="left:' + (d[0] / slotMs * 100) + '%"><span class="note">' + d[1] + '</span></div>';
-          });
+          [[data.attestation_due_ms, 'attestation deadline', '', 'Attestations seen after here are late']].concat(cutoffs.length ? cutoffs.map(function(ms, i) {
+            return [ms, i ? 'p' + i : 'cutoff p0', 'cutoff', 'Aggregators at position ' + i + ' stop collecting at ' + fmtStr(ms) + ': an attestation seen later is not in their aggregate' +
+              (i === cutoffs.length - 1 ? ', and none at all can include it' : '')];
+          }) : [[data.aggregate_due_ms, 'aggregate deadline', '', 'Aggregators publish their aggregates by here']]).reduce(function(placed, d) {
+            if (!d[0] || d[0] >= slotMs) return placed;
+            var x = d[0] / slotMs * 100, w = d[1].length * 0.55, row = 0;
+            while (placed.some(function(pm) { return pm.row === row && x < pm.x + pm.w + 1 && x + w > pm.x; })) row++;
+            chart += '<div class="deadline' + (d[2] ? ' ' + d[2] : '') + '" style="left:' + x + '%" title="' + esc(d[3]) + '"><span class="note" style="top:' + (1 + row * 13) + 'px' +
+              (d[2] ? ';color:#f1b44c' : '') + '">' + d[1] + '</span></div>';
+            return placed.concat([{ x: x, w: w, row: row }]);
+          }, []);
 
           var aggregates = data.aggregates || [];
           var marks = Array.isArray(aggregates) ? aggregates.filter(function(a) { return a.seen; }) : [];
@@ -449,8 +461,8 @@
           }
 
           body.innerHTML = stats + liveBadge(data.settled) +
-            '<div class="arrival-hist hist-tall">' + chart + '</div>' +
-            '<div class="arrival-hist-axis">' + labels + '</div>' + legend;
+            '<div class="arrival-hist hist-tall arrival-plot">' + chart + '</div>' +
+            '<div class="arrival-hist-axis arrival-plot">' + labels + '</div>' + legend;
           sortTables(body);
         }
 
@@ -566,65 +578,60 @@
       }
 
       function aggregateLanes(data) {
-        var aggregates = data.aggregates;
         var lanes = {};
-        var maxMs = data.slot_ms;
+        var slotMs = data.slot_ms || 12000;
 
-        aggregates.forEach(function(a) {
+        data.aggregates.forEach(function(a) {
           (lanes[a.committee_index] = lanes[a.committee_index] || []).push(a);
-          if (a.seen) maxMs = Math.max(maxMs, a.seen_ms + 250);
         });
 
         var keys = Object.keys(lanes).map(Number).sort(function(a, b) { return a - b; });
-        var left = 90, width = 880, laneH = keys.length > 4 ? 14 : 22, top = 4, radius = keys.length > 4 ? 4 : 5;
-        var height = top + keys.length * laneH + 18;
-        var x = function(ms) { return left + Math.min(ms, maxMs) / maxMs * width; };
-        var svg = '<svg viewBox="0 0 ' + (left + width + 10) + ' ' + height + '" style="width:100%;height:auto" class="arrival-aggregate-lanes">';
+        var laneH = keys.length > 4 ? 14 : 22, size = keys.length > 4 ? 8 : 10;
+        var pos = function(ms) { return Math.max(0, Math.min(ms, slotMs)) / slotMs * 100; };
+        var ax = histAxis(0, slotMs);
+        var html = '';
 
-        for (var g = 1000; g < maxMs; g += 1000) {
-          svg += '<line x1="' + x(g) + '" x2="' + x(g) + '" y1="' + top + '" y2="' + (height - 16) + '" stroke="var(--bs-border-color)" stroke-width="0.6" opacity="0.6"></line>';
-        }
+        ax.lines.forEach(function(t) {
+          html += '<div class="vline grid" style="left:' + pos(t) + '%"></div>';
+        });
 
         var sends = data.aggregate_send_ms && data.aggregate_send_ms.length ? data.aggregate_send_ms : [data.aggregate_due_ms];
-        [[data.attestation_due_ms, 'attestation deadline', '4 3'], [data.slot_ms, 'slot end', '1 3']].concat(sends.map(function(ms, i) {
-          return [ms, sends.length > 1 ? 'p' + i + ' aggregate send time' : 'aggregate send time', ''];
+        [[data.attestation_due_ms, 'attestation deadline', 'dashed', '']].concat(sends.map(function(ms, i) {
+          return [ms, sends.length > 1 ? 'p' + i + ' aggregate send time' : 'aggregate send time', 'solid', sends.length > 1 ? 'p' + i : ''];
         })).forEach(function(line) {
-          if (!line[0]) return;
-          svg += '<line x1="' + x(line[0]) + '" x2="' + x(line[0]) + '" y1="' + top + '" y2="' + (height - 16) + '" stroke="var(--bs-secondary-color)" stroke-width="1"' +
-            (line[2] ? ' stroke-dasharray="' + line[2] + '"' : '') + '><title>' + line[1] + ' ' + fmtStr(line[0]) + '</title></line>';
+          if (!line[0] || line[0] >= slotMs) return;
+          html += '<div class="vline" style="left:' + pos(line[0]) + '%;border-left-style:' + line[2] + '" title="' + esc(line[1] + ' ' + fmtStr(line[0])) + '">' +
+            (line[3] ? '<span class="note">' + line[3] + '</span>' : '') + '</div>';
         });
-        if (sends.length > 1) {
-          sends.forEach(function(ms, i) {
-            svg += '<text x="' + (x(ms) + 2) + '" y="' + (top + 8) + '" font-size="8" fill="var(--bs-secondary-color)">p' + i + '</text>';
-          });
-        }
 
-        keys.forEach(function(committee, i) {
-          var y = top + i * laneH + laneH / 2;
-          svg += '<rect x="' + left + '" y="' + (y - laneH / 2 + 2) + '" width="' + width + '" height="' + (laneH - 4) + '" fill="var(--bs-secondary-bg)" opacity="0.5"></rect>';
-          svg += '<text data-agg-committee="' + committee + '" x="' + (left - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="' + (laneH < 20 ? 9 : 11) + '" fill="var(--bs-secondary-color)">committee ' + committee + '</text>';
+        keys.forEach(function(committee) {
+          html += '<div class="lane" style="height:' + laneH + 'px"><div class="lane-bg"></div>' +
+            '<span class="lane-label" data-agg-committee="' + committee + '"' + (laneH < 20 ? ' style="font-size:0.6rem"' : '') + '>committee ' + committee + '</span>';
 
           lanes[committee].forEach(function(a) {
             var label = 'aggregator ' + a.aggregator_index + (a.aggregator_name ? ' (' + a.aggregator_name + ')' : '');
 
             if (!a.seen) {
-              var missX = a.due_ms ? x(a.due_ms) : left + width + 2;
-              svg += '<text x="' + missX + '" y="' + (y + 4) + '" text-anchor="middle" font-size="11" fill="' + (a.redundant ? '#f1b44c' : '#f46a6a') + '"><title>' + esc(label) + positionText(a) + ': ' +
-                (a.redundant ? 'not sent, an earlier aggregate already held every attestation it could have seen' : 'missed') + '</title>&#10005;</text>';
+              html += '<span class="miss" style="left:' + (a.due_ms ? pos(a.due_ms) : 100) + '%;color:' + (a.redundant ? '#f1b44c' : '#f46a6a') + '" title="' + esc(label + positionText(a) + ': ' +
+                (a.redundant ? 'not sent, an earlier aggregate already held every attestation it could have seen' : 'missed')) + '">&#10005;</span>';
               return;
             }
 
             var pct = a.committee_size ? Math.round(a.attesters * 100 / a.committee_size) + '%' : a.attesters;
-            svg += '<circle data-agg-key="' + a.committee_index + ':' + a.aggregator_index + '" cx="' + x(a.seen_ms) + '" cy="' + y + '" r="' + radius + '" fill="' + clientColor(a.client) + '" stroke="var(--bs-body-bg)" stroke-width="1"><title>' +
-              esc(label + ' · ' + a.client + ' · ' + fmtStr(a.seen_ms) + ' · ' + pct + ' of the committee') + '</title></circle>';
+            html += '<span class="dot" data-agg-key="' + a.committee_index + ':' + a.aggregator_index + '" style="left:' + pos(a.seen_ms) + '%;width:' + size + 'px;height:' + size + 'px;background:' + clientColor(a.client) + '" title="' +
+              esc(label + ' · ' + a.client + ' · ' + fmtStr(a.seen_ms) + (a.seen_ms > slotMs ? ' (after the slot)' : '') + ' · ' + pct + ' of the committee') + '"></span>';
           });
+
+          html += '</div>';
         });
 
-        for (var t = 0; t <= maxMs; t += 1000) {
-          svg += '<text x="' + x(t) + '" y="' + (height - 4) + '" text-anchor="middle" font-size="10" fill="var(--bs-secondary-color)">' + (t / 1000) + 's</text>';
-        }
+        var labels = '<span style="left:0;transform:none">0</span>';
+        ax.lines.forEach(function(t) {
+          labels += '<span style="left:' + pos(t) + '%">' + fmtAxis(t) + '</span>';
+        });
+        labels += '<span style="left:100%;transform:translateX(-100%)">' + fmtAxis(slotMs) + '</span>';
 
-        return svg + '</svg>';
+        return '<div class="arrival-lanes arrival-plot">' + html + '</div><div class="arrival-hist-axis arrival-plot mb-1">' + labels + '</div>';
       }
 
       function highlightAggregates(key, committee) {

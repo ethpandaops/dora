@@ -194,7 +194,7 @@
     .tl-flex { display: flex; align-items: stretch; }
     .tl-y {
       position: relative;
-      width: 2.6rem;
+      width: var(--arrival-gutter);
       flex: none;
     }
     .tl-y > span {
@@ -1087,7 +1087,7 @@
           '<div class="tl-y">' + ylabs + '</div>' +
           '<div class="arrival-hist hist-tall" style="flex: 1 1 auto; min-width: 0; margin-top: 0">' + chart + svg + hovers + '</div>' +
           '</div>' +
-          '<div class="arrival-hist-axis" style="margin-left: 2.6rem">' + labels + '</div>';
+          '<div class="arrival-hist-axis arrival-plot">' + labels + '</div>';
       }
 
       // The column chart follows the lab's data column propagation view:
