@@ -960,7 +960,7 @@
         if (agg && agg.send_ms && agg.send_ms.length > 1) {
           agg.send_ms.forEach(function(ms, i) {
             marks.push({
-              ms: ms, label: i ? 'p' + i : 'aggregate send p0', color: '#f46a6a', series: 'aggregates seen',
+              ms: ms, label: 'p' + i, color: '#f46a6a', series: 'aggregates seen',
               title: 'Aggregators at position ' + i + ' of their aggregation committee broadcast here (AGGREGATE_DUE_BPS_PQ + ' + i + ' \u00d7 AGGREGATOR_DELAY_BPS)',
             });
           });
@@ -1076,6 +1076,10 @@
             (sr.denom > sr.count ? '<span class="text-muted">/' + sr.denom.toLocaleString() + '</span>' : '') +
             (sr.unit ? ' <span class="text-muted small">' + sr.unit + '</span>' : '') + '</span>';
         }).join(sep);
+
+        if (agg && agg.send_ms && agg.send_ms.length > 1) {
+          stats += sep + '<span style="color:#f46a6a">p0\u2013p' + (agg.send_ms.length - 1) + '</span> <span class="text-muted">aggregate send times</span>';
+        }
 
         if (viewed && viewed.viewed && att.total_count > viewed.count) {
           stats += sep + '<span style="white-space: nowrap"><span class="num" style="color:#f46a6a"><b>' +
