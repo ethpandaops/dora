@@ -142,7 +142,7 @@ func TestBuildInternalTxsFlagsInnerEcRecoverAndP256Verify(t *testing.T) {
 	}
 }
 
-func TestTransactionTemplatesRenderFrameCalldataAndSigPrecompileBadges(t *testing.T) {
+func TestTransactionTemplatesRenderProgressiveGasAndSigPrecompileUI(t *testing.T) {
 	if utils.Config == nil {
 		utils.Config = &types.Config{}
 	}
@@ -165,8 +165,11 @@ func TestTransactionTemplatesRenderFrameCalldataAndSigPrecompileBadges(t *testin
 		TabView:                "overview",
 		IsFrameTx:              true,
 		FrameCount:             2,
-		GasLimit:               500_000,
+		FrameExecGasUsed:       10_000,
+		FrameStateGasUsed:      15_000,
+		GasLimit:               600_000,
 		GasUsed:                300_000,
+		GasUsedPct:             50.0,
 		CalldataTotalBytes:     4228,
 		CalldataZeroBytes:      64,
 		CalldataNonZeroBytes:   4164,
@@ -213,10 +216,51 @@ func TestTransactionTemplatesRenderFrameCalldataAndSigPrecompileBadges(t *testin
 		t.Fatalf("render transaction.html overview: %v", err)
 	}
 	out := overviewBuf.String()
-	for _, want := range []string{"Calldata gas:", "EIP-7976 floor:", "= 285000 gas", "Floor-bound", "+195000 extra gas", "EIP-7976 (bound)", "Inner ecRecover: 2", "Inner P256VERIFY: 1"} {
+	for _, want := range []string{
+		`id="gas-breakdown-collapse"`,
+		`class="tx-gas-toggle"`,
+		`class="tx-gas-status"`,
+		`style="width: 13.33%;"`, // 80k / 600k limit in mini utilization bar
+		`style="width: 32.50%;"`, // 195k / 600k limit in mini utilization bar
+		"Intrinsic gas",
+		"Frame execution",
+		"State gas",
+		"EIP-7976 floor overhead",
+		"Calldata floor comparison",
+		"Signature Precompiles:",
+		"Inspect trace",
+	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("rendered transaction.html missing %q", want)
 		}
+	}
+	// Ensure tab header stays clean (no noisy pills in navigation tabs).
+	tabStart := strings.Index(out, `id="internaltxs-tab"`)
+	if tabStart < 0 {
+		t.Fatalf("missing internaltxs-tab in rendered overview")
+	}
+	tabEnd := strings.Index(out[tabStart:], "</a>")
+	tabSnippet := out[tabStart : tabStart+tabEnd]
+	if strings.Contains(tabSnippet, "badge") || strings.Contains(tabSnippet, "ecRecover") || strings.Contains(tabSnippet, "P256VERIFY") {
+		t.Fatalf("internaltxs tab header should not contain pills: %s", tabSnippet)
+	}
+
+	// Negative check: plain ETH transfer must not render the breakdown toggle or drawer.
+	plainPage := &models.TransactionPageData{
+		TxHash:     make([]byte, 32),
+		ViewMode:   models.TxViewModeFull,
+		TabView:    "overview",
+		GasLimit:   21_000,
+		GasUsed:    21_000,
+		GasUsedPct: 100.0,
+	}
+	var plainBuf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&plainBuf, "page", plainPage); err != nil {
+		t.Fatalf("render plain transfer: %v", err)
+	}
+	plainOut := plainBuf.String()
+	if strings.Contains(plainOut, `id="gas-breakdown-collapse"`) || strings.Contains(plainOut, `class="tx-gas-toggle"`) {
+		t.Fatalf("plain transfer should not render gas breakdown drawer")
 	}
 
 	var internalBuf bytes.Buffer
@@ -224,7 +268,13 @@ func TestTransactionTemplatesRenderFrameCalldataAndSigPrecompileBadges(t *testin
 		t.Fatalf("render internaltxs.html: %v", err)
 	}
 	internalOut := internalBuf.String()
-	for _, want := range []string{"Inner ecrecover precompile call (0x01)", ">ecRecover<", "Inner EIP-7951 P256VERIFY precompile call (0x0100)", ">P256VERIFY<"} {
+	for _, want := range []string{
+		"Inner signature precompile calls:",
+		"Inner ecrecover precompile call (0x01)",
+		"ecRecover",
+		"Inner EIP-7951 P256VERIFY precompile call (0x0100)",
+		"P256VERIFY",
+	} {
 		if !strings.Contains(internalOut, want) {
 			t.Fatalf("rendered internaltxs.html missing %q", want)
 		}

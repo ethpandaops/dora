@@ -1,6 +1,7 @@
 package models
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/ethpandaops/dora/utils"
@@ -593,6 +594,142 @@ type TransactionPageDataInternalTx struct {
 	// Inner signature verification precompile flags (0x01 ecrecover, 0x0100 EIP-7951 P256VERIFY)
 	IsEcRecover  bool `json:"is_ecrecover,omitempty"`
 	IsP256Verify bool `json:"is_p256verify,omitempty"`
+}
+
+// GasBreakdownSegment represents one proportional slice of billed transaction gas
+// for progressive-disclosure rendering on the Transaction Details page.
+type GasBreakdownSegment struct {
+	Key        string  // CSS modifier: "intrinsic", "exec", "state", "floor", "other"
+	Label      string  // Human-readable component label
+	Detail     string  // Short secondary caption (e.g. "4228 B (64 zero / 4164 non-zero)")
+	Gas        uint64  // Billed gas attributed to this segment
+	Pct        float64 // Share of total billed GasUsed (0..100), used in expanded drawer
+	LimitPct   float64 // Share of GasLimit (0..100), used in mini utilization bar
+	Tooltip    string  // Hover explanation
+	IsOverhead bool    // Highlights floor overhead gently in amber
+}
+
+// HasGasBreakdown reports whether the transaction has gas composition or calldata
+// floor details worth exposing behind the Gas Used breakdown disclosure toggle.
+func (p *TransactionPageData) HasGasBreakdown() bool {
+	if p == nil {
+		return false
+	}
+	if p.CalldataTotalBytes > 0 || p.CalldataFloorGas > 0 {
+		return true
+	}
+	return p.GasUsed > 0 && (p.FrameStateGasUsed > 0 || (p.IsFrameTx && !p.FrameResultsMissing))
+}
+
+// GasBreakdown partitions billed GasUsed into non-overlapping proportional segments
+// (Intrinsic, Execution, EIP-8037 State gas, EIP-7976 Floor overhead, and Other)
+// so the UI can render a calm stacked composition bar plus an expandable table.
+func (p *TransactionPageData) GasBreakdown() []GasBreakdownSegment {
+	if p == nil || p.GasUsed == 0 || !p.HasGasBreakdown() {
+		return nil
+	}
+	total := p.GasUsed
+	remaining := total
+	limitScale := 1.0
+	if p.GasLimit > 0 {
+		limitScale = p.GasUsedPct / 100.0
+		if limitScale <= 0 {
+			limitScale = float64(p.GasUsed) / float64(p.GasLimit)
+		}
+		if limitScale > 1.0 {
+			limitScale = 1.0
+		}
+	}
+	var segs []GasBreakdownSegment
+
+	addSeg := func(key, label, detail string, gas uint64, tooltip string, isOverhead bool) {
+		if gas == 0 || remaining == 0 {
+			return
+		}
+		if gas > remaining {
+			gas = remaining
+		}
+		remaining -= gas
+		pct := float64(gas) / float64(total) * 100.0
+		segs = append(segs, GasBreakdownSegment{
+			Key:        key,
+			Label:      label,
+			Detail:     detail,
+			Gas:        gas,
+			Pct:        pct,
+			LimitPct:   pct * limitScale,
+			Tooltip:    tooltip,
+			IsOverhead: isOverhead,
+		})
+	}
+
+	byteDetail := ""
+	if p.CalldataTotalBytes > 0 {
+		byteDetail = fmt.Sprintf("%d B (%d zero / %d non-zero)", p.CalldataTotalBytes, p.CalldataZeroBytes, p.CalldataNonZeroBytes)
+	}
+
+	if p.CalldataStandardGas > 0 {
+		intrinsicTip := "Standard intrinsic gas for transaction base and payload bytes"
+		if p.IsFrameTx {
+			intrinsicTip = "FrameTx.IntrinsicGas() covering base cost, frames, and payload/witness bytes"
+		}
+		detail := byteDetail
+		if p.CalldataStandardGas > total {
+			if detail != "" {
+				detail += ", net of gas refunds"
+			} else {
+				detail = "net of gas refunds"
+			}
+		}
+		addSeg("intrinsic", "Intrinsic gas", detail, p.CalldataStandardGas, intrinsicTip, false)
+	}
+
+	if p.IsFrameTx && !p.FrameResultsMissing {
+		frameDetail := fmt.Sprintf("%d frames", p.FrameCount)
+		if p.FrameCount == 1 {
+			frameDetail = "1 frame"
+		}
+		addSeg("exec", "Frame execution", frameDetail, p.FrameExecGasUsed, "Sum of per-frame execution gas used across all frames", false)
+		addSeg("state", "State gas", "EIP-8037", p.FrameStateGasUsed, "State creation/modification gas tracked in the EIP-8037 state dimension", false)
+		if p.FloorBound && p.FloorWasteGas > 0 {
+			addSeg("floor", "EIP-7976 floor overhead", "billed above unfloored execution", p.FloorWasteGas, "Extra gas charged because the EIP-7976 calldata floor exceeded intrinsic + execution gas", true)
+		}
+		if remaining > 0 {
+			addSeg("other", "Unattributed gas", "", remaining, "Remaining billed gas not attributed to intrinsic, frame execution, state, or floor overhead", false)
+		}
+		return segs
+	}
+
+	// Non-frame tx (or frame tx without per-frame receipts)
+	if p.FloorBound && remaining > 0 {
+		tip := "Remaining gas billed up to the EIP-7976 calldata floor (includes both execution and floor overhead; non-frame receipts do not split them)"
+		if p.IsFrameTx && p.FrameResultsMissing {
+			tip = "Remaining gas billed up to the EIP-7976 calldata floor (per-frame receipts unavailable to split execution from floor overhead)"
+		}
+		addSeg("floor", "EIP-7976 floor delta", "execution + floor overhead", remaining, tip, true)
+	} else if remaining > 0 {
+		addSeg("exec", "Execution gas", "", remaining, "EVM execution gas billed above standard intrinsic gas", false)
+	}
+	return segs
+}
+
+// GasBreakdownAriaLabel returns an accessible summary of the mini gas bar.
+func (p *TransactionPageData) GasBreakdownAriaLabel() string {
+	if p == nil {
+		return "Gas usage"
+	}
+	segs := p.GasBreakdown()
+	if len(segs) == 0 {
+		return fmt.Sprintf("Gas used: %d (%.1f%% of limit)", p.GasUsed, p.GasUsedPct)
+	}
+	out := fmt.Sprintf("Gas used: %d (%.1f%% of limit): ", p.GasUsed, p.GasUsedPct)
+	for i, s := range segs {
+		if i > 0 {
+			out += ", "
+		}
+		out += fmt.Sprintf("%s %.1f%%", s.Label, s.Pct)
+	}
+	return out
 }
 
 // TransactionPageDataBlob represents a blob in a blob transaction
