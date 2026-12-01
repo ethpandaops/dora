@@ -400,7 +400,7 @@
             {{ end }}
             {{ if gt (len .InputData) 0 }}
             <div class="row p-2 mx-0">
-              <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Transaction input data ({{ .CalldataZeroBytes }} zero bytes, {{ .CalldataNonZeroBytes }} non-zero bytes)">Input Data:</span> <span class="badge bg-secondary ms-1">{{ formatNumber (len .InputData) }} bytes</span> <small class="text-muted" style="font-size:0.75em;">{{ .CalldataZeroBytes }}×0 / {{ .CalldataNonZeroBytes }}×≠0</small></div>
+              <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Displayed input data ({{ .InputDataZeroBytes }} zero bytes, {{ .InputDataNonZeroBytes }} non-zero bytes)">Input Data:</span> <span class="badge bg-secondary ms-1">{{ formatNumber (len .InputData) }} bytes</span> <small class="text-muted" style="font-size:0.75em;">{{ .InputDataZeroBytes }}×0 / {{ .InputDataNonZeroBytes }}×≠0</small></div>
               <div class="col-md-9">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                   {{ if eq .TargetCallType "deploy" }}

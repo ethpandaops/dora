@@ -249,6 +249,7 @@ func TestTransactionTemplatesRenderProgressiveGasAndSigPrecompileUI(t *testing.T
 		GasLimit:               600_000,
 		GasUsed:                300_000,
 		GasUsedPct:             50.0,
+		InputData:              []byte{0x00, 0xaa, 0xbb, 0xcc},
 		CalldataTotalBytes:     4228,
 		CalldataZeroBytes:      64,
 		CalldataNonZeroBytes:   4164,
@@ -308,10 +309,14 @@ func TestTransactionTemplatesRenderProgressiveGasAndSigPrecompileUI(t *testing.T
 		"Calldata floor comparison",
 		"Signature Precompiles:",
 		"Inspect trace",
+		"1×0 / 3×≠0", // Input Data row reflects displayed InputData slice, not full frame envelope
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("rendered transaction.html missing %q", want)
 		}
+	}
+	if strings.Contains(out, "64×0 / 4164×≠0") {
+		t.Fatalf("Input Data row should not display full frame envelope counts alongside primary InputData")
 	}
 	// Ensure tab header stays clean (no noisy pills in navigation tabs).
 	tabStart := strings.Index(out, `id="internaltxs-tab"`)

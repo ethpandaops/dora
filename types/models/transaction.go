@@ -609,6 +609,35 @@ type GasBreakdownSegment struct {
 	IsOverhead bool    // Highlights floor overhead gently in amber
 }
 
+// InputDataByteCounts returns the zero and non-zero byte counts of InputData,
+// matching the displayed Input Data slice (for frame transactions, InputData holds
+// the primary frame's data rather than the full frame+witness envelope).
+func (p *TransactionPageData) InputDataByteCounts() (zeroBytes, nonZeroBytes uint64) {
+	if p == nil {
+		return 0, 0
+	}
+	for _, b := range p.InputData {
+		if b == 0 {
+			zeroBytes++
+		} else {
+			nonZeroBytes++
+		}
+	}
+	return zeroBytes, nonZeroBytes
+}
+
+// InputDataZeroBytes returns the number of zero bytes in the displayed InputData slice.
+func (p *TransactionPageData) InputDataZeroBytes() uint64 {
+	z, _ := p.InputDataByteCounts()
+	return z
+}
+
+// InputDataNonZeroBytes returns the number of non-zero bytes in the displayed InputData slice.
+func (p *TransactionPageData) InputDataNonZeroBytes() uint64 {
+	_, nz := p.InputDataByteCounts()
+	return nz
+}
+
 // HasGasBreakdown reports whether the transaction has gas composition or calldata
 // floor details worth exposing behind the Gas Used breakdown disclosure toggle.
 func (p *TransactionPageData) HasGasBreakdown() bool {
