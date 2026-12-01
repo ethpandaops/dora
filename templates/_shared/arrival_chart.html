@@ -183,9 +183,9 @@
       function applyTableSort(table) {
         var key = table.getAttribute('data-sort-key');
         var state = tableSorts[key];
-        var ths = table.querySelectorAll('thead tr:last-child th');
+        var headerCells = table.querySelectorAll('thead tr:last-child th');
 
-        ths.forEach(function(th, i) {
+        headerCells.forEach(function(th, i) {
           th.setAttribute('data-colsort', i);
           var arrow = th.querySelector('.sort-arrow');
           if (arrow) arrow.remove();
