@@ -16,14 +16,13 @@ import (
 	"github.com/ethpandaops/dora/clients/xatu"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types/models"
-	"github.com/ethpandaops/dora/utils"
 )
 
 func EpochAttesters(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	if xatu.GlobalClient == nil && !utils.Config.Indexer.AttestationArrivals.Enabled {
-		http.Error(w, "Attester arrivals are not available", http.StatusNotFound)
+	if xatu.GlobalClient == nil {
+		http.Error(w, "Xatu is not configured", http.StatusNotFound)
 		return
 	}
 
@@ -102,28 +101,8 @@ GROUP BY slot, validator`, client.Network(), firstTime.Unix(), endTime.Unix(), u
 
 func epochAttesterArrivals(ctx context.Context, firstSlot, endSlot phase0.Slot, settled bool, validators []phase0.ValidatorIndex, add func(phase0.ValidatorIndex, phase0.Slot, uint32)) error {
 	chainState := services.GlobalBeaconService.GetChainState()
-	seen := 0
-	count := func(index phase0.ValidatorIndex, slot phase0.Slot, seenMs uint32) {
-		add(index, slot, seenMs)
-		seen++
-	}
 
-	if client := xatu.GlobalClient; client != nil {
-		if err := loadEpochAttesterArrivals(ctx, client, firstSlot, endSlot, chainState.SlotToTime(firstSlot), chainState.SlotToTime(endSlot), settled, validators, count); err != nil {
-			return err
-		}
-	}
-
-	if seen == 0 && utils.Config.Indexer.AttestationArrivals.Enabled {
-		for slot := firstSlot; slot < endSlot; slot++ {
-			arrivals, _ := services.GlobalBeaconService.GetBeaconIndexer().GetAttestationArrivals(slot, nil)
-			for index, seenMs := range arrivals {
-				add(index, slot, seenMs)
-			}
-		}
-	}
-
-	return nil
+	return loadEpochAttesterArrivals(ctx, xatu.GlobalClient, firstSlot, endSlot, chainState.SlotToTime(firstSlot), chainState.SlotToTime(endSlot), settled, validators, add)
 }
 
 func epochAttesterSlots(chainState *consensus.ChainState, epoch phase0.Epoch) (phase0.Slot, phase0.Slot, time.Time) {

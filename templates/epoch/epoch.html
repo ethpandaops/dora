@@ -163,7 +163,7 @@
       </div>
     </div>
 
-    {{ if and (not .Future) (or .XatuEnabled .AttestersEnabled) }}
+    {{ if and (not .Future) .XatuEnabled }}
       {{ template "arrival_chart" }}
       <div class="card mt-3" id="attesters-row" style="display: none;">
         <div class="card-body px-0 py-1">
