@@ -116,6 +116,7 @@ type EpochAggregatePoint struct {
 	Seen          bool   `json:"seen"`
 	Redundant     bool   `json:"redundant,omitempty"`
 	Ms            uint32 `json:"ms"`
+	DueMs         uint32 `json:"due_ms"`
 	Attesters     uint64 `json:"attesters"`
 	CommitteeSize uint64 `json:"committee_size"`
 }
@@ -139,8 +140,8 @@ type EpochAggregatorClient struct {
 	Late             uint64                 `json:"late"`
 	Attesters        uint64                 `json:"attesters"`
 	CommitteeMembers uint64                 `json:"committee_members"`
-	P50Ms            uint32                 `json:"p50_ms"`
-	P90Ms            uint32                 `json:"p90_ms"`
+	P50DelayMs       int32                  `json:"p50_delay_ms"`
+	P90DelayMs       int32                  `json:"p90_delay_ms"`
 	Nodes            []*EpochAggregatorNode `json:"nodes,omitempty"`
 }
 
@@ -155,6 +156,6 @@ type EpochAggregatorNode struct {
 	Late             uint64 `json:"late"`
 	Attesters        uint64 `json:"attesters"`
 	CommitteeMembers uint64 `json:"committee_members"`
-	P50Ms            uint32 `json:"p50_ms"`
-	P90Ms            uint32 `json:"p90_ms"`
+	P50DelayMs       int32  `json:"p50_delay_ms"`
+	P90DelayMs       int32  `json:"p90_delay_ms"`
 }

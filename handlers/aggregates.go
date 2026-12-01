@@ -397,7 +397,7 @@ func loadSlotAggregates(ctx context.Context, slot phase0.Slot, settled bool, blo
 
 type aggregatorStats struct {
 	aggregates, missing, redundant, late, attesters, members uint64
-	seenMs                                                   []uint32
+	delayMs                                                  []int32
 	nodes                                                    map[string]*aggregatorStats
 }
 
@@ -411,7 +411,7 @@ func (a *aggregatorStats) add(row *models.SlotAggregate) {
 		a.aggregates++
 		a.attesters += row.Attesters
 		a.members += row.CommitteeSize
-		a.seenMs = append(a.seenMs, row.SeenMs)
+		a.delayMs = append(a.delayMs, int32(row.SeenMs)-int32(row.DueMs))
 
 		if row.SeenMs >= row.DueMs+1000 {
 			a.late++
@@ -419,9 +419,15 @@ func (a *aggregatorStats) add(row *models.SlotAggregate) {
 	}
 }
 
-func (a *aggregatorStats) fill(aggregates, missing, redundant, late, attesters, members *uint64, p50, p90 *uint32) {
+func (a *aggregatorStats) fill(aggregates, missing, redundant, late, attesters, members *uint64, p50, p90 *int32) {
 	*aggregates, *missing, *redundant, *late, *attesters, *members = a.aggregates, a.missing, a.redundant, a.late, a.attesters, a.members
-	*p50, *p90 = attesterPercentiles(a.seenMs)
+
+	if len(a.delayMs) == 0 {
+		return
+	}
+
+	sort.Slice(a.delayMs, func(i, j int) bool { return a.delayMs[i] < a.delayMs[j] })
+	*p50, *p90 = a.delayMs[len(a.delayMs)/2], a.delayMs[len(a.delayMs)*9/10]
 }
 
 func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, endSlot phase0.Slot, settled bool) (*models.EpochAggregates, error) {
@@ -501,6 +507,7 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 				Seen:          row.Seen,
 				Redundant:     row.Redundant,
 				Ms:            row.SeenMs,
+				DueMs:         row.DueMs,
 				Attesters:     row.Attesters,
 				CommitteeSize: row.CommitteeSize,
 			})
@@ -527,11 +534,11 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 
 	for name, client := range stats {
 		group := &models.EpochAggregatorClient{Name: name}
-		client.fill(&group.Aggregates, &group.Missing, &group.Redundant, &group.Late, &group.Attesters, &group.CommitteeMembers, &group.P50Ms, &group.P90Ms)
+		client.fill(&group.Aggregates, &group.Missing, &group.Redundant, &group.Late, &group.Attesters, &group.CommitteeMembers, &group.P50DelayMs, &group.P90DelayMs)
 
 		for nodeName, node := range client.nodes {
 			entry := &models.EpochAggregatorNode{Name: nodeName}
-			node.fill(&entry.Aggregates, &entry.Missing, &entry.Redundant, &entry.Late, &entry.Attesters, &entry.CommitteeMembers, &entry.P50Ms, &entry.P90Ms)
+			node.fill(&entry.Aggregates, &entry.Missing, &entry.Redundant, &entry.Late, &entry.Attesters, &entry.CommitteeMembers, &entry.P50DelayMs, &entry.P90DelayMs)
 			group.Nodes = append(group.Nodes, entry)
 		}
 

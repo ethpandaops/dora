@@ -168,7 +168,7 @@
         if (!td) return null;
         var t = td.textContent.trim().replace(/^[^\w\d.+\-]+/, '');
         if (!t || t === '—') return null;
-        var m = t.match(/^([+\-]?[\d.,]+)\s*(ms|s|kB|MB|B|%)?/);
+        var m = t.replace(/^\u2212/, '-').match(/^([+\-]?[\d.,]+)\s*(ms|s|kB|MB|B|%)?/);
         if (!m) return t.toLowerCase();
         var v = parseFloat(m[1].replace(/,/g, ''));
         if (m[2] === 's') v *= 1000;
@@ -634,7 +634,7 @@
         var data = null;
         var expanded = {};
 
-        function aggregatorRow(a, dueMs) {
+        function aggregatorRow(a) {
           var name = a.aggregator_name ? ' <span class="text-muted">' + esc(a.aggregator_name) + '</span>' + nodeLocation(a) : '';
           var cells = '<td class="num">' + a.committee_index + '</td>' +
             '<td class="num"><a href="/validator/' + a.aggregator_index + '">' + a.aggregator_index + '</a>' + name + '</td>' +
@@ -651,7 +651,7 @@
 
           return open + cells +
             '<td class="text-end num"' + (a.seen_ms >= data.slot_ms ? ' style="color:#f46a6a"' : '') + '>' + fmtStr(a.seen_ms) + '</td>' +
-            '<td class="text-end num">' + fmtDelta(a.seen_ms - dueMs) + '</td>' +
+            '<td class="text-end num">' + fmtDelta(a.seen_ms - a.due_ms) + '</td>' +
             '<td class="text-end num">' + (a.observers_shared ? '<span class="text-muted" title="' + esc(aggregateTips.nodesP50) + '">shared</span>' : a.observers > 1 ? fmtStr(a.observers_p50_ms) + ' <span class="text-muted">(' + a.observers + ')</span>' : '&mdash;') + '</td>' +
             '<td class="text-end num">' + a.attesters.toLocaleString() + (a.committee_size ? ' / ' + a.committee_size.toLocaleString() : '') + pct + '</td>' +
             '<td class="text-end num">' + (a.attesters > a.included_unseen ? fmtStr(a.last_included_ms) : '&mdash;') + '</td>' +
@@ -660,11 +660,11 @@
             '<td class="text-end num">' + (a.size_bytes ? fmtBytes(a.size_bytes) : '&mdash;') + '</td></tr>';
         }
 
-        function committeeRow(committee, list, dueMs) {
+        function committeeRow(committee, list) {
           var seen = list.filter(function(a) { return a.seen; });
           var missing = list.filter(function(a) { return !a.seen && !a.redundant; }).length;
           var redundant = list.filter(function(a) { return !a.seen && a.redundant; }).length;
-          var first = seen.length ? Math.min.apply(null, seen.map(function(a) { return a.seen_ms; })) : null;
+          var first = seen.reduce(function(m, a) { return !m || a.seen_ms < m.seen_ms ? a : m; }, null);
           var best = seen.reduce(function(m, a) { return a.attesters > m.attesters ? a : m; }, { attesters: 0, committee_size: list[0].committee_size });
           var bytes = seen.reduce(function(n, a) { return n + (a.size_bytes || 0); }, 0);
           var clients = seen.map(function(a) { return '<span class="arrival-heat-key" style="background:' + clientColor(a.client) + '" title="' + esc(a.client) + '"></span>'; }).join(' ');
@@ -676,8 +676,8 @@
             '<td class="num">' + (expanded[committee] ? '&#9662;' : '&#9656;') + ' ' + committee + '</td>' +
             '<td>' + state + '</td>' +
             '<td>' + clients + '</td>' +
-            '<td class="text-end num">' + (first != null ? fmtStr(first) : '&mdash;') + '</td>' +
-            '<td class="text-end num">' + (first != null ? fmtDelta(first - dueMs) : '') + '</td>' +
+            '<td class="text-end num">' + (first ? fmtStr(first.seen_ms) : '&mdash;') + '</td>' +
+            '<td class="text-end num">' + (first ? fmtDelta(first.seen_ms - first.due_ms) : '') + '</td>' +
             '<td></td>' +
             '<td class="text-end num">' + (best.attesters ? best.attesters + (best.committee_size ? ' / ' + best.committee_size : '') : '&mdash;') + '</td>' +
             '<td></td><td></td><td></td>' +
@@ -709,9 +709,9 @@
 
           var rows = '';
           committees.forEach(function(committee) {
-            rows += committeeRow(committee, byCommittee[committee], dueMs);
+            rows += committeeRow(committee, byCommittee[committee]);
             if (expanded[committee]) {
-              byCommittee[committee].forEach(function(a) { rows += aggregatorRow(a, dueMs); });
+              byCommittee[committee].forEach(function(a) { rows += aggregatorRow(a); });
             }
           });
 
@@ -752,16 +752,16 @@
         aggregates: 'Aggregates by these aggregators that an observer saw on gossip',
         notSeen: 'Elected aggregators with no aggregate seen while their committee was still incomplete: the aggregate was never sent or never reached an observer',
         redundant: 'Elected aggregators with no aggregate seen whose committee another aggregate had already covered: either the client never sent it (its beacon node had no aggregate ready, for example) or nodes dropped it as a duplicate, which gossip ignores without relaying. Only the client logs tell which',
-        p50: 'Median time into the slot at which an observer first saw these aggregates, and how long after the aggregate send time (6s) that is',
-        p90: '90th percentile of the first seen time',
-        late: 'Aggregates first seen more than 1s after the aggregate send time',
+        p50: 'Median delay between each aggregator\'s own send time (staggered by its position in the committee) and an observer first seeing its aggregate',
+        p90: '90th percentile of that delay',
+        late: 'Aggregates first seen more than 1s after the aggregator\'s own send time',
         attesters: 'Average share of the committee that the aggregates include',
         slot: 'The slot of the aggregate',
         committee: 'The beacon committee the aggregate is for',
         aggregator: 'The aggregator validator and its node',
         state: 'When the aggregate was first seen, or missed (amber when its committee was already covered)',
         firstSeen: 'When an observer first saw the aggregate, relative to slot start',
-        afterSend: 'How long after the aggregate send time (6s into the slot) the aggregate was first seen',
+        afterSend: 'How long after the aggregator\'s own send time (staggered by its position in the committee) the aggregate was first seen',
         nodesP50: 'Median first arrival over the beacon nodes whose API reported this aggregate, and how many did. Blank when several aggregates in the committee carry the same bits, since the nodes report those once and they cannot be told apart',
         attestersRow: 'Committee members the aggregate includes, out of the committee size',
         lastSingle: 'When the latest single attestation the aggregate includes was first seen',
@@ -834,12 +834,12 @@
         return svg + '</svg>';
       }
 
-      function aggregatorCells(c, dueMs) {
+      function aggregatorCells(c) {
         return '<td class="text-end num">' + c.aggregates.toLocaleString() + '</td>' +
           '<td class="text-end num">' + (c.missing ? '<span style="color:#f46a6a">' + c.missing + '</span>' : '0') + '</td>' +
           '<td class="text-end num">' + (c.redundant ? '<span style="color:#f1b44c">' + c.redundant + '</span>' : '0') + '</td>' +
-          '<td class="text-end num">' + (c.aggregates ? fmtStr(c.p50_ms) + ' <span class="text-muted">(' + fmtDelta(c.p50_ms - dueMs) + ')</span>' : '&mdash;') + '</td>' +
-          '<td class="text-end num">' + (c.aggregates ? fmtStr(c.p90_ms) : '&mdash;') + '</td>' +
+          '<td class="text-end num">' + (c.aggregates ? fmtDelta(c.p50_delay_ms) : '&mdash;') + '</td>' +
+          '<td class="text-end num">' + (c.aggregates ? fmtDelta(c.p90_delay_ms) : '&mdash;') + '</td>' +
           '<td class="text-end num">' + (c.late ? '<span style="color:#f1b44c">' + c.late + '</span>' : '0') + '</td>' +
           '<td class="text-end num">' + (c.committee_members ? Math.round(c.attesters * 100 / c.committee_members) + '%' : '&mdash;') + '</td>';
       }
@@ -889,7 +889,6 @@
           var points = (data.aggregates.points || []).filter(function(p) { return p.node === soloNode; });
           if (!points.length) return '';
 
-          var dueMs = data.aggregate_due_ms;
           var rows = points.map(function(p) {
             var state = p.seen ? fmtStr(p.ms) : (p.redundant
               ? '<span style="color:#f1b44c">missed &middot; covered</span>'
@@ -898,7 +897,7 @@
               '<td class="num">' + p.committee + '</td>' +
               '<td class="num"><a href="/validator/' + p.aggregator + '">' + p.aggregator + '</a></td>' +
               '<td class="text-end num">' + state + '</td>' +
-              '<td class="text-end num">' + (p.seen ? fmtDelta(p.ms - dueMs) : '') + '</td>' +
+              '<td class="text-end num">' + (p.seen ? fmtDelta(p.ms - p.due_ms) : '') + '</td>' +
               '<td class="text-end num">' + (p.seen && p.committee_size ? p.attesters + ' / ' + p.committee_size : '') + '</td></tr>';
           }).join('');
 
@@ -911,7 +910,6 @@
 
         function render() {
           var agg = data.aggregates;
-          var dueMs = data.aggregate_due_ms;
           var summary = plural(agg.aggregates, 'aggregate') + ' over ' + plural(agg.slots.length, 'slot');
           if (agg.members) summary += sep + Math.round(agg.covered * 100 / agg.members) + '% of committee members covered';
           if (agg.size_bytes) summary += sep + fmtBytes(agg.size_bytes) + ' of aggregates';
@@ -923,13 +921,13 @@
 
           agg.clients.forEach(function(c) {
             rows += '<tr data-agg-client="' + esc(c.name) + '">' +
-              '<td><span class="arrival-heat-key" style="background:' + clientColor(c.name) + '"></span> ' + esc(c.name) + '</td>' + aggregatorCells(c, dueMs) + '</tr>';
+              '<td><span class="arrival-heat-key" style="background:' + clientColor(c.name) + '"></span> ' + esc(c.name) + '</td>' + aggregatorCells(c) + '</tr>';
 
             if (solo !== c.name) return;
 
             (c.nodes || []).forEach(function(n) {
               rows += '<tr data-agg-node="' + esc(n.name) + '">' +
-                '<td class="ps-4 text-muted">' + esc(n.name) + nodeLocation(n) + '</td>' + aggregatorCells(n, dueMs) + '</tr>';
+                '<td class="ps-4 text-muted">' + esc(n.name) + nodeLocation(n) + '</td>' + aggregatorCells(n) + '</tr>';
             });
           });
 
