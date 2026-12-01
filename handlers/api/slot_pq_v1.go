@@ -11,8 +11,6 @@ import (
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/utils"
-	"github.com/ethpandaops/go-eth2-client/spec"
-	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/ethpandaops/spamoor/txtypes"
@@ -293,36 +291,11 @@ func BuildSlotPQData(
 }
 
 func extractSlotPayload(blockData *services.CombinedBlockResponse) (txs []bellatrix.Transaction, gasUsed uint64, blockNum uint64, rlpBlockBytes uint64, ok bool) {
-	if blockData == nil {
+	payload, execBlock, err := blockData.ResolveExecutionBlock()
+	if err != nil || payload == nil {
 		return nil, 0, 0, 0, false
 	}
-
-	var payload *all.ExecutionPayload
-	var parentRoot phase0.Root
-	var requests *all.ExecutionRequests
-
-	if blockData.Header != nil && blockData.Header.Message != nil {
-		parentRoot = blockData.Header.Message.ParentRoot
-	}
-	if blockData.Block != nil && blockData.Block.Message != nil && blockData.Block.Message.Body != nil {
-		requests = blockData.Block.Message.Body.ExecutionRequests
-	}
-
-	if blockData.Payload != nil && blockData.Payload.Message != nil && blockData.Payload.Message.Payload != nil {
-		payload = blockData.Payload.Message.Payload
-		if blockData.Block == nil || blockData.Block.Version >= spec.DataVersionGloas {
-			parentRoot = blockData.Payload.Message.ParentBeaconBlockRoot
-			requests = blockData.Payload.Message.ExecutionRequests
-		}
-	} else if blockData.Block != nil && blockData.Block.Message != nil && blockData.Block.Message.Body != nil && blockData.Block.Message.Body.ExecutionPayload != nil {
-		payload = blockData.Block.Message.Body.ExecutionPayload
-	}
-
-	if payload == nil {
-		return nil, 0, 0, 0, false
-	}
-
-	if execBlock := utils.ExecutionBlockFromPayload(payload, parentRoot, requests, blockData.BlockAccessList); execBlock != nil {
+	if execBlock != nil {
 		rlpBlockBytes = execBlock.Size
 	}
 	return payload.Transactions, payload.GasUsed, payload.BlockNumber, rlpBlockBytes, true

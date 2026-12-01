@@ -589,8 +589,9 @@ func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.Transa
 	}
 
 	// Populate inner signature precompile counts (0x01 ecrecover, 0x100 P256VERIFY)
-	// on the overview tab only (avoiding redundant trace decoding on other lazy tabs).
-	if tabView == "overview" && pageData.HasTrace {
+	// whenever not already populated by the internaltxs tab loader, since the Details
+	// pane is rendered inline on every initial tab view and is never lazy-loaded.
+	if tabView != "internaltxs" && pageData.HasTrace {
 		loadInnerPrecompileCountsFromBlockdb(ctx, pageData, tx.BlockUid)
 	}
 	evaluateTransactionFloor(pageData)

@@ -150,47 +150,14 @@ func handleSlotDownload(ctx context.Context, w http.ResponseWriter, blockSlot in
 	}
 }
 
-// resolveExecutionPayload returns the block's fork-agnostic execution payload,
-// transparently reconstructing it from the Gloas+ signed execution payload
-// envelope when the beacon block no longer carries the payload inline
-// (EIP-7732).
+// resolveExecutionPayload delegates to CombinedBlockResponse.ResolveExecutionPayload.
 func resolveExecutionPayload(blockData *services.CombinedBlockResponse) (*all.ExecutionPayload, error) {
-	if blockData.Block == nil || blockData.Block.Message == nil || blockData.Block.Message.Body == nil {
-		return nil, fmt.Errorf("block has no body")
-	}
-
-	if blockData.Block.Version >= spec.DataVersionGloas {
-		if blockData.Payload == nil || blockData.Payload.Message == nil || blockData.Payload.Message.Payload == nil {
-			return nil, fmt.Errorf("block has no execution payload")
-		}
-		return blockData.Payload.Message.Payload, nil
-	}
-
-	executionPayload := blockData.Block.Message.Body.ExecutionPayload
-	if executionPayload == nil {
-		return nil, fmt.Errorf("block has no execution payload")
-	}
-	return executionPayload, nil
+	return blockData.ResolveExecutionPayload()
 }
 
-// resolveExecutionBlock reconstructs the slot's EL block from its execution payload.
-// It is the single payload -> go-ethereum block conversion shared by the EL block
-// downloads and the slot page size display.
+// resolveExecutionBlock delegates to CombinedBlockResponse.ResolveExecutionBlock.
 func resolveExecutionBlock(blockData *services.CombinedBlockResponse) (*all.ExecutionPayload, *utils.ExecutionBlock, error) {
-	executionPayload, err := resolveExecutionPayload(blockData)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	parentRoot := blockData.Header.Message.ParentRoot
-	requests := blockData.Block.Message.Body.ExecutionRequests
-	if blockData.Block.Version >= spec.DataVersionGloas {
-		// The EL payload commits to the envelope's parent root and execution requests.
-		parentRoot = blockData.Payload.Message.ParentBeaconBlockRoot
-		requests = blockData.Payload.Message.ExecutionRequests
-	}
-
-	return executionPayload, utils.ExecutionBlockFromPayload(executionPayload, parentRoot, requests, blockData.BlockAccessList), nil
+	return blockData.ResolveExecutionBlock()
 }
 
 // resolveVerifiedExecutionBlock reconstructs the slot's EL block for the downloads and
