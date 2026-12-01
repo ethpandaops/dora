@@ -597,9 +597,12 @@ func (bs *BeaconStream) processSingleAttestationEvent(evt eventstream.StreamEven
 		return
 	}
 
-	bs.EventChan <- &BeaconStreamEvent{
+	select {
+	case bs.EventChan <- &BeaconStreamEvent{
 		Event: StreamSingleAttestationEvent,
 		Data:  &parsed,
+	}:
+	case <-bs.ctx.Done():
 	}
 }
 
