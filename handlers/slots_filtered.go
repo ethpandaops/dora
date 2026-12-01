@@ -522,6 +522,12 @@ func buildFilteredSlotsPageData(ctx context.Context, pageIdx uint64, pageSize ui
 	fcrEnabled := !lastFastConfirmation.IsZero()
 
 	haveMore := false
+	upgradeMin, upgradeMax := uint64(math.MaxUint64), uint64(0)
+	for _, dbBlock := range dbBlocks {
+		upgradeMin, upgradeMax = min(upgradeMin, dbBlock.Slot), max(upgradeMax, dbBlock.Slot)
+	}
+	upgrades := services.GlobalBeaconService.GetUpgradeWindows(ctx, upgradeMin, upgradeMax, nil)
+
 	for idx, dbBlock := range dbBlocks {
 		if idx >= int(pageSize) {
 			haveMore = true
@@ -540,6 +546,7 @@ func buildFilteredSlotsPageData(ctx context.Context, pageIdx uint64, pageSize ui
 			Proposer:     dbBlock.Proposer,
 			ProposerName: services.GlobalBeaconService.GetValidatorNameAt(dbBlock.Proposer, slot),
 		}
+		slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = upgrades.Marker(uint64(slot), dbBlock.Proposer)
 
 		if dbBlock.Block != nil {
 			if dbBlock.Block.Status != dbtypes.Missing {

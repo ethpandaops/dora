@@ -159,6 +159,7 @@ func GetTemplateFuncs() template.FuncMap {
 		"formatValidatorWithIndex":      FormatValidatorWithIndex,
 		"formatValidatorNameWithIndex":  FormatValidatorNameWithIndex,
 		"formatProposerWithBuildSource": FormatProposerWithBuildSource,
+		"formatUpgradeMarker":           FormatUpgradeMarker,
 		"formatSlashedValidator":        FormatSlashedValidator,
 		"formatBuilder":                 FormatBuilder,
 		"formatBuilderWithIndex":        FormatBuilderWithIndex,

@@ -79,4 +79,7 @@ type EpochPageDataSlot struct {
 	ArrivalNodes uint32 `json:"arrival_nodes"`
 	ArrivalMinMs uint32 `json:"arrival_min_ms"`
 	ArrivalP90Ms uint32 `json:"arrival_p90_ms"`
+	UpgradeLink  string `json:"upgrade_link"`
+	UpgradeTitle string `json:"upgrade_title"`
+	UpgradeIcon  string `json:"upgrade_icon"`
 }
