@@ -195,6 +195,8 @@ func buildEpochPageData(ctx context.Context, epoch uint64) (*models.EpochPageDat
 	dbIdx := 0
 	dbCnt := len(dbSlots)
 	blockCount := uint64(0)
+	upgrades := services.GlobalBeaconService.GetUpgradeWindows(ctx, uint64(firstSlot), uint64(lastSlot), nil)
+
 	for slotIdx := int64(lastSlot); slotIdx >= int64(firstSlot); slotIdx-- {
 		slot := uint64(slotIdx)
 		matched := false
@@ -237,6 +239,7 @@ func buildEpochPageData(ctx context.Context, epoch uint64) (*models.EpochPageDat
 				Graffiti:              dbSlot.Graffiti,
 				BlockRoot:             dbSlot.Root,
 			}
+			slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = upgrades.Marker(slot, dbSlot.Proposer)
 			if dbSlot.EthBlockNumber != nil {
 				slotData.WithEthBlock = true
 				slotData.EthBlockNumber = *dbSlot.EthBlockNumber

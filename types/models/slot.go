@@ -32,6 +32,9 @@ type SlotPageData struct {
 	InclusionListsCount    uint64                  `json:"inclusion_lists_count"`   // Number of inclusion lists published in this slot
 
 	EnsNameData
+	UpgradeLink  string `json:"upgrade_link"`
+	UpgradeTitle string `json:"upgrade_title"`
+	UpgradeIcon  string `json:"upgrade_icon"`
 }
 
 // SlotPageSlotBlock represents a block entry for the slot (for multi-block display)

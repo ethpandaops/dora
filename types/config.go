@@ -60,6 +60,9 @@ type Config struct {
 		BuildoorUrls            []string      `yaml:"buildoorUrls" envconfig:"FRONTEND_BUILDOOR_URLS"`
 		BuildoorRefreshInterval time.Duration `yaml:"buildoorRefreshInterval" envconfig:"FRONTEND_BUILDOOR_REFRESH_INTERVAL"`
 
+		UpgradoorUrl             string        `yaml:"upgradoorUrl" envconfig:"FRONTEND_UPGRADOOR_URL"`
+		UpgradoorRefreshInterval time.Duration `yaml:"upgradoorRefreshInterval" envconfig:"FRONTEND_UPGRADOOR_REFRESH_INTERVAL"`
+
 		PageCallTimeout       time.Duration `yaml:"pageCallTimeout" envconfig:"FRONTEND_PAGE_CALL_TIMEOUT"`
 		MaxConcurrentPages    *int          `yaml:"maxConcurrentPages" envconfig:"FRONTEND_MAX_CONCURRENT_PAGES"`
 		MaxConcurrentPageType *int          `yaml:"maxConcurrentPageType" envconfig:"FRONTEND_MAX_CONCURRENT_PAGE_TYPE"`

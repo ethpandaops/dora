@@ -49,4 +49,7 @@ type ValidatorSlotsPageDataSlot struct {
 	EthBlockNumber        uint64    `json:"eth_block_number"`
 	Graffiti              []byte    `json:"graffiti"`
 	BlockRoot             []byte    `json:"block_root" ssz-size:"32"`
+	UpgradeLink           string    `json:"upgrade_link"`
+	UpgradeTitle          string    `json:"upgrade_title"`
+	UpgradeIcon           string    `json:"upgrade_icon"`
 }
