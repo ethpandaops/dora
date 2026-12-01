@@ -76,6 +76,27 @@ func main() {
 
 	services.InitChainService(ctx, logger)
 
+	// Initialize analytics Parquet store BEFORE StartService so txindexer goroutines
+	// observe a live store from block 0 without a startup race.
+	if cfg.Analytics.Enabled {
+		chainState := services.GlobalBeaconService.GetChainState()
+		beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
+		finalizedSlotFn := func() uint64 {
+			finalizedEpoch, _ := beaconIndexer.GetBlockCacheState()
+			return uint64(chainState.EpochToSlot(finalizedEpoch))
+		}
+		if err := analytics.InitGlobalStore(
+			ctx,
+			cfg.Analytics,
+			cfg.BlockDb.S3,
+			finalizedSlotFn,
+			db.GetSlotFinalityByRange,
+			logger.WithField("module", "analytics"),
+		); err != nil {
+			logger.Fatalf("error starting analytics parquet store: %v", err)
+		}
+	}
+
 	var webserver *http.Server
 	if cfg.Frontend.Enabled || cfg.Api.Enabled {
 		websrv, err := startWebserver(logger)
@@ -100,25 +121,6 @@ func main() {
 	err = services.StartTxSignaturesService()
 	if err != nil {
 		logger.Fatalf("error starting tx signature service: %v", err)
-	}
-
-	if cfg.Analytics.Enabled {
-		chainState := services.GlobalBeaconService.GetChainState()
-		beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
-		finalizedSlotFn := func() uint64 {
-			_, prunedEpoch := beaconIndexer.GetBlockCacheState()
-			return uint64(chainState.EpochToSlot(prunedEpoch))
-		}
-		if err := analytics.InitGlobalStore(
-			ctx,
-			cfg.Analytics,
-			cfg.BlockDb.S3,
-			finalizedSlotFn,
-			db.GetSlotFinalityByRange,
-			logger.WithField("module", "analytics"),
-		); err != nil {
-			logger.Fatalf("error starting analytics parquet store: %v", err)
-		}
 	}
 
 	if cfg.Xatu.Enabled {
@@ -184,8 +186,8 @@ func main() {
 
 	utils.WaitForCtrlC()
 	logger.Println("exiting...")
-	analytics.StopGlobalStore()
 	services.GlobalBeaconService.StopService()
+	analytics.StopGlobalStore()
 	db.MustCloseDB()
 }
 
@@ -433,7 +435,7 @@ func startApi(router *mux.Router) {
 		{"/v1/network/fast_confirmation", api.APINetworkFastConfirmationV1, []string{"GET", "OPTIONS"}, 1},
 
 		// Analytics APIs (columnar Parquet store)
-		{"/v1/analytics/blocks", api.APIAnalyticsBlocksV1, []string{"GET", "OPTIONS"}, 1},
+		{"/v1/analytics/blocks", api.APIAnalyticsBlocksV1, []string{"GET", "OPTIONS"}, 2},
 		{"/v1/analytics/manifest", api.APIAnalyticsManifestV1, []string{"GET", "OPTIONS"}, 1},
 
 		// Client APIs

@@ -72,11 +72,11 @@ func TestBuildAPISlotPQDataFromAnalyticsRow(t *testing.T) {
 }
 
 func TestAnalyticsAPIEndpoints(t *testing.T) {
-	prev := analytics.GlobalStore
-	defer func() { analytics.GlobalStore = prev }()
+	prev := analytics.GetGlobalStore()
+	defer func() { analytics.SetGlobalStore(prev) }()
 
 	// Disabled store returns 503.
-	analytics.GlobalStore = nil
+	analytics.SetGlobalStore(nil)
 	rec := httptest.NewRecorder()
 	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks", nil))
 	if rec.Code != http.StatusServiceUnavailable {
@@ -112,7 +112,7 @@ func TestAnalyticsAPIEndpoints(t *testing.T) {
 	if flushed, err := store.FlushFinalized(context.Background()); err != nil || flushed != 1 {
 		t.Fatalf("FlushFinalized = (%d, %v), want (1, nil)", flushed, err)
 	}
-	analytics.GlobalStore = store
+	analytics.SetGlobalStore(store)
 
 	// Manifest endpoint returns 1 cold chunk + 5 hot blocks.
 	rec = httptest.NewRecorder()

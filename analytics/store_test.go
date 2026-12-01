@@ -295,3 +295,89 @@ func TestStoreHotBufferEvictionAndConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestCorruptParquetReturnsErrorWithoutPanic(t *testing.T) {
+	for name, payload := range map[string][]byte{
+		"truncated": []byte("PAR1garbage"),
+		"random":    []byte("not a parquet file at all 1234567890"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := DecodeBlockMetricsParquet(payload)
+			if err == nil {
+				t.Fatalf("expected error for corrupt payload %q, got %d rows", name, len(rows))
+			}
+		})
+	}
+}
+
+func TestPrunedAheadOrphanedDeferredAndPartialShutdownFlush(t *testing.T) {
+	ctx := context.Background()
+	backend, err := NewLocalStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalStore: %v", err)
+	}
+
+	// Mode 0: pruned-ahead blocks stored with Status=Orphaned (no Canonical row yet) -> MUST defer!
+	// Mode 1: finalized -> Status=Canonical for slots 0..19 -> chunk 0 flushes on FlushFinalized,
+	//         and partial chunk 1 (slots 16..19) flushes on FlushFinalizedPartial (Stop).
+	var mode atomic.Int32
+	store, err := NewStore(backend, StoreOptions{
+		ChunkSize:       16,
+		FinalizedSlotFn: func() uint64 { return 19 },
+		SlotFinalityFn: func(_ context.Context, startSlot, endSlot uint64) ([]dbtypes.SlotFinalityRow, error) {
+			rows := make([]dbtypes.SlotFinalityRow, 0, endSlot-startSlot+1)
+			st := dbtypes.Orphaned
+			if mode.Load() == 1 {
+				st = dbtypes.Canonical
+			}
+			for s := startSlot; s <= endSlot; s++ {
+				rows = append(rows, dbtypes.SlotFinalityRow{
+					Slot:     s,
+					BlockUid: (s << 16) | 1,
+					Status:   st,
+				})
+			}
+			return rows, nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	for s := uint64(0); s <= 19; s++ {
+		store.RecordBlockMetrics(BlockMetricsRow{
+			Slot:        s,
+			BlockUID:    (s << 16) | 1,
+			BlockNumber: 100 + s,
+		})
+	}
+
+	// Pruned-ahead Orphaned rows without a Canonical/Missing replacement must NOT be dropped.
+	if flushed, err := store.FlushFinalized(ctx); err != nil || flushed != 0 {
+		t.Fatalf("pruned-ahead flush = (%d, %v), want (0, nil)", flushed, err)
+	}
+	if store.Manifest().HotBlocks != 20 {
+		t.Fatalf("pruned-ahead rows were dropped! HotBlocks = %d, want 20", store.Manifest().HotBlocks)
+	}
+
+	// Once finalized as Canonical, FlushFinalized flushes complete chunk 0 [0..15] only.
+	mode.Store(1)
+	if flushed, err := store.FlushFinalized(ctx); err != nil || flushed != 1 {
+		t.Fatalf("FlushFinalized = (%d, %v), want (1, nil)", flushed, err)
+	}
+	if store.Manifest().ChunkCount != 1 || store.Manifest().HotBlocks != 4 {
+		t.Fatalf("after chunk 0 flush: %+v", store.Manifest())
+	}
+
+	// FlushFinalizedPartial (called on Stop) flushes finalized rows [16..19] of partial chunk 1.
+	if flushed, err := store.FlushFinalizedPartial(ctx); err != nil || flushed != 1 {
+		t.Fatalf("FlushFinalizedPartial = (%d, %v), want (1, nil)", flushed, err)
+	}
+	if store.Manifest().ChunkCount != 2 || store.Manifest().HotBlocks != 0 {
+		t.Fatalf("after partial shutdown flush: %+v", store.Manifest())
+	}
+	got19, err := store.GetBlockMetrics(ctx, 19, (19<<16)|1)
+	if err != nil || got19 == nil || got19.BlockNumber != 119 {
+		t.Fatalf("slot 19 after partial flush = (%+v, %v), want BlockNumber=119", got19, err)
+	}
+}

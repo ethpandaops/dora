@@ -134,7 +134,7 @@ type APIAnalyticsManifestResponse struct {
 func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	store := analytics.GlobalStore
+	store := analytics.GetGlobalStore()
 	if store == nil {
 		http.Error(w, `{"status": "ERROR: analytics parquet store is not enabled"}`, http.StatusServiceUnavailable)
 		return
@@ -176,12 +176,7 @@ func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 
 	// Default range when omitted: latest available window of `limit` slots.
 	if !hasMax {
-		manifest := store.Manifest()
-		if manifest.HotMaxSlot > 0 {
-			maxSlot = manifest.HotMaxSlot
-		} else if len(manifest.Chunks) > 0 {
-			maxSlot = manifest.Chunks[len(manifest.Chunks)-1].EndSlot
-		}
+		maxSlot = store.LatestSlot()
 	}
 	if !hasMin {
 		if maxSlot >= uint64(limit-1) {
@@ -194,10 +189,16 @@ func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"status": "ERROR: max_slot must be >= min_slot"}`, http.StatusBadRequest)
 		return
 	}
-	// Guard against unbounded scans across millions of slots.
-	const maxSlotSpan = 100_000
+	// Cap slot span to bound worst-case S3 chunk fetches per request (max 8 chunks, clamped to [8192, 16384]).
+	maxSlotSpan := store.ChunkSize() * 8
+	if maxSlotSpan < 8192 {
+		maxSlotSpan = 8192
+	}
+	if maxSlotSpan > 16384 {
+		maxSlotSpan = 16384
+	}
 	if maxSlot-minSlot > maxSlotSpan {
-		http.Error(w, `{"status": "ERROR: slot range exceeds maximum span of 100000 slots"}`, http.StatusBadRequest)
+		http.Error(w, `{"status": "ERROR: slot range exceeds maximum span"}`, http.StatusBadRequest)
 		return
 	}
 
@@ -238,7 +239,7 @@ func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 func APIAnalyticsManifestV1(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	store := analytics.GlobalStore
+	store := analytics.GetGlobalStore()
 	if store == nil {
 		http.Error(w, `{"status": "ERROR: analytics parquet store is not enabled"}`, http.StatusServiceUnavailable)
 		return

@@ -133,7 +133,7 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 
 		if traceErr != nil {
 			t.logger.WithError(traceErr).Debug("trace fetch failed, proceeding without traces")
-		} else {
+		} else if traceResults != nil {
 			tracesFetched = true
 			data.TraceResults = traceResults
 		}
@@ -173,7 +173,8 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 	data.StateDiffResults = nil
 
 	// Phase 2: Process transactions (pure computation, no I/O)
-	if analytics.GlobalStore != nil {
+	analyticsStore := analytics.GetGlobalStore()
+	if analyticsStore != nil {
 		var epoch uint64
 		if t.indexerCtx != nil && t.indexerCtx.ChainState != nil {
 			epoch = uint64(t.indexerCtx.ChainState.EpochOfSlot(ref.Slot))
@@ -397,8 +398,8 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 	}
 
 	// Record columnar analytics row into the hot buffer (zero extra DB/S3 I/O).
-	if analytics.GlobalStore != nil && data.MetricsRow != nil {
-		analytics.GlobalStore.RecordBlockMetrics(*data.MetricsRow)
+	if analyticsStore != nil && data.MetricsRow != nil {
+		analyticsStore.RecordBlockMetrics(*data.MetricsRow)
 	}
 
 	// Native (pebble/tiered) tx-hash index: written post-commit, best-effort

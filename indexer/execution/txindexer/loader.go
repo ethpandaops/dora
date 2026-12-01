@@ -372,7 +372,7 @@ func (t *TxIndexer) extractTransactionsFromBeaconBlock(block *beacon.Block) ([]*
 		timestamp: payload.Timestamp,
 		txBytes:   txBytes,
 	}
-	if analytics.GlobalStore != nil {
+	if analytics.GetGlobalStore() != nil {
 		meta.rlpBlockBytes = utils.ExecutionBlockRLPSize(payload)
 	}
 
@@ -663,6 +663,9 @@ func (t *TxIndexer) fetchBlockTraces(
 			ctx, blockHash, bdbtypes.TracePayloadLimit,
 		)
 		if err == nil {
+			if results == nil {
+				results = []exerpc.CallTraceResult{}
+			}
 			return results, nil
 		}
 

@@ -779,7 +779,7 @@ func GetSlotFinalityByRange(ctx context.Context, startSlot, endSlot uint64) ([]d
 		return nil, nil
 	}
 
-	var rows []dbtypes.SlotFinalityRow
+	rows := []dbtypes.SlotFinalityRow{}
 	err := ReaderDb.SelectContext(ctx, &rows, `
 		SELECT slot, block_uid, status
 		FROM slots

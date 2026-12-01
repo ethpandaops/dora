@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethpandaops/dora/dbtypes"
@@ -14,11 +15,23 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// GlobalStore is the process-wide columnar Parquet analytics store (nil when disabled).
-var GlobalStore *Store
+// globalStore holds the process-wide columnar Parquet analytics store (nil when disabled).
+var globalStore atomic.Pointer[Store]
+
+// GetGlobalStore returns the active columnar Parquet analytics store, or nil when disabled.
+// Safe for concurrent reads from indexers and HTTP handlers without locking.
+func GetGlobalStore() *Store {
+	return globalStore.Load()
+}
+
+// SetGlobalStore replaces the active global analytics store (intended for startup/shutdown and tests).
+func SetGlobalStore(s *Store) {
+	globalStore.Store(s)
+}
 
 // SlotFinalityFn returns all persisted finality records in [startSlot, endSlot] from
-// the finalized slots table. Returning a nil slice with nil error disables filtering.
+// the finalized slots table. Returning (nil, nil) disables finality filtering;
+// returning an empty non-nil slice indicates no rows have been persisted for that range yet.
 type SlotFinalityFn func(ctx context.Context, startSlot, endSlot uint64) ([]dbtypes.SlotFinalityRow, error)
 
 // StoreOptions configures callbacks and tuning parameters for a Store.
@@ -33,10 +46,17 @@ type StoreOptions struct {
 	Logger          logrus.FieldLogger
 }
 
+type chunkLoadCall struct {
+	done chan struct{}
+	rows []BlockMetricsRow
+	err  error
+}
+
 // Store manages a two-tier columnar analytics pipeline:
 //   - Hot tier: bounded in-memory buffer keyed by block_uid for live/unfinalized blocks.
-//   - Cold tier: immutable Zstd-compressed Parquet chunks on S3/local FS (one per slot window),
-//     backed by an in-memory LRU cache so reading one chunk warms chunkSize slots at once.
+//   - Cold tier: deterministic range-partitioned Zstd Parquet files on S3/local FS
+//     (merged safely on partial-shutdown or late-backfill flushes), backed by an LRU
+//     cache with per-chunk singleflight deduplication and generation anti-stomp protection.
 type Store struct {
 	backend         ObjectStore
 	chunkSize       uint64
@@ -51,6 +71,10 @@ type Store struct {
 	hotByUID      map[uint64]BlockMetricsRow
 	hotBySlot     map[uint64][]uint64
 	flushedChunks map[uint64]ChunkMeta
+	chunkGen      map[uint64]uint64
+
+	loadMu   sync.Mutex
+	inFlight map[uint64]*chunkLoadCall
 
 	chunkCache *lru.Cache[uint64, []BlockMetricsRow]
 
@@ -72,6 +96,11 @@ func NewStore(backend ObjectStore, opts StoreOptions) (*Store, error) {
 	}
 	if opts.MaxHotBlocks <= 0 {
 		opts.MaxHotBlocks = DefaultMaxHotBlocks
+	}
+	// Ensure hot buffer can hold at least two full chunks so a large chunkSize
+	// never causes the open chunk to evict itself before flushing.
+	if minHot := int(opts.ChunkSize * 2); minHot > 0 && opts.MaxHotBlocks < minHot {
+		opts.MaxHotBlocks = minHot
 	}
 	if opts.ChunkCacheSize <= 0 {
 		opts.ChunkCacheSize = DefaultChunkCacheSize
@@ -97,12 +126,14 @@ func NewStore(backend ObjectStore, opts StoreOptions) (*Store, error) {
 		hotByUID:        make(map[uint64]BlockMetricsRow),
 		hotBySlot:       make(map[uint64][]uint64),
 		flushedChunks:   make(map[uint64]ChunkMeta),
+		chunkGen:        make(map[uint64]uint64),
+		inFlight:        make(map[uint64]*chunkLoadCall),
 		chunkCache:      cache,
 	}, nil
 }
 
-// InitGlobalStore initializes and starts GlobalStore according to cfg.
-// When cfg.Enabled is false, GlobalStore remains nil with zero overhead.
+// InitGlobalStore initializes and starts the global analytics store according to cfg.
+// When cfg.Enabled is false, GetGlobalStore() remains nil with zero overhead.
 func InitGlobalStore(
 	ctx context.Context,
 	cfg dtypes.AnalyticsConfig,
@@ -154,7 +185,7 @@ func InitGlobalStore(
 		return err
 	}
 
-	GlobalStore = store
+	SetGlobalStore(store)
 	logger.WithFields(logrus.Fields{
 		"engine":    backend.Engine(),
 		"prefix":    backend.Prefix(),
@@ -163,13 +194,13 @@ func InitGlobalStore(
 	return nil
 }
 
-// StopGlobalStore flushes completed finalized chunks and closes GlobalStore.
+// StopGlobalStore flushes all finalized rows (including partial chunks) and closes the global store.
 func StopGlobalStore() {
-	if GlobalStore == nil {
+	store := globalStore.Swap(nil)
+	if store == nil {
 		return
 	}
-	GlobalStore.Stop()
-	GlobalStore = nil
+	store.Stop()
 }
 
 // SetCatalogPublisher registers an optional CatalogPublisher (e.g. Iceberg) to receive
@@ -183,6 +214,26 @@ func (s *Store) SetCatalogPublisher(pub CatalogPublisher) {
 // ChunkSize returns the configured number of slots per Parquet chunk.
 func (s *Store) ChunkSize() uint64 {
 	return s.chunkSize
+}
+
+// LatestSlot returns the highest slot currently present in either the hot buffer
+// or published Parquet chunks without allocating a full manifest.
+func (s *Store) LatestSlot() uint64 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var latest uint64
+	for slot := range s.hotBySlot {
+		if slot > latest {
+			latest = slot
+		}
+	}
+	for _, meta := range s.flushedChunks {
+		if meta.EndSlot > latest {
+			latest = meta.EndSlot
+		}
+	}
+	return latest
 }
 
 // Start discovers existing Parquet chunks in object storage and launches the
@@ -202,8 +253,8 @@ func (s *Store) Start(ctx context.Context) error {
 	return nil
 }
 
-// Stop stops the background flusher, performs one final flush of finalized chunks,
-// and closes the backend and optional catalog publisher.
+// Stop stops the background flusher, flushes all finalized rows (including partial
+// open chunks so restarts do not leave holes), and closes the backend and publisher.
 func (s *Store) Stop() {
 	if s.cancel != nil {
 		s.cancel()
@@ -212,7 +263,7 @@ func (s *Store) Stop() {
 	}
 
 	flushCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	if _, err := s.FlushFinalized(flushCtx); err != nil {
+	if _, err := s.FlushFinalizedPartial(flushCtx); err != nil {
 		s.logger.WithError(err).Warn("final analytics parquet flush failed on shutdown")
 	}
 	cancel()
@@ -296,7 +347,13 @@ func (s *Store) RecordBlockMetrics(row BlockMetricsRow) {
 	s.hotBySlot[row.Slot] = append(s.hotBySlot[row.Slot], row.BlockUID)
 
 	if len(s.hotByUID) > s.maxHotBlocks {
-		s.evictOldestHotLocked(len(s.hotByUID) - s.maxHotBlocks)
+		evicted := s.evictOldestHotLocked(len(s.hotByUID) - s.maxHotBlocks)
+		if evicted > 0 {
+			s.logger.WithFields(logrus.Fields{
+				"evicted":      evicted,
+				"maxHotBlocks": s.maxHotBlocks,
+			}).Warn("analytics hot buffer exceeded maxHotBlocks; evicted oldest unflushed rows")
+		}
 	}
 }
 
@@ -315,9 +372,9 @@ func (s *Store) removeUIDFromSlotLocked(slot, uid uint64) {
 	}
 }
 
-func (s *Store) evictOldestHotLocked(excess int) {
+func (s *Store) evictOldestHotLocked(excess int) int {
 	if excess <= 0 || len(s.hotBySlot) == 0 {
-		return
+		return 0
 	}
 	slots := make([]uint64, 0, len(s.hotBySlot))
 	for slot := range s.hotBySlot {
@@ -336,12 +393,23 @@ func (s *Store) evictOldestHotLocked(excess int) {
 		}
 		delete(s.hotBySlot, slot)
 	}
+	return removed
 }
 
-// FlushFinalized writes every buffered chunk whose endSlot <= finalizedSlot to
-// object storage as an immutable Zstd-compressed Parquet file, merging with any
-// existing chunk for crash/restart safety, and evicts flushed rows from the hot buffer.
+// FlushFinalized writes every complete buffered chunk whose endSlot <= finalizedSlot
+// to object storage as a Zstd-compressed Parquet file and evicts flushed rows.
 func (s *Store) FlushFinalized(ctx context.Context) (int, error) {
+	return s.flushFinalized(ctx, false)
+}
+
+// FlushFinalizedPartial writes all buffered rows whose Slot <= finalizedSlot,
+// including partial open chunks (used on graceful shutdown to avoid leaving holes
+// across restarts; later flushes merge cleanly with the partial file).
+func (s *Store) FlushFinalizedPartial(ctx context.Context) (int, error) {
+	return s.flushFinalized(ctx, true)
+}
+
+func (s *Store) flushFinalized(ctx context.Context, includePartial bool) (int, error) {
 	if s.finalizedSlotFn == nil {
 		return 0, nil
 	}
@@ -353,7 +421,6 @@ func (s *Store) FlushFinalized(ctx context.Context) (int, error) {
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
 
-	// Snapshot candidate chunks from the hot buffer.
 	type chunkCandidate struct {
 		chunkID uint64
 		rows    []BlockMetricsRow
@@ -364,7 +431,7 @@ func (s *Store) FlushFinalized(ctx context.Context) (int, error) {
 	for _, row := range s.hotByUID {
 		chunkID := row.Slot / s.chunkSize
 		endSlot := (chunkID+1)*s.chunkSize - 1
-		if endSlot <= finalizedSlot {
+		if endSlot <= finalizedSlot || (includePartial && row.Slot <= finalizedSlot) {
 			byChunk[chunkID] = append(byChunk[chunkID], row)
 		}
 	}
@@ -402,46 +469,48 @@ func (s *Store) flushOneChunk(ctx context.Context, chunkID uint64, hotRows []Blo
 		if err != nil {
 			return false, fmt.Errorf("lookup slot finality for chunk %d [%d..%d]: %w", chunkID, startSlot, endSlot, err)
 		}
-		statusByUID := make(map[uint64]dbtypes.SlotStatus, len(finalityRows))
-		canonicalBySlot := make(map[uint64]uint64, len(finalityRows))
-		slotPersisted := make(map[uint64]bool, len(finalityRows))
-		for _, fr := range finalityRows {
-			slotPersisted[fr.Slot] = true
-			if fr.BlockUid > 0 {
-				statusByUID[fr.BlockUid] = fr.Status
-				if fr.Status == dbtypes.Canonical {
-					canonicalBySlot[fr.Slot] = fr.BlockUid
+		// A nil slice with nil error disables finality filtering (e.g. ReaderDb unavailable).
+		if finalityRows != nil {
+			canonicalUIDBySlot := make(map[uint64]uint64, len(finalityRows))
+			missingSlot := make(map[uint64]bool)
+			for _, fr := range finalityRows {
+				switch fr.Status {
+				case dbtypes.Canonical:
+					if fr.BlockUid > 0 {
+						canonicalUIDBySlot[fr.Slot] = fr.BlockUid
+					}
+				case dbtypes.Missing:
+					missingSlot[fr.Slot] = true
 				}
 			}
-		}
 
-		filtered := make([]BlockMetricsRow, 0, len(hotRows))
-		for _, r := range hotRows {
-			if status, known := statusByUID[r.BlockUID]; known {
-				if status == dbtypes.Canonical {
-					filtered = append(filtered, r)
+			// Dora writes unfinalized pruned blocks to `slots` with Status=Orphaned until
+			// finalization rewrites them as Canonical. Therefore, a block UID is only
+			// provably orphaned when its slot already has a DIFFERENT Canonical block UID
+			// or an explicit Missing row; otherwise defer the chunk so canonical blocks
+			// are never silently dropped during finality lag.
+			filtered := make([]BlockMetricsRow, 0, len(hotRows))
+			for _, r := range hotRows {
+				if canonUID, hasCanon := canonicalUIDBySlot[r.Slot]; hasCanon {
+					if canonUID == r.BlockUID {
+						filtered = append(filtered, r)
+					}
+					// Different canonical block won this slot -> provably orphaned.
+					continue
 				}
-				// Explicitly Orphaned or Missing -> exclude from immutable Parquet.
-				continue
+				if missingSlot[r.Slot] {
+					// Slot finalized as missing -> provably orphaned.
+					continue
+				}
+				// Neither Canonical nor Missing is persisted for r.Slot yet -> defer chunk.
+				return false, nil
 			}
-			// If SQL has already persisted a different canonical block for this slot
-			// (or explicitly recorded this slot as missing/orphaned), this blockUID was
-			// reorged out -> safely exclude it.
-			if canonUID, hasCanon := canonicalBySlot[r.Slot]; hasCanon && canonUID != r.BlockUID {
-				continue
-			}
-			if slotPersisted[r.Slot] {
-				continue
-			}
-			// Slot has not been persisted to the finalized slots table yet: defer the
-			// entire chunk until SQL catches up so we never silently drop finalized blocks.
-			return false, nil
+			rowsToWrite = filtered
 		}
-		rowsToWrite = filtered
 	}
 
-	// If every hot row in this finalized chunk was explicitly marked orphaned/missing,
-	// evict them cleanly without writing an empty Parquet file.
+	// If every hot row in this chunk was provably superseded by another canonical/missing
+	// block, evict them without writing an empty Parquet file.
 	if len(rowsToWrite) == 0 {
 		s.evictHotUIDs(hotRows)
 		return false, nil
@@ -497,8 +566,8 @@ func (s *Store) flushOneChunk(ctx context.Context, chunkID uint64, hotRows []Blo
 	meta := ChunkMeta{
 		Table:          TableBlockMetrics,
 		ChunkID:        chunkID,
-		StartSlot:      chunkID * s.chunkSize,
-		EndSlot:        (chunkID+1)*s.chunkSize - 1,
+		StartSlot:      startSlot,
+		EndSlot:        endSlot,
 		ObjectKey:      objectKey,
 		RowCount:       len(merged),
 		SizeBytes:      int64(len(parquetBytes)),
@@ -516,10 +585,12 @@ func (s *Store) flushOneChunk(ctx context.Context, chunkID uint64, hotRows []Blo
 		}
 	}
 
-	s.chunkCache.Add(chunkID, merged)
-
+	// Bump chunk generation and populate cache under lock so any concurrent loadChunk
+	// that started before this write cannot overwrite the newer merged rows.
 	s.mu.Lock()
+	s.chunkGen[chunkID]++
 	s.flushedChunks[chunkID] = meta
+	s.chunkCache.Add(chunkID, merged)
 	s.mu.Unlock()
 
 	s.evictHotUIDs(hotRows)
@@ -530,7 +601,6 @@ func (s *Store) evictHotUIDs(rows []BlockMetricsRow) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range rows {
-		// Only evict if the hot entry has not been replaced by a newer record.
 		if current, ok := s.hotByUID[r.BlockUID]; ok && current == r {
 			delete(s.hotByUID, r.BlockUID)
 			s.removeUIDFromSlotLocked(r.Slot, r.BlockUID)
@@ -561,7 +631,7 @@ func (s *Store) GetBlockMetrics(ctx context.Context, slot uint64, blockUID uint6
 		return nil, nil
 	}
 
-	// 2. Cold Parquet chunk lookup (LRU cache -> single S3 GET warming chunkSize slots).
+	// 2. Cold Parquet chunk lookup (LRU cache -> singleflight S3 GET warming chunkSize slots).
 	rows, err := s.loadChunk(ctx, chunkID)
 	if err != nil {
 		if errors.Is(err, ErrObjectNotFound) {
@@ -570,7 +640,6 @@ func (s *Store) GetBlockMetrics(ctx context.Context, slot uint64, blockUID uint6
 		return nil, err
 	}
 
-	// Binary search by slot, then match blockUID when specified.
 	idx := sort.Search(len(rows), func(i int) bool { return rows[i].Slot >= slot })
 	for i := idx; i < len(rows) && rows[i].Slot == slot; i++ {
 		if blockUID == 0 || rows[i].BlockUID == blockUID {
@@ -582,7 +651,8 @@ func (s *Store) GetBlockMetrics(ctx context.Context, slot uint64, blockUID uint6
 }
 
 // QueryBlockMetricsRange returns rows in [minSlot, maxSlot] sorted by (Slot, BlockUID),
-// merging cold Parquet chunks and the live hot buffer, capped at limit.
+// merging cold Parquet chunks and the live hot buffer, capped at limit. Stops reading
+// additional cold chunks once limit rows strictly below subsequent chunks are collected.
 func (s *Store) QueryBlockMetricsRange(ctx context.Context, minSlot, maxSlot uint64, limit int) ([]BlockMetricsRow, error) {
 	if maxSlot < minSlot {
 		return []BlockMetricsRow{}, nil
@@ -594,7 +664,6 @@ func (s *Store) QueryBlockMetricsRange(ctx context.Context, minSlot, maxSlot uin
 	startChunk := minSlot / s.chunkSize
 	endChunk := maxSlot / s.chunkSize
 
-	// Snapshot known cold chunk IDs and matching hot rows under a single read lock.
 	s.mu.RLock()
 	var chunkIDs []uint64
 	for cid := range s.flushedChunks {
@@ -617,8 +686,20 @@ func (s *Store) QueryBlockMetricsRange(ctx context.Context, minSlot, maxSlot uin
 
 	sort.Slice(chunkIDs, func(i, j int) bool { return chunkIDs[i] < chunkIDs[j] })
 
-	byUID := make(map[uint64]BlockMetricsRow)
+	// Hot buffer entries for the requested window.
+	hotByUID := make(map[uint64]BlockMetricsRow, len(hotMatches))
+	for _, r := range hotMatches {
+		hotByUID[r.BlockUID] = r
+	}
+
+	byUID := make(map[uint64]BlockMetricsRow, min(limit, 1024))
 	for _, cid := range chunkIDs {
+		// Early stop: chunks are disjoint and ascending in slot order, so once we
+		// already have `limit` rows from earlier chunks (plus any hot rows strictly
+		// inside those earlier chunks), later chunks cannot enter the top-limit slice.
+		if len(byUID) >= limit {
+			break
+		}
 		rows, err := s.loadChunk(ctx, cid)
 		if err != nil {
 			if errors.Is(err, ErrObjectNotFound) {
@@ -632,9 +713,9 @@ func (s *Store) QueryBlockMetricsRange(ctx context.Context, minSlot, maxSlot uin
 		}
 	}
 
-	// Hot buffer overrides cold entries if both exist.
-	for _, r := range hotMatches {
-		byUID[r.BlockUID] = r
+	// Merge hot rows (hot overrides cold if both exist for the same BlockUID).
+	for uid, r := range hotByUID {
+		byUID[uid] = r
 	}
 
 	result := make([]BlockMetricsRow, 0, len(byUID))
@@ -658,17 +739,59 @@ func (s *Store) loadChunk(ctx context.Context, chunkID uint64) ([]BlockMetricsRo
 		return cached, nil
 	}
 
+	// Deduplicate concurrent loads for the same chunkID.
+	s.loadMu.Lock()
+	if cached, ok := s.chunkCache.Get(chunkID); ok {
+		s.loadMu.Unlock()
+		return cached, nil
+	}
+	if call, ok := s.inFlight[chunkID]; ok {
+		s.loadMu.Unlock()
+		select {
+		case <-call.done:
+			return call.rows, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &chunkLoadCall{done: make(chan struct{})}
+	s.inFlight[chunkID] = call
+	s.loadMu.Unlock()
+
+	// Snapshot chunk generation before I/O so we never stomp a concurrent flushOneChunk.
+	s.mu.RLock()
+	startGen := s.chunkGen[chunkID]
+	s.mu.RUnlock()
+
 	objectKey := ChunkObjectKey(TableBlockMetrics, chunkID, s.chunkSize)
 	data, err := s.backend.Get(ctx, objectKey)
-	if err != nil {
-		return nil, err
+	var rows []BlockMetricsRow
+	if err == nil {
+		rows, err = DecodeBlockMetricsParquet(data)
+		if err != nil {
+			err = fmt.Errorf("decode parquet chunk %s: %w", objectKey, err)
+		}
 	}
-	rows, err := DecodeBlockMetricsParquet(data)
-	if err != nil {
-		return nil, fmt.Errorf("decode parquet chunk %s: %w", objectKey, err)
+
+	if err == nil {
+		s.mu.Lock()
+		if s.chunkGen[chunkID] == startGen {
+			s.chunkCache.Add(chunkID, rows)
+		} else if fresher, ok := s.chunkCache.Get(chunkID); ok {
+			rows = fresher
+		}
+		s.mu.Unlock()
 	}
-	s.chunkCache.Add(chunkID, rows)
-	return rows, nil
+
+	call.rows = rows
+	call.err = err
+	close(call.done)
+
+	s.loadMu.Lock()
+	delete(s.inFlight, chunkID)
+	s.loadMu.Unlock()
+
+	return rows, err
 }
 
 // Manifest returns the current manifest of published Parquet chunks and hot-tier stats.
