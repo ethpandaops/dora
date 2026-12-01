@@ -18,6 +18,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/golang/snappy"
 	"github.com/gorilla/mux"
+	"github.com/holiman/uint256"
 	dynssz "github.com/pk910/dynamic-ssz"
 	"github.com/sirupsen/logrus"
 
@@ -101,9 +102,11 @@ func Transaction(w http.ResponseWriter, r *http.Request) {
 	var pageError error
 	pageError = services.GlobalCallRateLimiter.CheckCallLimit(r, 1)
 
+	isLazy := r.URL.Query().Has("lazy")
+
 	var pageData *models.TransactionPageData
 	if pageError == nil {
-		pageData, pageError = getTransactionPageData(txHashBytes, tabView, selectedBlockUid)
+		pageData, pageError = getTransactionPageData(txHashBytes, tabView, selectedBlockUid, isLazy)
 	}
 
 	if pageError != nil {
@@ -131,18 +134,21 @@ func Transaction(w http.ResponseWriter, r *http.Request) {
 	data.Data = pageData
 	w.Header().Set("Content-Type", "text/html")
 
-	if r.URL.Query().Has("lazy") {
+	if isLazy {
 		handleTemplateError(w, r, "transaction.go", "Transaction", "", pageTemplate.ExecuteTemplate(w, "lazyPage", data.Data))
 	} else {
 		handleTemplateError(w, r, "transaction.go", "Transaction", "", pageTemplate.ExecuteTemplate(w, "layout", data))
 	}
 }
 
-func getTransactionPageData(txHash []byte, tabView string, selectedBlockUid uint64) (*models.TransactionPageData, error) {
+func getTransactionPageData(txHash []byte, tabView string, selectedBlockUid uint64, isLazy bool) (*models.TransactionPageData, error) {
 	pageData := &models.TransactionPageData{}
 	pageCacheKey := fmt.Sprintf("tx:%x:%v:%v", txHash, tabView, selectedBlockUid)
+	if isLazy {
+		pageCacheKey += ":lazy"
+	}
 	pageRes, pageErr := services.GlobalFrontendCache.ProcessCachedPage(pageCacheKey, true, pageData, func(pageCall *services.FrontendCacheProcessingPage) interface{} {
-		pageData, cacheTimeout := buildTransactionPageData(pageCall.CallCtx, txHash, tabView, selectedBlockUid)
+		pageData, cacheTimeout := buildTransactionPageData(pageCall.CallCtx, txHash, tabView, selectedBlockUid, isLazy)
 		pageCall.CacheTimeout = cacheTimeout
 		return pageData
 	})
@@ -156,7 +162,7 @@ func getTransactionPageData(txHash []byte, tabView string, selectedBlockUid uint
 	return pageData, pageErr
 }
 
-func buildTransactionPageData(ctx context.Context, txHash []byte, tabView string, selectedBlockUid uint64) (*models.TransactionPageData, time.Duration) {
+func buildTransactionPageData(ctx context.Context, txHash []byte, tabView string, selectedBlockUid uint64, isLazy bool) (*models.TransactionPageData, time.Duration) {
 	logrus.Debugf("transaction page called: %x (tab: %v, block: %v)", txHash, tabView, selectedBlockUid)
 
 	chainState := services.GlobalBeaconService.GetChainState()
@@ -171,7 +177,7 @@ func buildTransactionPageData(ctx context.Context, txHash []byte, tabView string
 	txs, err := db.GetElTransactionsByHash(ctx, txHash)
 	if err == nil && len(txs) > 0 {
 		// Found in DB - build page data from DB entries
-		buildTransactionPageDataFromDB(ctx, pageData, txs, tabView, chainState, selectedBlockUid)
+		buildTransactionPageDataFromDB(ctx, pageData, txs, tabView, chainState, selectedBlockUid, isLazy)
 		blockSlot := txs[0].BlockUid >> 16
 		blockTime := chainState.SlotToTime(phase0.Slot(blockSlot))
 		cacheTimeout := 1 * time.Minute
@@ -212,6 +218,7 @@ func finalizeTransactionPage(ctx context.Context, pageData *models.TransactionPa
 
 	applyExpiryMargin(pageData)
 	applySignatureRoles(pageData)
+	evaluateTransactionFloor(pageData)
 	setTransactionEnsNames(ctx, pageData)
 }
 
@@ -285,7 +292,7 @@ func setTransactionEnsNames(ctx context.Context, pageData *models.TransactionPag
 
 // buildTransactionPageDataFromDB builds page data from database entries.
 // selectedBlockUid: 0 = auto-select canonical, otherwise use the specified block.
-func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.TransactionPageData, txs []*dbtypes.ElTransaction, tabView string, chainState *consensus.ChainState, selectedBlockUid uint64) {
+func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.TransactionPageData, txs []*dbtypes.ElTransaction, tabView string, chainState *consensus.ChainState, selectedBlockUid uint64, isLazy bool) {
 	pageData.ViewMode = models.TxViewModeFull
 	pageData.HasReceipt = true
 
@@ -585,6 +592,14 @@ func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.Transa
 			resolveAuthorizationValidity(ctx, pageData, tx.BlockUid)
 		}
 	}
+
+	// Populate inner signature precompile counts (0x01 ecrecover, 0x100 P256VERIFY)
+	// on full page renders whenever not already populated by the internaltxs loader;
+	// lazy tab fragments never render the Details pane so they skip trace decoding.
+	if !isLazy && tabView != "internaltxs" && pageData.HasTrace {
+		loadInnerPrecompileCountsFromBlockdb(ctx, pageData, tx.BlockUid)
+	}
+	evaluateTransactionFloor(pageData)
 }
 
 // buildTransactionPageDataFromEL builds page data by fetching from EL client.
@@ -676,6 +691,7 @@ func buildTransactionPageDataFromEL(ctx context.Context, pageData *models.Transa
 			if pageData.GasLimit > 0 {
 				pageData.GasUsedPct = float64(receipt.GasUsed) / float64(pageData.GasLimit) * 100
 			}
+			evaluateTransactionFloor(pageData)
 
 			// Calculate tx fee using effective gas price
 			if receipt.EffectiveGasPrice != nil {
@@ -789,6 +805,7 @@ func applyEthTxFields(ctx context.Context, pageData *models.TransactionPageData,
 		if frameTx, ok := ethTx.Inner().(*txtypes.FrameTx); ok {
 			buildFramesFromEnvelope(pageData, frameTx)
 			applyFrameTxEnvelope(pageData, frameTx)
+			applyFrameCalldataCosts(pageData, frameTx)
 		}
 	case ethTx.To() != nil:
 		pageData.ToAddr = ethTx.To().Bytes()
@@ -798,17 +815,14 @@ func applyEthTxFields(ctx context.Context, pageData *models.TransactionPageData,
 	}
 
 	pageData.InputData = ethTx.Data()
-	applyCalldataCosts(pageData)
+	if !pageData.IsFrameTx {
+		applyCalldataCosts(pageData, ethTx)
+	}
 	methodID := []byte(nil)
 	if len(ethTx.Data()) >= 4 {
 		methodID = ethTx.Data()[:4]
 	}
 	applyCallTargetResolution(ctx, pageData, methodID)
-
-	// EIP-7976: calldata floor gas = 21000 + 64 × len(calldata)
-	if len(pageData.InputData) > 0 {
-		pageData.CalldataFloorGas = 21000 + uint64(len(pageData.InputData))*64
-	}
 
 	pageData.BlobCount = uint32(len(ethTx.BlobHashes()))
 
@@ -944,8 +958,19 @@ func applyReceiptMetaFromBlockdb(ctx context.Context, pageData *models.Transacti
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	sections, err := blockdb.GlobalBlockDb.GetExecDataTxSections(rctx, slot, blockRoot, txHash, bdbtypes.ExecDataSectionReceiptMeta)
-	if err != nil || sections == nil || sections.ReceiptMetaData == nil {
+	sections, err := blockdb.GlobalBlockDb.GetExecDataTxSections(
+		rctx, slot, blockRoot, txHash,
+		bdbtypes.ExecDataSectionReceiptMeta|bdbtypes.ExecDataSectionCallTrace,
+	)
+	if err != nil || sections == nil {
+		return
+	}
+
+	if len(sections.CallTraceData) > 0 {
+		applyCallTracePrecompileCounts(pageData, sections.CallTraceData)
+	}
+
+	if sections.ReceiptMetaData == nil {
 		return
 	}
 
@@ -994,6 +1019,9 @@ func applyReceiptMetaFromBlockdb(ctx context.Context, pageData *models.Transacti
 			pageData.FeeSavingsPct = (pageData.GasPrice - pageData.EffGasPrice) / pageData.GasPrice * 100
 		}
 	}
+
+	// Re-evaluate EIP-7976 floor binding now that GasUsed and per-frame results are populated.
+	evaluateTransactionFloor(pageData)
 }
 
 // generateTxJSON creates a JSON representation of the transaction using proper marshaling.
@@ -1364,8 +1392,13 @@ func loadTransactionInternalTxsFromBlockdb(ctx context.Context, pageData *models
 // model internal transactions with full trace data.
 func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.TransactionPageData, frames []bdbtypes.FlatCallFrame) {
 	pageData.InternalTxs = make([]*models.TransactionPageDataInternalTx, 0, len(frames))
+	pageData.InnerEcRecoverCount = 0
+	pageData.InnerP256VerifyCount = 0
 
-	sysContracts := services.GlobalBeaconService.GetSystemContractAddresses()
+	var sysContracts map[common.Address]string
+	if services.GlobalBeaconService != nil {
+		sysContracts = services.GlobalBeaconService.GetSystemContractAddresses()
+	}
 
 	// Collect unique 4-byte method selectors for batch lookup,
 	// but skip lookups for CREATE/CREATE2, precompiles, and system contracts.
@@ -1392,7 +1425,7 @@ func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.Transacti
 	}
 
 	var sigLookups map[types.TxSignatureBytes]*services.TxSignaturesLookup
-	if len(sigBytes) > 0 {
+	if len(sigBytes) > 0 && services.GlobalTxSignaturesService != nil {
 		sigLookups = services.GlobalTxSignaturesService.LookupSignatures(ctx, sigBytes)
 	}
 
@@ -1406,6 +1439,16 @@ func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.Transacti
 
 		input, inputPruned := bdbtypes.TrimPrunedPayload(f.Input)
 		output, outputPruned := bdbtypes.TrimPrunedPayload(f.Output)
+
+		isEcRecover := utils.IsEcRecoverAddress(f.To[:])
+		isP256Verify := utils.IsP256VerifyAddress(f.To[:])
+		if f.Depth > 0 {
+			if isEcRecover {
+				pageData.InnerEcRecoverCount++
+			} else if isP256Verify {
+				pageData.InnerP256VerifyCount++
+			}
+		}
 
 		itx := &models.TransactionPageDataInternalTx{
 			CallIndex:    uint32(i),
@@ -1424,12 +1467,20 @@ func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.Transacti
 			Output:       output,
 			OutputPruned: outputPruned,
 			HasTraceData: true,
+			IsEcRecover:  f.Depth > 0 && isEcRecover,
+			IsP256Verify: f.Depth > 0 && isP256Verify,
 		}
 
 		if name, ok := callTypeNames[f.Type]; ok {
 			itx.TypeName = name
 		} else {
 			itx.TypeName = fmt.Sprintf("TYPE_%d", f.Type)
+		}
+
+		if isEcRecover {
+			itx.MethodName = "ecRecover"
+		} else if isP256Verify {
+			itx.MethodName = "P256VERIFY"
 		}
 
 		// Method ID, name, and decoded calldata from input data. A pruned input
@@ -1445,7 +1496,7 @@ func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.Transacti
 				itx.MethodName = "deploy"
 			} else if precompileInfo != nil {
 				itx.MethodName = precompileInfo.Name
-				if !inputPruned {
+				if !inputPruned && precompileInfo.Index > 0 {
 					itx.DecodedCalldata = utils.DecodePrecompileInput(precompileInfo.Index, input)
 				}
 			} else if isNonDepositSys {
@@ -1477,6 +1528,43 @@ func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.Transacti
 
 		pageData.InternalTxs = append(pageData.InternalTxs, itx)
 	}
+}
+
+// loadInnerPrecompileCountsFromBlockdb reads only the transaction's call trace section
+// to count inner ecrecover (0x01) and P256VERIFY (0x100) precompile calls on tabs
+// where full internal transaction rows are not rendered.
+func loadInnerPrecompileCountsFromBlockdb(ctx context.Context, pageData *models.TransactionPageData, blockUid uint64) {
+	if blockdb.GlobalBlockDb == nil || !blockdb.GlobalBlockDb.SupportsExecData() || len(pageData.BlockRoot) == 0 {
+		return
+	}
+	slot := blockUid >> 16
+	tctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	sections, err := blockdb.GlobalBlockDb.GetExecDataTxSections(
+		tctx, slot, pageData.BlockRoot, pageData.TxHash, bdbtypes.ExecDataSectionCallTrace,
+	)
+	if err != nil || sections == nil || len(sections.CallTraceData) == 0 {
+		return
+	}
+	applyCallTracePrecompileCounts(pageData, sections.CallTraceData)
+}
+
+func applyCallTracePrecompileCounts(pageData *models.TransactionPageData, compressedCallTrace []byte) {
+	if pageData == nil || len(compressedCallTrace) == 0 {
+		return
+	}
+	uncompData, err := snappy.Decode(nil, compressedCallTrace)
+	if err != nil {
+		return
+	}
+	var frames []bdbtypes.FlatCallFrame
+	if err := dynssz.GetGlobalDynSsz().UnmarshalSSZ(&frames, uncompData); err != nil {
+		return
+	}
+	counts := utils.CountInnerSigPrecompiles(frames)
+	pageData.InnerEcRecoverCount = counts.EcRecover
+	pageData.InnerP256VerifyCount = counts.P256Verify
 }
 
 // computeInternalTxIndent sets InternalTxIndentPx based on the maximum
@@ -1638,12 +1726,6 @@ func loadFullTransactionData(ctx context.Context, pageData *models.TransactionPa
 
 	// Set input data from parsed transaction
 	pageData.InputData = ethTx.Data()
-	applyCalldataCosts(pageData)
-
-	// EIP-7976: calldata floor gas = 21000 + 64 × len(calldata)
-	if len(pageData.InputData) > 0 {
-		pageData.CalldataFloorGas = 21000 + uint64(len(pageData.InputData))*64
-	}
 
 	// Generate JSON using proper marshaling
 	generateTxJSON(pageData, ethTx)
@@ -1653,11 +1735,15 @@ func loadFullTransactionData(ctx context.Context, pageData *models.TransactionPa
 	// A frame transaction's nonce domain and expiry deadline live in the envelope, so
 	// they are only available while the block it came in is still retained.
 	if frameTx, ok := ethTx.Inner().(*txtypes.FrameTx); ok {
+		pageData.IsFrameTx = true
 		if len(pageData.Frames) == 0 {
 			buildFramesFromEnvelope(pageData, frameTx)
 		}
 
 		applyFrameTxEnvelope(pageData, frameTx)
+		applyFrameCalldataCosts(pageData, frameTx)
+	} else {
+		applyCalldataCosts(pageData, ethTx)
 	}
 
 	// Load blob data. EIP-8141 gives a frame transaction blob hashes and a blob fee cap
@@ -1783,33 +1869,105 @@ func applyCallTargetResolution(ctx context.Context, pageData *models.Transaction
 	}
 }
 
-// applyCalldataCosts computes calldata gas cost fields from pageData.InputData.
-// Covers three pricing regimes: pre-Prague standard, EIP-7623 (Prague floor), EIP-7976 (Amsterdam floor).
-// Must be called after InputData is set.
-func applyCalldataCosts(pageData *models.TransactionPageData) {
-	data := pageData.InputData
-	if len(data) == 0 {
+// applyCalldataCosts computes calldata gas cost fields for a non-frame transaction
+// using go-ethereum's exact EIP-2780 + EIP-7623 + EIP-7976 + EIP-7981 floor calculation.
+func applyCalldataCosts(pageData *models.TransactionPageData, ethTx *txtypes.Transaction) {
+	if pageData == nil || pageData.IsFrameTx {
 		return
 	}
-	z := uint64(0)
-	for _, b := range data {
-		if b == 0 {
-			z++
-		}
+	if len(pageData.InputData) == 0 && (ethTx == nil || len(ethTx.AccessList()) == 0) {
+		pageData.CalldataZeroBytes = 0
+		pageData.CalldataNonZeroBytes = 0
+		pageData.CalldataTotalBytes = 0
+		pageData.CalldataPragueTokens = 0
+		pageData.CalldataStandardGas = 0
+		pageData.CalldataPragueFloor = 0
+		pageData.CalldataAmsterdamFloor = 0
+		pageData.CalldataFloorGas = 0
+		pageData.FloorBound = false
+		pageData.FloorWasteGas = 0
+		return
 	}
-	nz := uint64(len(data)) - z
-	total := uint64(len(data))
 
-	tokens := nz*4 + z
-	pageData.CalldataZeroBytes = z
-	pageData.CalldataNonZeroBytes = nz
-	pageData.CalldataPragueTokens = tokens
-	// Standard intrinsic (pre-Prague): TX_BASE + 4×zero + 16×nonzero
-	pageData.CalldataStandardGas = 21000 + z*4 + nz*16
-	// EIP-7623 floor (Prague+): tokens = 4×nonzero + zero; floor = TX_BASE + tokens×10
-	pageData.CalldataPragueFloor = 21000 + tokens*10
-	// EIP-7976 floor (Amsterdam+): flat 64 gas per byte regardless of zero/nonzero
-	pageData.CalldataAmsterdamFloor = 21000 + total*64
+	var breakdown utils.CalldataCostBreakdown
+	if ethTx != nil {
+		breakdown = utils.ComputeNonFrameEthTxCalldataCosts(ethTx)
+	} else {
+		var from common.Address
+		if len(pageData.FromAddr) > 0 {
+			from = common.BytesToAddress(pageData.FromAddr)
+		}
+		var to *common.Address
+		if pageData.HasTo && len(pageData.ToAddr) > 0 {
+			addr := common.BytesToAddress(pageData.ToAddr)
+			to = &addr
+		} else if !pageData.IsCreate {
+			// Default to a distinct non-nil call target when recipient metadata is absent.
+			addr := common.HexToAddress("0x0000000000000000000000000000000000000001")
+			if addr == from {
+				addr[19] = 0x02
+			}
+			to = &addr
+		}
+		var val *uint256.Int
+		if len(pageData.AmountRaw) > 0 {
+			val = new(uint256.Int).SetBytes(pageData.AmountRaw)
+		}
+		breakdown = utils.ComputeNonFrameCalldataCosts(from, to, val, pageData.InputData, nil, nil)
+	}
+	setCalldataBreakdown(pageData, breakdown)
+	evaluateTransactionFloor(pageData)
+}
+
+// applyFrameCalldataCosts computes calldata gas cost fields for an EIP-8141 frame
+// transaction directly via spamoor's FrameTx.IntrinsicGas() and FrameTx.CalldataFloorGas(),
+// matching the API endpoint and protocol specification identically.
+func applyFrameCalldataCosts(pageData *models.TransactionPageData, frameTx *txtypes.FrameTx) {
+	if pageData == nil || frameTx == nil {
+		return
+	}
+	breakdown := utils.ComputeFrameTxCalldataCosts(frameTx)
+	setCalldataBreakdown(pageData, breakdown)
+	evaluateTransactionFloor(pageData)
+}
+
+func setCalldataBreakdown(pageData *models.TransactionPageData, breakdown utils.CalldataCostBreakdown) {
+	pageData.CalldataZeroBytes = uint64(breakdown.ZeroBytes)
+	pageData.CalldataNonZeroBytes = uint64(breakdown.NonZeroBytes)
+	pageData.CalldataTotalBytes = uint64(breakdown.TotalBytes)
+	pageData.CalldataPragueTokens = breakdown.PragueTokens
+	pageData.CalldataStandardGas = breakdown.StandardGas
+	pageData.CalldataPragueFloor = breakdown.PragueFloor
+	pageData.CalldataAmsterdamFloor = breakdown.AmsterdamFloor
+	pageData.CalldataFloorGas = breakdown.AmsterdamFloor
+}
+
+// evaluateTransactionFloor updates FloorBound and FloorWasteGas once receipt gas
+// (and per-frame exec/state gas for frame transactions) is populated.
+func evaluateTransactionFloor(pageData *models.TransactionPageData) {
+	if pageData == nil {
+		return
+	}
+	breakdown := utils.CalldataCostBreakdown{
+		ZeroBytes:      int(pageData.CalldataZeroBytes),
+		NonZeroBytes:   int(pageData.CalldataNonZeroBytes),
+		TotalBytes:     int(pageData.CalldataTotalBytes),
+		PragueTokens:   pageData.CalldataPragueTokens,
+		StandardGas:    pageData.CalldataStandardGas,
+		PragueFloor:    pageData.CalldataPragueFloor,
+		AmsterdamFloor: pageData.CalldataAmsterdamFloor,
+	}
+	if pageData.IsFrameTx {
+		pageData.FloorBound, pageData.FloorWasteGas = utils.EvaluateFrameTxFloor(
+			breakdown,
+			!pageData.FrameResultsMissing,
+			pageData.FrameExecGasUsed,
+			pageData.FrameStateGasUsed,
+			pageData.GasUsed,
+		)
+		return
+	}
+	pageData.FloorBound, pageData.FloorWasteGas = utils.EvaluateNonFrameFloor(breakdown, pageData.GasUsed)
 }
 
 // loadAuthorizationData extracts EIP-7702 authorization list entries from a
@@ -2156,6 +2314,7 @@ func applyFrameResults(pageData *models.TransactionPageData, results []bdbtypes.
 	markRolledBackFrames(pageData.Frames)
 	applyFrameBodyReverted(pageData)
 	summarizeFrames(pageData)
+	evaluateTransactionFloor(pageData)
 }
 
 // applyFrameReceiptExtra overlays the frame content a client's receipt reports.

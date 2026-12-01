@@ -124,8 +124,9 @@ func ResolveCallTargetAndMethod(
 
 // PrecompileInfo describes a known precompile contract.
 type PrecompileInfo struct {
-	Index uint8
-	Name  string
+	Index   uint8  // 0x01..0x0e for low-address precompiles; 0 for high-address precompiles (e.g., 0x0100)
+	Address uint16 // Full precompile address low 16 bits (e.g., 0x0001 for ecRecover, 0x0100 for P256VERIFY)
+	Name    string
 }
 
 // precompileNames maps the precompile byte index to its human-readable name.
@@ -174,11 +175,14 @@ func ShouldSkipSignatureLookup(toAddr []byte, isCreate bool, sysContracts map[co
 }
 
 // GetPrecompileInfo checks if the given 20-byte address is a precompile.
-// A precompile address has all-zero bytes except the last byte, which
-// is in range [0x01, maxPrecompileIndex].
+// Supports standard precompiles [0x01, maxPrecompileIndex] and EIP-7951 P256VERIFY (0x0100).
 func GetPrecompileInfo(addr []byte) *PrecompileInfo {
 	if len(addr) != 20 {
 		return nil
+	}
+
+	if IsP256VerifyAddress(addr) {
+		return &PrecompileInfo{Index: 0, Address: 0x0100, Name: "P256VERIFY"}
 	}
 
 	// Check that the first 19 bytes are zero
@@ -198,7 +202,7 @@ func GetPrecompileInfo(addr []byte) *PrecompileInfo {
 		name = fmt.Sprintf("Precompile 0x%02x", idx)
 	}
 
-	return &PrecompileInfo{Index: idx, Name: name}
+	return &PrecompileInfo{Index: idx, Address: uint16(idx), Name: name}
 }
 
 // DecodeCalldata decodes calldata using a full function signature
