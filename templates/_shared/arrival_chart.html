@@ -834,10 +834,10 @@
         return svg + '</svg>';
       }
 
-      function aggregatorCells(c, dueMs) {
+      function aggregatorCells(c, dueMs, elected) {
         return '<td class="text-end num">' + c.aggregates.toLocaleString() + '</td>' +
-          '<td class="text-end num">' + (c.missing ? '<span style="color:#f46a6a">' + c.missing + '</span>' : '0') + '</td>' +
-          '<td class="text-end num">' + (c.redundant ? '<span style="color:#f1b44c">' + c.redundant + '</span>' : '0') + '</td>' +
+          (elected ? '<td class="text-end num">' + (c.missing ? '<span style="color:#f46a6a">' + c.missing + '</span>' : '0') + '</td>' +
+          '<td class="text-end num">' + (c.redundant ? '<span style="color:#f1b44c">' + c.redundant + '</span>' : '0') + '</td>' : '') +
           '<td class="text-end num">' + (c.aggregates ? fmtStr(c.p50_ms) + ' <span class="text-muted">(' + fmtDelta(c.p50_ms - dueMs) + ')</span>' : '&mdash;') + '</td>' +
           '<td class="text-end num">' + (c.aggregates ? fmtStr(c.p90_ms) : '&mdash;') + '</td>' +
           '<td class="text-end num">' + (c.late ? '<span style="color:#f1b44c">' + c.late + '</span>' : '0') + '</td>' +
@@ -905,7 +905,7 @@
           return '<div class="mt-2"><b>' + esc(soloNode) + '</b> <span class="text-muted">&middot; ' + plural(points.length, 'aggregation duty') + '</span>' +
             '<div class="table-responsive" style="max-height:320px;overflow-y:auto"><table data-sort-key="node-duties" class="table table-sm agg-table text-left mb-0"><thead><tr class="text-muted">' +
             th('slot', aggregateTips.slot) + th('committee', aggregateTips.committee) + th('aggregator', aggregateTips.aggregator) +
-            th('first seen', aggregateTips.state, 'text-end') + th('after send', aggregateTips.afterSend, 'text-end') + th('attesters', aggregateTips.attestersRow, 'text-end') +
+            th('first seen', data.aggregates.elected ? aggregateTips.state : aggregateTips.firstSeen, 'text-end') + th('after send', aggregateTips.afterSend, 'text-end') + th('attesters', aggregateTips.attestersRow, 'text-end') +
             '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
         }
 
@@ -923,13 +923,13 @@
 
           agg.clients.forEach(function(c) {
             rows += '<tr data-agg-client="' + esc(c.name) + '">' +
-              '<td><span class="arrival-heat-key" style="background:' + clientColor(c.name) + '"></span> ' + esc(c.name) + '</td>' + aggregatorCells(c, dueMs) + '</tr>';
+              '<td><span class="arrival-heat-key" style="background:' + clientColor(c.name) + '"></span> ' + esc(c.name) + '</td>' + aggregatorCells(c, dueMs, agg.elected) + '</tr>';
 
             if (solo !== c.name) return;
 
             (c.nodes || []).forEach(function(n) {
               rows += '<tr data-agg-node="' + esc(n.name) + '">' +
-                '<td class="ps-4 text-muted">' + esc(n.name) + nodeLocation(n) + '</td>' + aggregatorCells(n, dueMs) + '</tr>';
+                '<td class="ps-4 text-muted">' + esc(n.name) + nodeLocation(n) + '</td>' + aggregatorCells(n, dueMs, agg.elected) + '</tr>';
             });
           });
 
@@ -937,8 +937,8 @@
             epochAggregateScatter(data, focus) +
             '<div class="text-muted small mb-1">Hover an aggregator client to highlight its aggregates, click it for its nodes, click a node for its aggregation duties.</div>' +
             '<div class="table-responsive"><table data-sort-key="epoch-aggregators" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
-            th('client', aggregateTips.client) + th('aggregates', aggregateTips.aggregates, 'text-end') + th('missed', aggregateTips.notSeen, 'text-end') +
-            th('missed, covered', aggregateTips.redundant, 'text-end') + th('p50', aggregateTips.p50, 'text-end') + th('p90', aggregateTips.p90, 'text-end') +
+            th('client', aggregateTips.client) + th('aggregates', aggregateTips.aggregates, 'text-end') +
+            (agg.elected ? th('missed', aggregateTips.notSeen, 'text-end') + th('missed, covered', aggregateTips.redundant, 'text-end') : '') + th('p50', aggregateTips.p50, 'text-end') + th('p90', aggregateTips.p90, 'text-end') +
             th('late', aggregateTips.late, 'text-end') + th('attesters', aggregateTips.attesters, 'text-end') +
             '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (soloNode ? nodeList() : '');
           row.style.display = '';
