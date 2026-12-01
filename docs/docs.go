@@ -4611,6 +4611,35 @@ const docTemplate = `{
                 }
             }
         },
+        "api.APISlotArrivalContinent": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string"
+                },
+                "head_min_ms": {
+                    "type": "integer"
+                },
+                "head_p50_ms": {
+                    "type": "integer"
+                },
+                "head_p90_ms": {
+                    "type": "integer"
+                },
+                "nodes": {
+                    "type": "integer"
+                },
+                "pl_min_ms": {
+                    "type": "integer"
+                },
+                "pl_p50_ms": {
+                    "type": "integer"
+                },
+                "pl_p90_ms": {
+                    "type": "integer"
+                }
+            }
+        },
         "api.APISlotArrivalData": {
             "type": "object",
             "properties": {
@@ -4620,13 +4649,13 @@ const docTemplate = `{
                 "continents": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/models.SlotArrivalContinent"
+                        "$ref": "#/definitions/api.APISlotArrivalContinent"
                     }
                 },
                 "groups": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/models.SlotArrivalGroup"
+                        "$ref": "#/definitions/api.APISlotArrivalGroup"
                     }
                 },
                 "head_observations": {
@@ -4635,7 +4664,7 @@ const docTemplate = `{
                 "nodes": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/models.SlotArrivalNode"
+                        "$ref": "#/definitions/api.APISlotArrivalNode"
                     }
                 },
                 "np_observations": {
@@ -4651,14 +4680,86 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "settled": {
-                    "description": "Settled is false while the Xatu ingest pipeline may still be receiving\nevents for this slot; such responses are cached for one slot only.",
                     "type": "boolean"
                 },
                 "slot": {
                     "type": "integer"
                 },
                 "stats": {
-                    "$ref": "#/definitions/models.SlotArrivalStats"
+                    "$ref": "#/definitions/api.APISlotArrivalStats"
+                }
+            }
+        },
+        "api.APISlotArrivalGroup": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "nodes": {
+                    "type": "integer"
+                },
+                "p50_ms": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.APISlotArrivalNode": {
+            "type": "object",
+            "properties": {
+                "api_ms": {
+                    "type": "integer"
+                },
+                "continent": {
+                    "type": "string"
+                },
+                "country": {
+                    "type": "string"
+                },
+                "country_code": {
+                    "type": "string"
+                },
+                "full_name": {
+                    "type": "string"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "head_ms": {
+                    "type": "integer"
+                },
+                "implementation": {
+                    "type": "string"
+                },
+                "late": {
+                    "type": "boolean"
+                },
+                "min_ms": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "np_dur_ms": {
+                    "type": "integer"
+                },
+                "np_ms": {
+                    "type": "integer"
+                },
+                "np_status": {
+                    "type": "string"
+                },
+                "observations": {
+                    "type": "integer"
+                },
+                "operator": {
+                    "type": "string"
+                },
+                "p2p_ms": {
+                    "type": "integer"
+                },
+                "pl_ms": {
+                    "type": "integer"
                 }
             }
         },
@@ -4670,6 +4771,29 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "api.APISlotArrivalStats": {
+            "type": "object",
+            "properties": {
+                "late_nodes": {
+                    "type": "integer"
+                },
+                "max_ms": {
+                    "type": "integer"
+                },
+                "min_ms": {
+                    "type": "integer"
+                },
+                "p50_ms": {
+                    "type": "integer"
+                },
+                "p90_ms": {
+                    "type": "integer"
+                },
+                "unique_nodes": {
+                    "type": "integer"
                 }
             }
         },
@@ -6029,132 +6153,6 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "min_time": {
-                    "type": "integer"
-                }
-            }
-        },
-        "models.SlotArrivalContinent": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "type": "string"
-                },
-                "head_min_ms": {
-                    "type": "integer"
-                },
-                "head_p50_ms": {
-                    "type": "integer"
-                },
-                "head_p90_ms": {
-                    "type": "integer"
-                },
-                "nodes": {
-                    "type": "integer"
-                },
-                "pl_min_ms": {
-                    "type": "integer"
-                },
-                "pl_p50_ms": {
-                    "type": "integer"
-                },
-                "pl_p90_ms": {
-                    "type": "integer"
-                }
-            }
-        },
-        "models.SlotArrivalGroup": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string"
-                },
-                "nodes": {
-                    "type": "integer"
-                },
-                "p50_ms": {
-                    "type": "integer"
-                }
-            }
-        },
-        "models.SlotArrivalNode": {
-            "type": "object",
-            "properties": {
-                "api_ms": {
-                    "type": "integer"
-                },
-                "continent": {
-                    "type": "string"
-                },
-                "country": {
-                    "type": "string"
-                },
-                "country_code": {
-                    "type": "string"
-                },
-                "full_name": {
-                    "type": "string"
-                },
-                "group": {
-                    "type": "string"
-                },
-                "head_ms": {
-                    "type": "integer"
-                },
-                "implementation": {
-                    "type": "string"
-                },
-                "late": {
-                    "type": "boolean"
-                },
-                "min_ms": {
-                    "type": "integer"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "np_dur_ms": {
-                    "type": "integer"
-                },
-                "np_ms": {
-                    "type": "integer"
-                },
-                "np_status": {
-                    "type": "string"
-                },
-                "observations": {
-                    "type": "integer"
-                },
-                "operator": {
-                    "type": "string"
-                },
-                "p2p_ms": {
-                    "type": "integer"
-                },
-                "pl_ms": {
-                    "type": "integer"
-                }
-            }
-        },
-        "models.SlotArrivalStats": {
-            "type": "object",
-            "properties": {
-                "late_nodes": {
-                    "description": "LateNodes counts nodes whose earliest observation came more than a full\nslot after slot start (syncing or stalled nodes); they are excluded\nfrom the timing stats.",
-                    "type": "integer"
-                },
-                "max_ms": {
-                    "type": "integer"
-                },
-                "min_ms": {
-                    "type": "integer"
-                },
-                "p50_ms": {
-                    "type": "integer"
-                },
-                "p90_ms": {
-                    "type": "integer"
-                },
-                "unique_nodes": {
                     "type": "integer"
                 }
             }
