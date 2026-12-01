@@ -10,6 +10,7 @@ type SlotAttestersResponse struct {
 	Expected         uint64                 `json:"expected"`
 	Seen             uint64                 `json:"seen"`
 	OtherRoots       uint64                 `json:"other_roots"`
+	BeaconNodes      bool                   `json:"beacon_nodes,omitempty"`
 	Clients          []*SlotAttestersClient `json:"clients,omitempty"`
 	Aggregates       []*SlotAggregate       `json:"aggregates,omitempty"`
 	AggregateMembers uint64                 `json:"aggregate_members,omitempty"`

@@ -399,7 +399,7 @@ GROUP BY validator, root`, client.Network(), slotTime.Unix(), uint32(slot))
 	return arrivals, otherRoots, nil
 }
 
-func slotAttesterArrivals(ctx context.Context, slot phase0.Slot, slotTime time.Time, settled bool, blockRoot string, validators []phase0.ValidatorIndex) (map[phase0.ValidatorIndex]uint32, uint64, error) {
+func slotAttesterArrivals(ctx context.Context, slot phase0.Slot, slotTime time.Time, settled bool, blockRoot string, validators []phase0.ValidatorIndex) (map[phase0.ValidatorIndex]uint32, uint64, bool, error) {
 	var arrivals map[phase0.ValidatorIndex]uint32
 
 	var otherRoots uint64
@@ -409,21 +409,23 @@ func slotAttesterArrivals(ctx context.Context, slot phase0.Slot, slotTime time.T
 
 		arrivals, otherRoots, err = loadAttesterArrivals(ctx, client, slot, slotTime, settled, blockRoot, validators)
 		if err != nil {
-			return nil, 0, err
+			return nil, 0, false, err
 		}
 	}
 
-	if len(arrivals) == 0 && otherRoots == 0 && utils.Config.Indexer.AttestationArrivals.Enabled {
-		var root *phase0.Root
-
-		if raw, err := hex.DecodeString(strings.TrimPrefix(blockRoot, "0x")); err == nil && len(raw) == len(phase0.Root{}) {
-			root = (*phase0.Root)(raw)
-		}
-
-		arrivals, otherRoots = services.GlobalBeaconService.GetBeaconIndexer().GetAttestationArrivals(slot, root)
+	if len(arrivals) > 0 || otherRoots > 0 || !utils.Config.Indexer.AttestationArrivals.Enabled {
+		return arrivals, otherRoots, false, nil
 	}
 
-	return arrivals, otherRoots, nil
+	var root *phase0.Root
+
+	if raw, err := hex.DecodeString(strings.TrimPrefix(blockRoot, "0x")); err == nil && len(raw) == len(phase0.Root{}) {
+		root = (*phase0.Root)(raw)
+	}
+
+	arrivals, otherRoots = services.GlobalBeaconService.GetBeaconIndexer().GetAttestationArrivals(slot, root)
+
+	return arrivals, otherRoots, len(arrivals) > 0 || otherRoots > 0, nil
 }
 
 func attesterSettled(slotTime time.Time) bool {
@@ -455,7 +457,7 @@ func buildSlotAttestersData(ctx context.Context, slot phase0.Slot, blockRoot str
 	queryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	arrivals, otherRoots, err := slotAttesterArrivals(queryCtx, slot, slotTime, settled, blockRoot, nil)
+	arrivals, otherRoots, fromBeaconNodes, err := slotAttesterArrivals(queryCtx, slot, slotTime, settled, blockRoot, nil)
 	if err != nil {
 		return nil, -1, err
 	}
@@ -468,6 +470,7 @@ func buildSlotAttestersData(ctx context.Context, slot phase0.Slot, blockRoot str
 		AttestationDueMs: attestationDeadlineMs(chainState, slot),
 		AggregateDueMs:   aggregateDeadlineMs(chainState, slot),
 		Seen:             uint64(len(arrivals)),
+		BeaconNodes:      fromBeaconNodes,
 		OtherRoots:       otherRoots,
 	}
 

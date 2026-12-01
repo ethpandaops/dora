@@ -139,7 +139,7 @@ func buildAttestersNodeData(ctx context.Context, node string, firstSlot, endSlot
 	}
 
 	if endSlot == firstSlot+1 {
-		arrivals, _, err := slotAttesterArrivals(queryCtx, firstSlot, chainState.SlotToTime(firstSlot), settled, blockRoot, indexes)
+		arrivals, _, _, err := slotAttesterArrivals(queryCtx, firstSlot, chainState.SlotToTime(firstSlot), settled, blockRoot, indexes)
 		if err != nil {
 			return nil, -1, err
 		}

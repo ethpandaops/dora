@@ -234,7 +234,10 @@
     <div id="arrival-loaded" style="display: none;">
       <div class="row border-bottom p-2 mx-0" id="attesters-row" style="display: none;">
         <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="When each validator's attestation for this block was first seen by any observing node, stacked by the client running the validator. Validators are matched to clients by their name.">Attesters:</span></div>
-        <div class="col-md-10" id="attesters-body"></div>
+        <div class="col-md-10">
+          <div id="attesters-body"></div>
+          <div id="attesters-source" class="text-muted small mt-1" style="display: none;">Attestation arrivals as seen by this explorer's beacon nodes</div>
+        </div>
       </div>
       <div class="row border-bottom p-2 mx-0" id="aggregates-row" style="display: none;">
         <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Every aggregate for this block seen on gossip, by committee. Every elected aggregator without a seen aggregate shows as missed: red while its committee was still incomplete, amber when another aggregate had already covered it (sent but dropped as a duplicate, or never sent). Last single: when the latest attestation an aggregate includes was first seen. Left out: committee attestations seen before the aggregate arrived that it does not include. Unseen: included attestations no observer saw on their own.">Aggregates:</span></div>
@@ -1253,6 +1256,8 @@
           } catch (err) {
             console.error('slot attesters rendering failed:', err);
           }
+
+          document.getElementById('attesters-source').style.display = arrivalXatu && attesters && attesters.beacon_nodes ? '' : 'none';
         }
 
         if (!arrivalXatu) {
