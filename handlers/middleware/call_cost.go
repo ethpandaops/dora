@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"sync"
+
+	"github.com/gorilla/mux"
 )
 
 type callCostKey string
@@ -17,7 +19,7 @@ var (
 	costMutex     sync.RWMutex
 )
 
-// SetEndpointCost sets the call cost for a specific endpoint path
+// SetEndpointCost sets the call cost for an endpoint, keyed by its route path template
 func SetEndpointCost(path string, cost int) {
 	costMutex.Lock()
 	defer costMutex.Unlock()
@@ -27,9 +29,16 @@ func SetEndpointCost(path string, cost int) {
 // CallCostMiddleware sets call costs based on endpoint mapping
 func CallCostMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Get call cost from mapping
+		path := r.URL.Path
+
+		if route := mux.CurrentRoute(r); route != nil {
+			if template, err := route.GetPathTemplate(); err == nil {
+				path = template
+			}
+		}
+
 		costMutex.RLock()
-		cost, exists := endpointCosts[r.URL.Path]
+		cost, exists := endpointCosts[path]
 		costMutex.RUnlock()
 
 		if !exists {
