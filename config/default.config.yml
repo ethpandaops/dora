@@ -61,6 +61,10 @@ frontend:
   buildoorUrls: []
   buildoorRefreshInterval: 5m
 
+  # upgradoor controller, marks missed slots of hosts it was upgrading as expected downtime
+  upgradoorUrl: ""
+  upgradoorRefreshInterval: 1m
+
   # frontend features
   disablePageCache: false
   showSensitivePeerInfos: false

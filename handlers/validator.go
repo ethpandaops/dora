@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -317,6 +318,12 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			WithOrphaned:  1,
 			WithMissing:   1,
 		}, 0, 10, chainState.GetSpecs().SlotsPerEpoch)
+		upgradeMin, upgradeMax := uint64(math.MaxUint64), uint64(0)
+		for _, recentBlock := range blocksData {
+			upgradeMin, upgradeMax = min(upgradeMin, recentBlock.Slot), max(upgradeMax, recentBlock.Slot)
+		}
+		upgrades := services.GlobalBeaconService.GetUpgradeWindows(ctx, upgradeMin, upgradeMax, &validatorIndex)
+
 		for _, blockData := range blocksData {
 			var blockStatus dbtypes.SlotStatus
 			if blockData.Block == nil {
@@ -330,6 +337,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 				Ts:     chainState.SlotToTime(phase0.Slot(blockData.Slot)),
 				Status: uint64(blockStatus),
 			}
+			blockEntry.UpgradeLink, blockEntry.UpgradeTitle, blockEntry.UpgradeIcon = upgrades.Marker(blockData.Slot, validatorIndex)
 			if blockData.Block != nil {
 				blockEntry.Graffiti = blockData.Block.Graffiti
 				blockEntry.BlockRoot = fmt.Sprintf("0x%x", blockData.Block.Root)

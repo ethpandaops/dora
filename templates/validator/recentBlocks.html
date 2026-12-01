@@ -28,11 +28,11 @@
                   {{ if eq $block.Slot 0 }}
                     <span class="badge rounded-pill text-bg-info">Genesis</span>
                   {{ else if eq .Status 0 }}
-                    <span class="badge rounded-pill text-bg-warning">Missed</span>
+                    <span class="badge rounded-pill text-bg-warning">Missed</span>{{ formatUpgradeMarker $block.UpgradeLink $block.UpgradeTitle $block.UpgradeIcon }}
                   {{ else if eq .Status 1 }}
                     <span class="badge rounded-pill text-bg-success">Proposed</span>
                   {{ else if eq .Status 2 }}
-                    <span class="badge rounded-pill text-bg-info">Missed (Orphaned)</span>
+                    <span class="badge rounded-pill text-bg-info">Missed (Orphaned)</span>{{ formatUpgradeMarker $block.UpgradeLink $block.UpgradeTitle $block.UpgradeIcon }}
                   {{ else }}
                     <span class="badge rounded-pill text-bg-dark">Unknown</span>
                   {{ end }}
