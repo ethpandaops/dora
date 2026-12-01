@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/ethpandaops/dora/clients/xatu"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 )
 
 const (
@@ -28,8 +30,8 @@ const (
 func SlotAttesters(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 
-	if xatu.GlobalClient == nil {
-		http.Error(w, "Xatu is not configured", http.StatusNotFound)
+	if xatu.GlobalClient == nil && !utils.Config.Indexer.AttestationArrivals.Enabled {
+		http.Error(w, "Attester arrivals are not available", http.StatusNotFound)
 		return
 	}
 
@@ -397,8 +399,40 @@ GROUP BY validator, root`, client.Network(), slotTime.Unix(), uint32(slot))
 	return arrivals, otherRoots, nil
 }
 
+func slotAttesterArrivals(ctx context.Context, slot phase0.Slot, slotTime time.Time, settled bool, blockRoot string, validators []phase0.ValidatorIndex) (map[phase0.ValidatorIndex]uint32, uint64, error) {
+	var arrivals map[phase0.ValidatorIndex]uint32
+
+	var otherRoots uint64
+
+	if client := xatu.GlobalClient; client != nil {
+		var err error
+
+		arrivals, otherRoots, err = loadAttesterArrivals(ctx, client, slot, slotTime, settled, blockRoot, validators)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+
+	if len(arrivals) == 0 && otherRoots == 0 && utils.Config.Indexer.AttestationArrivals.Enabled {
+		var root *phase0.Root
+
+		if raw, err := hex.DecodeString(strings.TrimPrefix(blockRoot, "0x")); err == nil && len(raw) == len(phase0.Root{}) {
+			root = (*phase0.Root)(raw)
+		}
+
+		arrivals, otherRoots = services.GlobalBeaconService.GetBeaconIndexer().GetAttestationArrivals(slot, root)
+	}
+
+	return arrivals, otherRoots, nil
+}
+
 func attesterSettled(slotTime time.Time) bool {
-	return time.Now().After(slotTime.Add(xatu.GlobalClient.SettleDelay()))
+	settleDelay := 30 * time.Second
+	if client := xatu.GlobalClient; client != nil {
+		settleDelay = client.SettleDelay()
+	}
+
+	return time.Now().After(slotTime.Add(settleDelay))
 }
 
 func attesterCacheTimeout(chainState *consensus.ChainState, settled bool, endTime time.Time) time.Duration {
@@ -421,7 +455,7 @@ func buildSlotAttestersData(ctx context.Context, slot phase0.Slot, blockRoot str
 	queryCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	arrivals, otherRoots, err := loadAttesterArrivals(queryCtx, xatu.GlobalClient, slot, slotTime, settled, blockRoot, nil)
+	arrivals, otherRoots, err := slotAttesterArrivals(queryCtx, slot, slotTime, settled, blockRoot, nil)
 	if err != nil {
 		return nil, -1, err
 	}
