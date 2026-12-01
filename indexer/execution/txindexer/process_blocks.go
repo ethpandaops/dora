@@ -11,6 +11,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/sirupsen/logrus"
 
+	"github.com/ethpandaops/dora/analytics"
 	"github.com/ethpandaops/dora/blockdb"
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/clients/execution"
@@ -34,7 +35,14 @@ type blockData struct {
 	FeeRecipient      common.Address   // Fee recipient from beacon block
 	Withdrawals       []WithdrawalData // Withdrawals from beacon block
 	TotalPriorityFees *big.Int         // Total priority fees in the block
+	GasUsed           uint64           // Header gas_used
+	GasLimit          uint64           // Header gas_limit
+	BaseFeePerGas     uint64           // Header base_fee_per_gas (wei)
+	Timestamp         uint64           // Header timestamp
+	RLPBlockBytes     uint64           // Exact EIP-7934 len(rlp(block))
+	TxBytes           uint64           // Summed raw EIP-2718 tx bytes (beacon block path)
 	Stats             *blockStats
+	MetricsRow        *analytics.BlockMetricsRow // Populated only when analytics.GlobalStore != nil
 
 	// Call traces per transaction (Mode Full + tracesEnabled only, nil otherwise).
 	// Indexed by position matching Transactions slice.
@@ -117,6 +125,7 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 	}).Debug("fetched EL block data")
 
 	// Fetch call traces if in Full mode with traces enabled
+	tracesFetched := false
 	if t.mode == ModeFull && utils.Config.ExecutionIndexer.TracesEnabled {
 		traceCtx, traceCancel := context.WithTimeout(t.ctx, 5*time.Minute)
 		traceResults, traceErr := t.fetchBlockTraces(traceCtx, client, ref, data.BlockHash)
@@ -124,7 +133,8 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 
 		if traceErr != nil {
 			t.logger.WithError(traceErr).Debug("trace fetch failed, proceeding without traces")
-		} else if traceResults != nil {
+		} else {
+			tracesFetched = true
 			data.TraceResults = traceResults
 		}
 
@@ -163,6 +173,13 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 	data.StateDiffResults = nil
 
 	// Phase 2: Process transactions (pure computation, no I/O)
+	if analytics.GlobalStore != nil {
+		var epoch uint64
+		if t.indexerCtx != nil && t.indexerCtx.ChainState != nil {
+			epoch = uint64(t.indexerCtx.ChainState.EpochOfSlot(ref.Slot))
+		}
+		data.MetricsRow = newBlockMetricsRow(ref, epoch, data, tracesFetched)
+	}
 	procCtx := newTxProcessingContext(t.ctx, client, t, ref, data)
 
 	// Receipts are matched by transaction hash rather than by position: the transaction
@@ -377,6 +394,11 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 
 	if err != nil {
 		return stats, fmt.Errorf("failed to insert block: %w", err)
+	}
+
+	// Record columnar analytics row into the hot buffer (zero extra DB/S3 I/O).
+	if analytics.GlobalStore != nil && data.MetricsRow != nil {
+		analytics.GlobalStore.RecordBlockMetrics(*data.MetricsRow)
 	}
 
 	// Native (pebble/tiered) tx-hash index: written post-commit, best-effort

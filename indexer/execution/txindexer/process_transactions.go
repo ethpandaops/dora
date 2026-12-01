@@ -623,6 +623,10 @@ func (ctx *txProcessingContext) processTransaction(
 	ctx.blockData.Stats.events += uint32(len(result.events))
 	ctx.blockData.Stats.transfers += uint32(len(result.tokenTransfers))
 
+	if ctx.blockData.MetricsRow != nil {
+		accumulateTxBlockMetrics(ctx.blockData.MetricsRow, tx, receipt, result.callTraceData)
+	}
+
 	// Store result for blockdb object building (Mode Full)
 	if ctx.indexer.mode == ModeFull {
 		ctx.txResults = append(ctx.txResults, result)

@@ -65,6 +65,14 @@ type MissedSlot struct {
 	IlCount  int16      `db:"il_count"`
 }
 
+// SlotFinalityRow is a compact projection of the finalized slots table used to
+// resolve canonical vs orphaned block UIDs for a slot range.
+type SlotFinalityRow struct {
+	Slot     uint64     `db:"slot"`
+	BlockUid uint64     `db:"block_uid"`
+	Status   SlotStatus `db:"status"`
+}
+
 type Slot struct {
 	Slot                  uint64        `db:"slot"`
 	Proposer              uint64        `db:"proposer"`

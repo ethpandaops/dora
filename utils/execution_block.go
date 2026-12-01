@@ -123,6 +123,77 @@ func ExecutionBlockFromPayload(payload *all.ExecutionPayload, parentRoot phase0.
 	return result
 }
 
+// ExecutionBlockRLPSize computes exact EIP-7934 len(rlp(block)) directly from an
+// ExecutionPayload without re-decoding transactions or hashing tries/BAL/requests.
+// Every optional header hash (TxHash, WithdrawalsHash, ParentBeaconRoot, RequestsHash,
+// BlockAccessListHash) is a fixed 32-byte value whose RLP length is independent of its content.
+func ExecutionBlockRLPSize(payload *all.ExecutionPayload) uint64 {
+	if payload == nil {
+		return 0
+	}
+
+	baseFee := new(big.Int)
+	if payload.BaseFeePerGas != nil {
+		baseFee = payload.BaseFeePerGas.ToBig()
+	} else {
+		le := payload.BaseFeePerGasLE
+		slices.Reverse(le[:])
+		baseFee.SetBytes(le[:])
+	}
+
+	header := &types.Header{
+		ParentHash:  common.Hash(payload.ParentHash),
+		UncleHash:   types.EmptyUncleHash,
+		Coinbase:    common.Address(payload.FeeRecipient),
+		Root:        common.Hash(payload.StateRoot),
+		ReceiptHash: common.Hash(payload.ReceiptsRoot),
+		Bloom:       types.Bloom(payload.LogsBloom),
+		Difficulty:  new(big.Int),
+		Number:      new(big.Int).SetUint64(payload.BlockNumber),
+		GasLimit:    payload.GasLimit,
+		GasUsed:     payload.GasUsed,
+		Time:        payload.Timestamp,
+		Extra:       payload.ExtraData,
+		MixDigest:   common.Hash(payload.PrevRandao),
+		BaseFee:     baseFee,
+	}
+
+	var withdrawals []*types.Withdrawal
+	if payload.Version >= spec.DataVersionCapella {
+		withdrawals = make([]*types.Withdrawal, len(payload.Withdrawals))
+		for i, w := range payload.Withdrawals {
+			withdrawals[i] = &types.Withdrawal{
+				Index:     uint64(w.Index),
+				Validator: uint64(w.ValidatorIndex),
+				Address:   common.Address(w.Address),
+				Amount:    uint64(w.Amount),
+			}
+		}
+		h := common.Hash{}
+		header.WithdrawalsHash = &h
+	}
+	if payload.Version >= spec.DataVersionDeneb {
+		blobGasUsed, excessBlobGas := payload.BlobGasUsed, payload.ExcessBlobGas
+		h := common.Hash{}
+		header.BlobGasUsed, header.ExcessBlobGas, header.ParentBeaconRoot = &blobGasUsed, &excessBlobGas, &h
+	}
+	if payload.Version >= spec.DataVersionElectra {
+		h := common.Hash{}
+		header.RequestsHash = &h
+	}
+	if payload.Version >= spec.DataVersionGloas {
+		h := common.Hash{}
+		slot := payload.SlotNumber
+		header.BlockAccessListHash, header.SlotNumber = &h, &slot
+	}
+
+	size, err := rawBlockSize(header, payload.Transactions, withdrawals)
+	if err != nil {
+		return 0
+	}
+	return size
+}
+
 // unsupportedFork is the likely cause when a reconstructed block fails verification.
 const unsupportedFork = "dora's go-ethereum version likely does not support this fork's block format"
 

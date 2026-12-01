@@ -15,6 +15,113 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/v1/analytics/blocks": {
+            "get": {
+                "description": "Returns per-block execution, EIP-7934 sizing, EIP-7976 floor, EIP-8141 frame/witness, and inner signature precompile metrics from Dora's columnar Parquet store (cold S3/local chunks plus hot buffer).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get columnar block analytics for a slot range",
+                "operationId": "getAnalyticsBlocks",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Minimum slot number (inclusive)",
+                        "name": "min_slot",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum slot number (inclusive)",
+                        "name": "max_slot",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum rows to return (default 1000, max 10000)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIAnalyticsBlocksResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query parameter",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Analytics store not enabled",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/v1/analytics/manifest": {
+            "get": {
+                "description": "Lists published Parquet chunk object keys, slot ranges, row counts, byte sizes, and hot-buffer summary.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Get columnar Parquet analytics manifest",
+                "operationId": "getAnalyticsManifest",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIAnalyticsManifestResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Analytics store not enabled",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/clients/consensus": {
             "get": {
                 "description": "Returns a list of all connected consensus clients with their node information, including PeerDAS support. Sensitive information (PeerID, NodeID, ENR) is only included if ShowSensitivePeerInfos is enabled in the configuration.",
@@ -2836,6 +2943,216 @@ const docTemplate = `{
         }
     },
     "definitions": {
+        "analytics.BlockMetricsRow": {
+            "type": "object",
+            "properties": {
+                "base_fee_per_gas": {
+                    "type": "integer"
+                },
+                "blob_count": {
+                    "type": "integer"
+                },
+                "block_hash": {
+                    "type": "string"
+                },
+                "block_number": {
+                    "type": "integer"
+                },
+                "block_root": {
+                    "type": "string"
+                },
+                "block_uid": {
+                    "type": "integer"
+                },
+                "epoch": {
+                    "type": "integer"
+                },
+                "floor_bound_gas": {
+                    "type": "integer"
+                },
+                "floor_bound_tx_count": {
+                    "type": "integer"
+                },
+                "frame_data_bytes": {
+                    "type": "integer"
+                },
+                "frame_floor_waste_gas": {
+                    "type": "integer"
+                },
+                "frame_sig_arbitrary": {
+                    "type": "integer"
+                },
+                "frame_sig_p256": {
+                    "type": "integer"
+                },
+                "frame_sig_secp256k1": {
+                    "type": "integer"
+                },
+                "frame_tx_count": {
+                    "type": "integer"
+                },
+                "gas_limit": {
+                    "type": "integer"
+                },
+                "gas_used": {
+                    "type": "integer"
+                },
+                "inner_ecrecover_calls": {
+                    "type": "integer"
+                },
+                "inner_ecrecover_txs": {
+                    "type": "integer"
+                },
+                "inner_p256verify_calls": {
+                    "type": "integer"
+                },
+                "inner_p256verify_txs": {
+                    "type": "integer"
+                },
+                "rlp_block_bytes": {
+                    "type": "integer"
+                },
+                "slot": {
+                    "type": "integer"
+                },
+                "timestamp": {
+                    "type": "integer"
+                },
+                "total_tx_receipt_gas": {
+                    "type": "integer"
+                },
+                "traces_available": {
+                    "type": "boolean"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                },
+                "tx_count": {
+                    "type": "integer"
+                },
+                "witness_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "analytics.ChunkMeta": {
+            "type": "object",
+            "properties": {
+                "chunk_id": {
+                    "type": "integer"
+                },
+                "end_slot": {
+                    "type": "integer"
+                },
+                "max_block_number": {
+                    "type": "integer"
+                },
+                "min_block_number": {
+                    "type": "integer"
+                },
+                "object_key": {
+                    "type": "string"
+                },
+                "row_count": {
+                    "type": "integer"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "start_slot": {
+                    "type": "integer"
+                },
+                "table": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "analytics.Manifest": {
+            "type": "object",
+            "properties": {
+                "chunk_count": {
+                    "type": "integer"
+                },
+                "chunk_size": {
+                    "type": "integer"
+                },
+                "chunks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/analytics.ChunkMeta"
+                    }
+                },
+                "engine": {
+                    "type": "string"
+                },
+                "hot_blocks": {
+                    "type": "integer"
+                },
+                "hot_max_slot": {
+                    "type": "integer"
+                },
+                "hot_min_slot": {
+                    "type": "integer"
+                },
+                "prefix": {
+                    "type": "string"
+                },
+                "table": {
+                    "type": "string"
+                },
+                "total_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.APIAnalyticsBlocksData": {
+            "type": "object",
+            "properties": {
+                "blocks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/analytics.BlockMetricsRow"
+                    }
+                },
+                "chunk_size": {
+                    "type": "integer"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "max_slot": {
+                    "type": "integer"
+                },
+                "min_slot": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.APIAnalyticsBlocksResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/api.APIAnalyticsBlocksData"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.APIAnalyticsManifestResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/analytics.Manifest"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "api.APICheckpoints": {
             "type": "object",
             "properties": {
@@ -5135,6 +5452,9 @@ const docTemplate = `{
                 "parentroot": {
                     "type": "string"
                 },
+                "pq": {
+                    "$ref": "#/definitions/api.APISlotPQData"
+                },
                 "proposer": {
                     "type": "integer"
                 },
@@ -5279,6 +5599,92 @@ const docTemplate = `{
                 },
                 "with_eth_block": {
                     "type": "boolean"
+                }
+            }
+        },
+        "api.APISlotPQData": {
+            "type": "object",
+            "properties": {
+                "eip7934_cap_8mib_bytes": {
+                    "type": "integer"
+                },
+                "eip7934_headroom_2mib_bytes": {
+                    "type": "integer"
+                },
+                "eip7934_headroom_8mib_bytes": {
+                    "type": "integer"
+                },
+                "eip7934_margin_2mib_bytes": {
+                    "type": "integer"
+                },
+                "eip7934_utilization_2mib_pct": {
+                    "type": "number"
+                },
+                "eip7934_utilization_8mib_pct": {
+                    "type": "number"
+                },
+                "floor_bound_gas": {
+                    "type": "integer"
+                },
+                "floor_bound_gas_pct": {
+                    "type": "number"
+                },
+                "floor_bound_tx_count": {
+                    "type": "integer"
+                },
+                "floor_bound_tx_pct": {
+                    "type": "number"
+                },
+                "frame_data_bytes": {
+                    "type": "integer"
+                },
+                "frame_floor_waste_gas": {
+                    "type": "integer"
+                },
+                "frame_sig_arbitrary_count": {
+                    "type": "integer"
+                },
+                "frame_sig_p256_count": {
+                    "type": "integer"
+                },
+                "frame_sig_secp256k1_count": {
+                    "type": "integer"
+                },
+                "frame_tx_count": {
+                    "type": "integer"
+                },
+                "frame_witness_total_bytes": {
+                    "type": "integer"
+                },
+                "inner_ecrecover_calls": {
+                    "type": "integer"
+                },
+                "inner_ecrecover_txs": {
+                    "type": "integer"
+                },
+                "inner_p256verify_calls": {
+                    "type": "integer"
+                },
+                "inner_p256verify_txs": {
+                    "type": "integer"
+                },
+                "rlp_block_bytes": {
+                    "type": "integer"
+                },
+                "total_tx_receipt_gas": {
+                    "type": "integer"
+                },
+                "traces_available": {
+                    "type": "boolean"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                },
+                "tx_count": {
+                    "type": "integer"
+                },
+                "witness_bytes": {
+                    "type": "integer"
                 }
             }
         },

@@ -20,6 +20,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/negroni"
 
+	"github.com/ethpandaops/dora/analytics"
 	"github.com/ethpandaops/dora/clients/xatu"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/handlers"
@@ -101,6 +102,25 @@ func main() {
 		logger.Fatalf("error starting tx signature service: %v", err)
 	}
 
+	if cfg.Analytics.Enabled {
+		chainState := services.GlobalBeaconService.GetChainState()
+		beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
+		finalizedSlotFn := func() uint64 {
+			_, prunedEpoch := beaconIndexer.GetBlockCacheState()
+			return uint64(chainState.EpochToSlot(prunedEpoch))
+		}
+		if err := analytics.InitGlobalStore(
+			ctx,
+			cfg.Analytics,
+			cfg.BlockDb.S3,
+			finalizedSlotFn,
+			db.GetSlotFinalityByRange,
+			logger.WithField("module", "analytics"),
+		); err != nil {
+			logger.Fatalf("error starting analytics parquet store: %v", err)
+		}
+	}
+
 	if cfg.Xatu.Enabled {
 		specs := services.GlobalBeaconService.GetChainState().GetSpecs()
 
@@ -164,6 +184,7 @@ func main() {
 
 	utils.WaitForCtrlC()
 	logger.Println("exiting...")
+	analytics.StopGlobalStore()
 	services.GlobalBeaconService.StopService()
 	db.MustCloseDB()
 }
@@ -410,6 +431,10 @@ func startApi(router *mux.Router) {
 		{"/v1/network/splits", api.APINetworkSplitsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/network/client_head_forks", api.APINetworkClientHeadForksV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/network/fast_confirmation", api.APINetworkFastConfirmationV1, []string{"GET", "OPTIONS"}, 1},
+
+		// Analytics APIs (columnar Parquet store)
+		{"/v1/analytics/blocks", api.APIAnalyticsBlocksV1, []string{"GET", "OPTIONS"}, 1},
+		{"/v1/analytics/manifest", api.APIAnalyticsManifestV1, []string{"GET", "OPTIONS"}, 1},
 
 		// Client APIs
 		{"/v1/clients/execution", api.APIExecutionClients, []string{"GET", "OPTIONS"}, 1},

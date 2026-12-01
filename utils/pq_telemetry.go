@@ -26,7 +26,8 @@ var (
 	}
 )
 
-// Protocol constants for EIP-7976 calldata floor and EIP-8141 frame transactions.
+// Protocol constants for EIP-7976 calldata floor, EIP-8141 frame transactions,
+// and EIP-7934 block size limits.
 const (
 	TxBaseGas                 uint64 = 21_000
 	FrameTxBaseGas            uint64 = txtypes.FrameTxIntrinsicCost // 12,000
@@ -37,6 +38,9 @@ const (
 	// EIP-7976 prices every calldata byte alike at 4 tokens * 16 gas = 64 gas/byte
 	// (matching geth core/state_transition.go FloorDataGas and spamoor floorTokens).
 	CalldataEIP7976GasPerByte uint64 = txtypes.StandardTokenCost * txtypes.TotalCostFloorPerToken // 64
+	// EIP-7934 consensus RLP block cap is 8 MiB (MaxRlpBlockSize); 2 MiB is the safety margin / unaggregated PQ target.
+	EIP7934SafetyMargin2MiB int64 = 2 * 1024 * 1024 // 2,097,152 bytes
+	EIP7934MaxBlockSize8MiB int64 = MaxRlpBlockSize // 8,388,608 bytes
 )
 
 // CalldataCostBreakdown holds exact byte counts and intrinsic/floor gas costs

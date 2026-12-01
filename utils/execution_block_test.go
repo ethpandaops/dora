@@ -132,6 +132,9 @@ func TestExecutionBlockFromPayload(t *testing.T) {
 		if raw, err := rawBlockSize(eb.Header, p.Transactions, ref.Withdrawals()); err != nil || raw != ref.Size() || eb.Size != ref.Size() {
 			t.Errorf("%v: raw-tx size %d / Size %d, want %d (err %v)", version, raw, eb.Size, ref.Size(), err)
 		}
+		if fastSize := ExecutionBlockRLPSize(p); fastSize != ref.Size() {
+			t.Errorf("%v: ExecutionBlockRLPSize = %d, want %d", version, fastSize, ref.Size())
+		}
 
 		if version >= spec.DataVersionGloas {
 			// A pruned BAL keeps the size exact but cannot verify the header.

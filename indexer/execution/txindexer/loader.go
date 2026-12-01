@@ -12,6 +12,7 @@ import (
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethpandaops/dora/analytics"
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/clients/execution"
 	exerpc "github.com/ethpandaops/dora/clients/execution/rpc"
@@ -22,21 +23,31 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+type blockHeaderMeta struct {
+	gasUsed       uint64
+	gasLimit      uint64
+	timestamp     uint64
+	rlpBlockBytes uint64
+	txBytes       uint64
+}
+
 // fetchBlockData fetches transactions and receipts for a block with retry logic.
 func (t *TxIndexer) fetchBlockData(ctx context.Context, ref *BlockRef) (*blockData, *execution.Client, error) {
 	var transactions []*txtypes.Transaction
 	var blockNumber uint64
 	var blockHash common.Hash
 	var baseFee *big.Int
+	var headerMeta blockHeaderMeta
 
 	// Try to extract transactions from beacon block if available
 	if ref.Block != nil {
-		txs, bn, bh, bf := t.extractTransactionsFromBeaconBlock(ref.Block)
+		txs, bn, bh, bf, meta := t.extractTransactionsFromBeaconBlock(ref.Block)
 		if txs != nil {
 			transactions = txs
 			blockNumber = bn
 			blockHash = bh
 			baseFee = bf
+			headerMeta = meta
 		}
 	}
 
@@ -68,7 +79,7 @@ func (t *TxIndexer) fetchBlockData(ctx context.Context, ref *BlockRef) (*blockDa
 
 		// Fetch transactions if not already available from beacon block
 		if transactions == nil {
-			txs, bn, bh, bf, coinbase, wdt, err := t.fetchBlockTransactions(ctx, rpcClient, ref.BlockHash)
+			txs, bn, bh, bf, coinbase, wdt, meta, err := t.fetchBlockTransactions(ctx, rpcClient, ref.BlockHash)
 			if err != nil {
 				lastErr = fmt.Errorf("fetch transactions from %s: %w", client.GetName(), err)
 				t.logger.WithError(err).WithFields(logrus.Fields{
@@ -90,6 +101,7 @@ func (t *TxIndexer) fetchBlockData(ctx context.Context, ref *BlockRef) (*blockDa
 			baseFee = bf
 			feeRecipient = coinbase
 			withdrawals = wdt
+			headerMeta = meta
 		}
 		// blockHash is now set either from beacon block extraction or EL fetch
 
@@ -107,6 +119,11 @@ func (t *TxIndexer) fetchBlockData(ctx context.Context, ref *BlockRef) (*blockDa
 		// Extract additional data from beacon block if available
 		totalPriorityFees := t.calculateTotalPriorityFees(transactions, receipts, baseFee)
 
+		var baseFeeU64 uint64
+		if baseFee != nil && baseFee.IsUint64() {
+			baseFeeU64 = baseFee.Uint64()
+		}
+
 		data := &blockData{
 			BlockNumber:       blockNumber,
 			BlockHash:         blockHash,
@@ -115,6 +132,12 @@ func (t *TxIndexer) fetchBlockData(ctx context.Context, ref *BlockRef) (*blockDa
 			FeeRecipient:      feeRecipient,
 			Withdrawals:       withdrawals,
 			TotalPriorityFees: totalPriorityFees,
+			GasUsed:           headerMeta.gasUsed,
+			GasLimit:          headerMeta.gasLimit,
+			BaseFeePerGas:     baseFeeU64,
+			Timestamp:         headerMeta.timestamp,
+			RLPBlockBytes:     headerMeta.rlpBlockBytes,
+			TxBytes:           headerMeta.txBytes,
 		}
 
 		// What a frame transaction is made of is only in the transaction, and what its
@@ -141,6 +164,7 @@ func (t *TxIndexer) fetchBlockData(ctx context.Context, ref *BlockRef) (*blockDa
 				// only helps if its transactions are read as well.
 				if incompleteTxs {
 					transactions = nil
+					headerMeta = blockHeaderMeta{}
 				}
 
 				continue
@@ -310,7 +334,7 @@ func payloadBaseFee(payload *all.ExecutionPayload) *big.Int {
 	return new(big.Int).SetBytes(baseFee)
 }
 
-func (t *TxIndexer) extractTransactionsFromBeaconBlock(block *beacon.Block) ([]*txtypes.Transaction, uint64, common.Hash, *big.Int) {
+func (t *TxIndexer) extractTransactionsFromBeaconBlock(block *beacon.Block) ([]*txtypes.Transaction, uint64, common.Hash, *big.Int, blockHeaderMeta) {
 	payload := t.beaconBlockPayload(block)
 	if payload == nil {
 		t.logger.WithFields(logrus.Fields{
@@ -318,12 +342,14 @@ func (t *TxIndexer) extractTransactionsFromBeaconBlock(block *beacon.Block) ([]*
 			"root": fmt.Sprintf("%x", block.Root[:]),
 		}).Debug("beacon block carries no execution payload, falling back to EL client")
 
-		return nil, 0, common.Hash{}, nil
+		return nil, 0, common.Hash{}, nil, blockHeaderMeta{}
 	}
 
+	var txBytes uint64
 	transactions := make([]*txtypes.Transaction, 0, len(payload.Transactions))
-	for idx, txBytes := range payload.Transactions {
-		tx, err := txtypes.DecodeTx(txBytes)
+	for idx, rawTx := range payload.Transactions {
+		txBytes += uint64(len(rawTx))
+		tx, err := txtypes.DecodeTx(rawTx)
 		if err != nil {
 			// The payload carries a transaction this build cannot parse from its wire
 			// bytes. Keeping the rest would index the block short of transactions, so
@@ -334,13 +360,23 @@ func (t *TxIndexer) extractTransactionsFromBeaconBlock(block *beacon.Block) ([]*
 				"txIndex":     idx,
 			}).Debug("cannot decode transaction from beacon block, falling back to EL client")
 
-			return nil, 0, common.Hash{}, nil
+			return nil, 0, common.Hash{}, nil, blockHeaderMeta{}
 		}
 
 		transactions = append(transactions, tx)
 	}
 
-	return transactions, payload.BlockNumber, common.Hash(payload.BlockHash), payloadBaseFee(payload)
+	meta := blockHeaderMeta{
+		gasUsed:   payload.GasUsed,
+		gasLimit:  payload.GasLimit,
+		timestamp: payload.Timestamp,
+		txBytes:   txBytes,
+	}
+	if analytics.GlobalStore != nil {
+		meta.rlpBlockBytes = utils.ExecutionBlockRLPSize(payload)
+	}
+
+	return transactions, payload.BlockNumber, common.Hash(payload.BlockHash), payloadBaseFee(payload), meta
 }
 
 // fetchBlockTransactions fetches transactions from an EL client using raw JSON parsing
@@ -349,10 +385,10 @@ func (t *TxIndexer) fetchBlockTransactions(
 	ctx context.Context,
 	rpcClient *exerpc.ExecutionClient,
 	blockHash []byte,
-) ([]*txtypes.Transaction, uint64, common.Hash, *big.Int, common.Address, []WithdrawalData, error) {
+) ([]*txtypes.Transaction, uint64, common.Hash, *big.Int, common.Address, []WithdrawalData, blockHeaderMeta, error) {
 	ethClient := rpcClient.GetEthClient()
 	if ethClient == nil {
-		return nil, 0, common.Hash{}, nil, common.Address{}, nil, fmt.Errorf("ethclient not available")
+		return nil, 0, common.Hash{}, nil, common.Address{}, nil, blockHeaderMeta{}, fmt.Errorf("ethclient not available")
 	}
 
 	hash := common.BytesToHash(blockHash)
@@ -361,12 +397,12 @@ func (t *TxIndexer) fetchBlockTransactions(
 	var raw json.RawMessage
 	err := ethClient.Client().CallContext(ctx, &raw, "eth_getBlockByHash", hash, true)
 	if err != nil {
-		return nil, 0, common.Hash{}, nil, common.Address{}, nil, fmt.Errorf("eth_getBlockByHash failed: %w", err)
+		return nil, 0, common.Hash{}, nil, common.Address{}, nil, blockHeaderMeta{}, fmt.Errorf("eth_getBlockByHash failed: %w", err)
 	}
 
 	// Check if block exists
 	if len(raw) == 0 || string(raw) == "null" {
-		return nil, 0, common.Hash{}, nil, common.Address{}, nil, fmt.Errorf("block not found")
+		return nil, 0, common.Hash{}, nil, common.Address{}, nil, blockHeaderMeta{}, fmt.Errorf("block not found")
 	}
 
 	// Parse header fields and transactions in a single pass to avoid
@@ -374,27 +410,30 @@ func (t *TxIndexer) fetchBlockTransactions(
 	var block struct {
 		Number       *hexutil.Big        `json:"number"`
 		Hash         common.Hash         `json:"hash"`
+		Size         *hexutil.Uint64     `json:"size"`
+		GasUsed      *hexutil.Uint64     `json:"gasUsed"`
 		GasLimit     *hexutil.Big        `json:"gasLimit"`
+		Timestamp    *hexutil.Uint64     `json:"timestamp"`
 		BaseFee      *hexutil.Big        `json:"baseFeePerGas"`
 		Coinbase     common.Address      `json:"miner"`
 		Withdrawals  []*types.Withdrawal `json:"withdrawals"`
 		Transactions []json.RawMessage   `json:"transactions"`
 	}
 	if err := json.Unmarshal(raw, &block); err != nil {
-		return nil, 0, common.Hash{}, nil, common.Address{}, nil, fmt.Errorf("unmarshal block: %w", err)
+		return nil, 0, common.Hash{}, nil, common.Address{}, nil, blockHeaderMeta{}, fmt.Errorf("unmarshal block: %w", err)
 	}
 
 	// Free the raw JSON now that we've parsed what we need.
 	raw = nil
 
 	if block.Number == nil {
-		return nil, 0, common.Hash{}, nil, common.Address{}, nil, fmt.Errorf("block number is nil")
+		return nil, 0, common.Hash{}, nil, common.Address{}, nil, blockHeaderMeta{}, fmt.Errorf("block number is nil")
 	}
 
 	// A client may answer a request for a block it does not know with
 	// another block, such as the canonical one at the same height.
 	if block.Hash != hash {
-		return nil, 0, common.Hash{}, nil, common.Address{}, nil, fmt.Errorf("block is %s, not %s", block.Hash.Hex(), hash.Hex())
+		return nil, 0, common.Hash{}, nil, common.Address{}, nil, blockHeaderMeta{}, fmt.Errorf("block is %s, not %s", block.Hash.Hex(), hash.Hex())
 	}
 
 	transactions := make([]*txtypes.Transaction, 0, len(block.Transactions))
@@ -450,7 +489,21 @@ func (t *TxIndexer) fetchBlockTransactions(
 		baseFee = block.BaseFee.ToInt()
 	}
 
-	return transactions, block.Number.ToInt().Uint64(), block.Hash, baseFee, block.Coinbase, withdrawals, nil
+	var meta blockHeaderMeta
+	if block.Size != nil {
+		meta.rlpBlockBytes = uint64(*block.Size)
+	}
+	if block.GasUsed != nil {
+		meta.gasUsed = uint64(*block.GasUsed)
+	}
+	if block.GasLimit != nil && block.GasLimit.ToInt().IsUint64() {
+		meta.gasLimit = block.GasLimit.ToInt().Uint64()
+	}
+	if block.Timestamp != nil {
+		meta.timestamp = uint64(*block.Timestamp)
+	}
+
+	return transactions, block.Number.ToInt().Uint64(), block.Hash, baseFee, block.Coinbase, withdrawals, meta, nil
 }
 
 // decodeBlockTransaction rebuilds a transaction from one entry of an eth_getBlockBy*

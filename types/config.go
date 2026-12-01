@@ -232,6 +232,8 @@ type Config struct {
 		ParallelLoadDelay *time.Duration `yaml:"parallelLoadDelay" envconfig:"BLOCKDB_PARALLEL_LOAD_DELAY"`
 	} `yaml:"blockDb"`
 
+	Analytics AnalyticsConfig `yaml:"analytics"`
+
 	KillSwitch struct {
 		DisableSSZEncoding      bool `yaml:"disableSSZEncoding" envconfig:"KILLSWITCH_DISABLE_SSZ_ENCODING"`
 		DisableSSZRequests      bool `yaml:"disableSSZRequests" envconfig:"KILLSWITCH_DISABLE_SSZ_REQUESTS"`
@@ -433,6 +435,36 @@ type S3BlockDBConfig struct {
 	SecretKey           string   `yaml:"secretKey" envconfig:"BLOCKDB_S3_SECRET_KEY"`
 	Path                string   `yaml:"path" envconfig:"BLOCKDB_S3_PATH"`
 	EnableRangeRequests bool     `yaml:"enableRangeRequests" envconfig:"BLOCKDB_S3_ENABLE_RANGE_REQUESTS"` // Use HTTP Range requests for selective loading
+}
+
+// AnalyticsConfig configures optional columnar Apache Parquet storage on S3 (or local FS)
+// for block-level EL/PQ telemetry. Zero overhead when disabled.
+type AnalyticsConfig struct {
+	Enabled bool `yaml:"enabled" envconfig:"ANALYTICS_ENABLED"`
+	// Engine selects the storage backend: "s3" (default) or "local".
+	Engine    string            `yaml:"engine" envconfig:"ANALYTICS_ENGINE"`
+	LocalPath string            `yaml:"localPath" envconfig:"ANALYTICS_LOCAL_PATH"`
+	S3        AnalyticsS3Config `yaml:"s3"`
+	// ChunkSize is the number of slots per immutable finalized Parquet file (default 1024).
+	ChunkSize uint64 `yaml:"chunkSize" envconfig:"ANALYTICS_CHUNK_SIZE"`
+	// FlushInterval controls how often completed finalized chunks are flushed (default 1m).
+	FlushInterval time.Duration `yaml:"flushInterval" envconfig:"ANALYTICS_FLUSH_INTERVAL"`
+	// MaxHotBlocks bounds the in-memory hot buffer for unfinalized/unflushed blocks (default 8192).
+	MaxHotBlocks int `yaml:"maxHotBlocks" envconfig:"ANALYTICS_MAX_HOT_BLOCKS"`
+	// ChunkCacheSize is the number of decoded Parquet chunks kept in the read LRU cache (default 64).
+	ChunkCacheSize int `yaml:"chunkCacheSize" envconfig:"ANALYTICS_CHUNK_CACHE_SIZE"`
+}
+
+// AnalyticsS3Config holds S3 settings for the analytics Parquet store. Empty fields
+// inherit from BlockDb.S3 (except Path, which defaults to "<blockDb.s3.path>/analytics").
+type AnalyticsS3Config struct {
+	Endpoint  string    `yaml:"endpoint" envconfig:"ANALYTICS_S3_ENDPOINT"`
+	Secure    *YamlBool `yaml:"secure" envconfig:"ANALYTICS_S3_SECURE"`
+	Bucket    string    `yaml:"bucket" envconfig:"ANALYTICS_S3_BUCKET"`
+	Region    string    `yaml:"region" envconfig:"ANALYTICS_S3_REGION"`
+	AccessKey string    `yaml:"accessKey" envconfig:"ANALYTICS_S3_ACCESS_KEY"`
+	SecretKey string    `yaml:"secretKey" envconfig:"ANALYTICS_S3_SECRET_KEY"`
+	Path      string    `yaml:"path" envconfig:"ANALYTICS_S3_PATH"`
 }
 
 // YamlBool is a bool type that can be unmarshalled from both
