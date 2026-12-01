@@ -33,50 +33,6 @@ type CombinedBlockResponse struct {
 	Orphaned        bool
 }
 
-// ResolveExecutionPayload extracts the execution payload from a beacon block,
-// reading from the separate execution payload envelope on Gloas+ (EIP-7732).
-func (b *CombinedBlockResponse) ResolveExecutionPayload() (*all.ExecutionPayload, error) {
-	if b == nil || b.Block == nil || b.Block.Message == nil || b.Block.Message.Body == nil {
-		return nil, fmt.Errorf("block has no body")
-	}
-
-	if b.Block.Version >= spec.DataVersionGloas {
-		if b.Payload == nil || b.Payload.Message == nil || b.Payload.Message.Payload == nil {
-			return nil, fmt.Errorf("block has no execution payload")
-		}
-		return b.Payload.Message.Payload, nil
-	}
-
-	executionPayload := b.Block.Message.Body.ExecutionPayload
-	if executionPayload == nil {
-		return nil, fmt.Errorf("block has no execution payload")
-	}
-	return executionPayload, nil
-}
-
-// ResolveExecutionBlock reconstructs the slot's EL block from its execution
-// payload, applying fork-aware parent beacon block root and execution requests
-// selection (Gloas+ envelope vs pre-Gloas beacon block body).
-func (b *CombinedBlockResponse) ResolveExecutionBlock() (*all.ExecutionPayload, *utils.ExecutionBlock, error) {
-	executionPayload, err := b.ResolveExecutionPayload()
-	if err != nil {
-		return nil, nil, err
-	}
-
-	var parentRoot phase0.Root
-	if b.Header != nil && b.Header.Message != nil {
-		parentRoot = b.Header.Message.ParentRoot
-	}
-	requests := b.Block.Message.Body.ExecutionRequests
-	if b.Block.Version >= spec.DataVersionGloas {
-		// The EL payload commits to the envelope's parent root and execution requests.
-		parentRoot = b.Payload.Message.ParentBeaconBlockRoot
-		requests = b.Payload.Message.ExecutionRequests
-	}
-
-	return executionPayload, utils.ExecutionBlockFromPayload(executionPayload, parentRoot, requests, b.BlockAccessList), nil
-}
-
 // GetBlockBlob retrieves the blob data for a given block root and blob index.
 // It uses GetBlobsByBlockroot which works for both pre-Fulu and Fulu+ blocks.
 func (bs *ChainService) GetBlockBlob(ctx context.Context, blockroot phase0.Root, blobIndex uint64) (*deneb.Blob, error) {

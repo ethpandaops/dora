@@ -1511,80 +1511,6 @@ definitions:
       with_eth_block:
         type: boolean
     type: object
-  api.APISlotPQData:
-    properties:
-      block_root:
-        type: string
-      decode_error_count:
-        type: integer
-      eip7934_cap_8mib_bytes:
-        type: integer
-      eip7934_headroom_2mib_bytes:
-        type: integer
-      eip7934_headroom_8mib_bytes:
-        type: integer
-      eip7934_margin_2mib_bytes:
-        type: integer
-      eip7934_utilization_2mib_pct:
-        type: number
-      eip7934_utilization_8mib_pct:
-        type: number
-      exec_block_number:
-        type: integer
-      exec_gas_used:
-        type: integer
-      floor_bound_gas:
-        type: integer
-      floor_bound_gas_pct:
-        type: number
-      floor_bound_tx_count:
-        type: integer
-      floor_bound_tx_pct:
-        type: number
-      frame_data_bytes:
-        type: integer
-      frame_floor_waste_gas:
-        type: integer
-      frame_sig_arbitrary_count:
-        type: integer
-      frame_sig_p256_count:
-        type: integer
-      frame_sig_secp256k1_count:
-        type: integer
-      frame_tx_count:
-        type: integer
-      frame_witness_total_bytes:
-        type: integer
-      inner_ecrecover_calls:
-        type: integer
-      inner_ecrecover_txs:
-        type: integer
-      inner_p256verify_calls:
-        type: integer
-      inner_p256verify_txs:
-        type: integer
-      rlp_block_bytes:
-        type: integer
-      rlp_body_bytes:
-        type: integer
-      slot:
-        type: integer
-      total_tx_receipt_gas:
-        type: integer
-      traces_available:
-        type: boolean
-      tx_count:
-        type: integer
-      witness_bytes:
-        type: integer
-    type: object
-  api.APISlotPQResponse:
-    properties:
-      data:
-        $ref: '#/definitions/api.APISlotPQData'
-      status:
-        type: string
-    type: object
   api.APISlotPayloadHeaderData:
     properties:
       blob_kzg_commitments:
@@ -3467,48 +3393,6 @@ paths:
               type: string
             type: object
       summary: Get the execution payload header for a slot
-      tags:
-      - Slot
-  /v1/slot/{slotOrHash}/pq:
-    get:
-      description: Returns exact EIP-7934 RLP block bytes, summed transaction RLP
-        body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom,
-        floor-bound tx/gas percentages, exact EIP-7976 floor waste gas across frame
-        txs with per-frame receipts, frame signature scheme counts, and inner (depth
-        > 0) ecrecover/P256VERIFY counts for a slot.
-      operationId: getSlotPQ
-      parameters:
-      - description: Slot number or block root (0x-prefixed hex)
-        in: path
-        name: slotOrHash
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            $ref: '#/definitions/api.APISlotPQResponse'
-        "400":
-          description: Invalid slot number or root format
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-        "404":
-          description: Slot or execution payload not found
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-        "500":
-          description: Internal server error
-          schema:
-            additionalProperties:
-              type: string
-            type: object
-      summary: Get PQ and frame telemetry for a slot
       tags:
       - Slot
   /v1/slot/{slotOrHash}/ptc_votes:
