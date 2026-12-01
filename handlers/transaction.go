@@ -213,6 +213,7 @@ func finalizeTransactionPage(ctx context.Context, pageData *models.TransactionPa
 
 	applyExpiryMargin(pageData)
 	applySignatureRoles(pageData)
+	evaluateTransactionFloor(pageData)
 	setTransactionEnsNames(ctx, pageData)
 }
 
@@ -1001,6 +1002,9 @@ func applyReceiptMetaFromBlockdb(ctx context.Context, pageData *models.Transacti
 			pageData.FeeSavingsPct = (pageData.GasPrice - pageData.EffGasPrice) / pageData.GasPrice * 100
 		}
 	}
+
+	// Re-evaluate EIP-7976 floor binding now that GasUsed and per-frame results are populated.
+	evaluateTransactionFloor(pageData)
 }
 
 // generateTxJSON creates a JSON representation of the transaction using proper marshaling.

@@ -38,9 +38,9 @@ const (
 	// EIP-7976 prices every calldata byte alike at 4 tokens * 16 gas = 64 gas/byte
 	// (matching geth core/state_transition.go FloorDataGas and spamoor floorTokens).
 	CalldataEIP7976GasPerByte uint64 = txtypes.StandardTokenCost * txtypes.TotalCostFloorPerToken // 64
-	// EIP-7934 consensus RLP block cap is 8 MiB; 2 MiB is the safety margin / unaggregated PQ target.
+	// EIP-7934 consensus RLP block cap is 8 MiB (MaxRlpBlockSize); 2 MiB is the safety margin / unaggregated PQ target.
 	EIP7934SafetyMargin2MiB int64 = 2 * 1024 * 1024 // 2,097,152 bytes
-	EIP7934MaxBlockSize8MiB int64 = 8 * 1024 * 1024 // 8,388,608 bytes
+	EIP7934MaxBlockSize8MiB int64 = MaxRlpBlockSize // 8,388,608 bytes
 )
 
 // CalldataCostBreakdown holds exact byte counts and intrinsic/floor gas costs

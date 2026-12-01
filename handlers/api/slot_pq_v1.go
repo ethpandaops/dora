@@ -11,6 +11,8 @@ import (
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/utils"
+	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/ethpandaops/spamoor/txtypes"
@@ -30,10 +32,9 @@ type APISlotPQResponse struct {
 // EIP-7976 calldata floor, protocol frame-signature, and inner signature precompile
 // telemetry for a single slot.
 //
-// Note on EIP-7934 sizing: RLPBodyBytes sums the raw encoded transaction bytes carried
-// in the execution payload (excluding block header, withdrawals, and outer RLP list prefixes).
-// EIP-7934's consensus limit is 8 MiB (8,388,608 B) on the full RLP block; 2 MiB (2,097,152 B)
-// is tracked alongside it as the EIP-7934 safety margin / unaggregated PQ witness target.
+// EIP-7934 headroom and utilization are computed from RLPBlockBytes (exact len(rlp(block))
+// reconstructed via utils.ExecutionBlockFromPayload, matching the slot page and
+// utils.MaxRlpBlockSize = 8 MiB), while RLPBodyBytes reports summed raw transaction bytes.
 type APISlotPQData struct {
 	Slot                     uint64  `json:"slot"`
 	BlockRoot                string  `json:"block_root"`
@@ -43,6 +44,7 @@ type APISlotPQData struct {
 	TxCount                  uint64  `json:"tx_count"`
 	FrameTxCount             uint64  `json:"frame_tx_count"`
 	DecodeErrorCount         uint64  `json:"decode_error_count,omitempty"`
+	RLPBlockBytes            uint64  `json:"rlp_block_bytes"`
 	RLPBodyBytes             uint64  `json:"rlp_body_bytes"`
 	FrameDataBytes           uint64  `json:"frame_data_bytes"`
 	WitnessBytes             uint64  `json:"witness_bytes"`
@@ -71,7 +73,7 @@ type APISlotPQData struct {
 // APISlotPQV1 returns post-quantum, frame/witness sizing, EIP-7934 headroom,
 // EIP-7976 floor-bound, protocol frame-signature, and inner signature precompile telemetry.
 // @Summary Get PQ and frame telemetry for a slot
-// @Description Returns transaction RLP body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom, floor-bound tx/gas percentages, frame signature scheme counts, and inner (depth > 0) ecrecover/P256VERIFY counts for a slot.
+// @Description Returns exact EIP-7934 RLP block bytes, summed transaction RLP body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom, floor-bound tx/gas percentages, frame signature scheme counts, and inner (depth > 0) ecrecover/P256VERIFY counts for a slot.
 // @Tags Slot
 // @Produce json
 // @Param slotOrHash path string true "Slot number or block root (0x-prefixed hex)"
@@ -108,7 +110,7 @@ func APISlotPQV1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	execTxs, payloadGasUsed, payloadBlockNum, hasPayload := extractSlotPayload(blockData)
+	execTxs, payloadGasUsed, payloadBlockNum, rlpBlockBytes, hasPayload := extractSlotPayload(blockData)
 	if !hasPayload {
 		http.Error(w, `{"status": "ERROR: execution payload not available for slot"}`, http.StatusNotFound)
 		return
@@ -128,7 +130,7 @@ func APISlotPQV1(w http.ResponseWriter, r *http.Request) {
 	}
 
 	receipts, frameReceipts, precompileCounts, tracesAvailable := loadSlotBlockdbTelemetry(ctx, resolvedSlot, resolvedRoot[:])
-	data := BuildSlotPQData(resolvedSlot, resolvedRoot[:], execBlockNum, execGasUsed, rawTxs, receipts, frameReceipts, precompileCounts, tracesAvailable)
+	data := BuildSlotPQData(resolvedSlot, resolvedRoot[:], execBlockNum, execGasUsed, rlpBlockBytes, rawTxs, receipts, frameReceipts, precompileCounts, tracesAvailable)
 
 	resp := APISlotPQResponse{
 		Status: "OK",
@@ -140,13 +142,15 @@ func APISlotPQV1(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// BuildSlotPQData computes slot-level PQ telemetry from raw RLP transactions and
-// optional blockdb receipt metadata and pre-aggregated inner precompile counts.
+// BuildSlotPQData computes slot-level PQ telemetry from raw RLP transactions,
+// optional exact EIP-7934 RLP block size (rlpBlockBytes; falls back to summed tx
+// RLP bytes when zero), receipt metadata, and inner precompile counts.
 func BuildSlotPQData(
 	slot uint64,
 	blockRoot []byte,
 	execBlockNumber uint64,
 	execGasUsed uint64,
+	rlpBlockBytes uint64,
 	rawTxs [][]byte,
 	receipts map[[32]byte]*bdbtypes.ReceiptMetaData,
 	frameReceipts map[[32]byte]*bdbtypes.FrameReceiptData,
@@ -159,6 +163,7 @@ func BuildSlotPQData(
 		ExecBlockNumber:        execBlockNumber,
 		ExecGasUsed:            execGasUsed,
 		TxCount:                uint64(len(rawTxs)),
+		RLPBlockBytes:          rlpBlockBytes,
 		EIP7934Margin2MiBBytes: utils.EIP7934SafetyMargin2MiB,
 		EIP7934Cap8MiBBytes:    utils.EIP7934MaxBlockSize8MiB,
 		TracesAvailable:        tracesAvailable,
@@ -261,10 +266,13 @@ func BuildSlotPQData(
 	}
 
 	data.FrameWitnessTotalBytes = data.FrameDataBytes + data.WitnessBytes
-	data.EIP7934Headroom2MiBBytes = utils.EIP7934SafetyMargin2MiB - int64(data.RLPBodyBytes)
-	data.EIP7934Util2MiBPct = float64(data.RLPBodyBytes) / float64(utils.EIP7934SafetyMargin2MiB) * 100.0
-	data.EIP7934Headroom8MiBBytes = utils.EIP7934MaxBlockSize8MiB - int64(data.RLPBodyBytes)
-	data.EIP7934Util8MiBPct = float64(data.RLPBodyBytes) / float64(utils.EIP7934MaxBlockSize8MiB) * 100.0
+	if data.RLPBlockBytes == 0 {
+		data.RLPBlockBytes = data.RLPBodyBytes
+	}
+	data.EIP7934Headroom2MiBBytes = utils.EIP7934SafetyMargin2MiB - int64(data.RLPBlockBytes)
+	data.EIP7934Util2MiBPct = float64(data.RLPBlockBytes) / float64(utils.EIP7934SafetyMargin2MiB) * 100.0
+	data.EIP7934Headroom8MiBBytes = utils.EIP7934MaxBlockSize8MiB - int64(data.RLPBlockBytes)
+	data.EIP7934Util8MiBPct = float64(data.RLPBlockBytes) / float64(utils.EIP7934MaxBlockSize8MiB) * 100.0
 
 	if data.TxCount > 0 {
 		data.FloorBoundTxPct = float64(data.FloorBoundTxCount) / float64(data.TxCount) * 100.0
@@ -284,19 +292,40 @@ func BuildSlotPQData(
 	return data
 }
 
-func extractSlotPayload(blockData *services.CombinedBlockResponse) (txs []bellatrix.Transaction, gasUsed uint64, blockNum uint64, ok bool) {
+func extractSlotPayload(blockData *services.CombinedBlockResponse) (txs []bellatrix.Transaction, gasUsed uint64, blockNum uint64, rlpBlockBytes uint64, ok bool) {
 	if blockData == nil {
-		return nil, 0, 0, false
+		return nil, 0, 0, 0, false
 	}
+
+	var payload *all.ExecutionPayload
+	var parentRoot phase0.Root
+	var requests *all.ExecutionRequests
+
+	if blockData.Header != nil && blockData.Header.Message != nil {
+		parentRoot = blockData.Header.Message.ParentRoot
+	}
+	if blockData.Block != nil && blockData.Block.Message != nil && blockData.Block.Message.Body != nil {
+		requests = blockData.Block.Message.Body.ExecutionRequests
+	}
+
 	if blockData.Payload != nil && blockData.Payload.Message != nil && blockData.Payload.Message.Payload != nil {
-		p := blockData.Payload.Message.Payload
-		return p.Transactions, p.GasUsed, p.BlockNumber, true
+		payload = blockData.Payload.Message.Payload
+		if blockData.Block == nil || blockData.Block.Version >= spec.DataVersionGloas {
+			parentRoot = blockData.Payload.Message.ParentBeaconBlockRoot
+			requests = blockData.Payload.Message.ExecutionRequests
+		}
+	} else if blockData.Block != nil && blockData.Block.Message != nil && blockData.Block.Message.Body != nil && blockData.Block.Message.Body.ExecutionPayload != nil {
+		payload = blockData.Block.Message.Body.ExecutionPayload
 	}
-	if blockData.Block != nil && blockData.Block.Message != nil && blockData.Block.Message.Body != nil && blockData.Block.Message.Body.ExecutionPayload != nil {
-		ep := blockData.Block.Message.Body.ExecutionPayload
-		return ep.Transactions, ep.GasUsed, ep.BlockNumber, true
+
+	if payload == nil {
+		return nil, 0, 0, 0, false
 	}
-	return nil, 0, 0, false
+
+	if execBlock := utils.ExecutionBlockFromPayload(payload, parentRoot, requests, blockData.BlockAccessList); execBlock != nil {
+		rlpBlockBytes = execBlock.Size
+	}
+	return payload.Transactions, payload.GasUsed, payload.BlockNumber, rlpBlockBytes, true
 }
 
 // loadSlotBlockdbTelemetry reads per-tx receipt metadata and streams call-trace

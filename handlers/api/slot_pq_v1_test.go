@@ -103,8 +103,11 @@ func TestBuildSlotPQDataTelemetry(t *testing.T) {
 
 	root := make([]byte, 32)
 	root[0] = 0xab
+	wantRLPBody := uint64(len(dynRaw) + len(frameRaw))
+	// Simulate exact len(rlp(block)) including header, withdrawals, and outer RLP list framing.
+	wantRLPBlock := wantRLPBody + 742
 	// Pass an EIP-8037 header gas_used smaller than sumReceiptGas to verify FloorBoundGasPct never exceeds 100%.
-	got := BuildSlotPQData(1234, root, 999, frameBreakdown.AmsterdamFloor+dynFloor, [][]byte{dynRaw, frameRaw}, receipts, frameReceipts, precompileCounts, true)
+	got := BuildSlotPQData(1234, root, 999, frameBreakdown.AmsterdamFloor+dynFloor, wantRLPBlock, [][]byte{dynRaw, frameRaw}, receipts, frameReceipts, precompileCounts, true)
 
 	if got.Slot != 1234 || got.ExecBlockNumber != 999 {
 		t.Fatalf("unexpected header fields: slot=%d block=%d", got.Slot, got.ExecBlockNumber)
@@ -112,20 +115,22 @@ func TestBuildSlotPQDataTelemetry(t *testing.T) {
 	if got.TxCount != 2 || got.FrameTxCount != 1 || got.DecodeErrorCount != 0 {
 		t.Fatalf("tx counts = (%d, %d, %d), want (2, 1, 0)", got.TxCount, got.FrameTxCount, got.DecodeErrorCount)
 	}
-	wantRLP := uint64(len(dynRaw) + len(frameRaw))
-	if got.RLPBodyBytes != wantRLP {
-		t.Fatalf("RLPBodyBytes = %d, want %d", got.RLPBodyBytes, wantRLP)
+	if got.RLPBodyBytes != wantRLPBody {
+		t.Fatalf("RLPBodyBytes = %d, want %d", got.RLPBodyBytes, wantRLPBody)
+	}
+	if got.RLPBlockBytes != wantRLPBlock {
+		t.Fatalf("RLPBlockBytes = %d, want %d", got.RLPBlockBytes, wantRLPBlock)
 	}
 	if got.FrameDataBytes != wantFrameDataBytes || got.WitnessBytes != wantWitnessBytes || got.FrameWitnessTotalBytes != wantFrameDataBytes+wantWitnessBytes {
 		t.Fatalf("frame/witness bytes = (%d, %d, %d), want (%d, %d, %d)",
 			got.FrameDataBytes, got.WitnessBytes, got.FrameWitnessTotalBytes,
 			wantFrameDataBytes, wantWitnessBytes, wantFrameDataBytes+wantWitnessBytes)
 	}
-	if got.EIP7934Headroom2MiBBytes != utils.EIP7934SafetyMargin2MiB-int64(wantRLP) {
-		t.Fatalf("2 MiB headroom = %d, want %d", got.EIP7934Headroom2MiBBytes, utils.EIP7934SafetyMargin2MiB-int64(wantRLP))
+	if got.EIP7934Headroom2MiBBytes != utils.EIP7934SafetyMargin2MiB-int64(wantRLPBlock) {
+		t.Fatalf("2 MiB headroom = %d, want %d", got.EIP7934Headroom2MiBBytes, utils.EIP7934SafetyMargin2MiB-int64(wantRLPBlock))
 	}
-	if got.EIP7934Headroom8MiBBytes != utils.EIP7934MaxBlockSize8MiB-int64(wantRLP) {
-		t.Fatalf("8 MiB headroom = %d, want %d", got.EIP7934Headroom8MiBBytes, utils.EIP7934MaxBlockSize8MiB-int64(wantRLP))
+	if got.EIP7934Headroom8MiBBytes != utils.EIP7934MaxBlockSize8MiB-int64(wantRLPBlock) {
+		t.Fatalf("8 MiB headroom = %d, want %d", got.EIP7934Headroom8MiBBytes, utils.EIP7934MaxBlockSize8MiB-int64(wantRLPBlock))
 	}
 	if got.FloorBoundTxCount != 2 || got.FloorBoundTxPct != 100.0 {
 		t.Fatalf("floor bound txs = (%d, %.2f%%), want (2, 100%%)", got.FloorBoundTxCount, got.FloorBoundTxPct)
@@ -155,20 +160,23 @@ func TestBuildSlotPQDataTelemetry(t *testing.T) {
 	if err := json.Unmarshal(rawJSON, &decoded); err != nil {
 		t.Fatalf("json unmarshal: %v", err)
 	}
-	if decoded.Status != "OK" || decoded.Data.RLPBodyBytes != wantRLP {
+	if decoded.Status != "OK" || decoded.Data.RLPBodyBytes != wantRLPBody || decoded.Data.RLPBlockBytes != wantRLPBlock {
 		t.Fatalf("round-trip mismatch: %+v", decoded)
 	}
 }
 
 func TestBuildSlotPQDataCountsDecodeErrors(t *testing.T) {
-	got := BuildSlotPQData(1, make([]byte, 32), 1, 0, [][]byte{{0xff, 0x00, 0x01}}, nil, nil, nil, false)
+	got := BuildSlotPQData(1, make([]byte, 32), 1, 0, 0, [][]byte{{0xff, 0x00, 0x01}}, nil, nil, nil, false)
 	if got.TxCount != 1 || got.DecodeErrorCount != 1 {
 		t.Fatalf("decode error tracking = (%d, %d), want (1, 1)", got.TxCount, got.DecodeErrorCount)
+	}
+	if got.RLPBlockBytes != 3 || got.RLPBodyBytes != 3 {
+		t.Fatalf("fallback RLPBlockBytes = (%d, %d), want (3, 3)", got.RLPBlockBytes, got.RLPBodyBytes)
 	}
 }
 
 func TestExtractSlotPayloadMissingReturnsFalse(t *testing.T) {
-	if _, _, _, ok := extractSlotPayload(nil); ok {
+	if _, _, _, _, ok := extractSlotPayload(nil); ok {
 		t.Fatalf("expected ok=false for nil blockData")
 	}
 }

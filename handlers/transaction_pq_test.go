@@ -105,6 +105,59 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 	}
 }
 
+func TestFinalizeTransactionPageEvaluatesFloorAfterBlockdbReceiptOrder(t *testing.T) {
+	// Simulates buildTransactionPageDataFromBlockdb order: applyFrameCalldataCosts runs
+	// before receipt metadata is loaded (GasUsed=0), then applyFrameResults and GasUsed
+	// are populated later, and finalizeTransactionPage evaluates floor binding.
+	pqSig := make([]byte, 500)
+	for i := range pqSig {
+		pqSig[i] = 0xcd
+	}
+	ftx := &txtypes.FrameTx{
+		ChainID:  uint256.NewInt(7076692741),
+		NonceSeq: 1,
+		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
+		Frames: []*txtypes.Frame{
+			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
+			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
+		},
+		Signatures: []*txtypes.FrameSignature{
+			{Scheme: txtypes.SigSchemeArbitrary, Signature: pqSig},
+		},
+	}
+	wantFloor := ftx.CalldataFloorGas()
+	wantIntrinsic := ftx.IntrinsicGas()
+
+	page := &models.TransactionPageData{
+		IsFrameTx:           true,
+		FrameCount:          2,
+		FrameResultsMissing: true,
+		Frames: []*models.TransactionPageDataFrame{
+			{Index: 0},
+			{Index: 1},
+		},
+	}
+	// Step 1: decode envelope before receipt metadata (GasUsed=0 => not bound yet).
+	applyFrameCalldataCosts(page, ftx)
+	if page.FloorBound || page.FloorWasteGas != 0 {
+		t.Fatalf("expected not bound before GasUsed populated: (%v, %d)", page.FloorBound, page.FloorWasteGas)
+	}
+
+	// Step 2: blockdb receipt meta populates frame results and GasUsed later.
+	applyFrameResults(page, []bdbtypes.FrameReceiptEntry{
+		{Status: 1, ExecGasUsed: 3_000, StateGasUsed: 0},
+		{Status: 1, ExecGasUsed: 2_000, StateGasUsed: 60_000},
+	})
+	page.GasUsed = wantFloor + 60_000
+
+	// Step 3: finalizeTransactionPage must re-evaluate floor binding.
+	finalizeTransactionPage(context.Background(), page)
+	wantWaste := wantFloor - (wantIntrinsic + 5_000)
+	if !page.FloorBound || page.FloorWasteGas != wantWaste {
+		t.Fatalf("blockdb-ordered floor eval = (%v, %d), want (true, %d)", page.FloorBound, page.FloorWasteGas, wantWaste)
+	}
+}
+
 func TestBuildInternalTxsFlagsInnerEcRecoverAndP256Verify(t *testing.T) {
 	caller := common.HexToAddress("0x1111111111111111111111111111111111111111")
 	ecAddr := common.HexToAddress("0x0000000000000000000000000000000000000001")
