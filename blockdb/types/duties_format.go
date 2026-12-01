@@ -18,11 +18,14 @@
 //	├── SlotsPerEpoch:     uint32
 //	├── CommitteesPerSlot: uint32  (stored so the object reads without spec constants)
 //	├── PtcSize:           uint32  (0 if pre-Gloas)
+//	├── AggregatorsPerCommittee: uint32 (0 if not a pq epoch)
 //	└── DependentRoot:     [32]byte (v2 only; committee-shuffling dependent root)
 //	ATTESTER SECTION: ValidatorCount * IndexWidth bytes
 //	│   flat list of global validator indices in (slotIndex, committeeIndex, position) order
 //	PROPOSER SECTION: SlotsPerEpoch * IndexWidth bytes (v2 only; one proposer index per slot)
 //	PTC SECTION: SlotsPerEpoch * PtcSize * IndexWidth bytes (omitted if PtcSize == 0)
+//	AGGREGATOR SECTION: SlotsPerEpoch * CommitteesPerSlot * AggregatorsPerCommittee * IndexWidth bytes
+//	│   aggregation committees in (slotIndex, committeeIndex, position) order, empty seats hold maxIndexValue
 package types
 
 import (
@@ -84,14 +87,15 @@ func proposerSectionLen(version uint16, slotsPerEpoch uint64) int64 {
 // DutiesHeader is the decoded header of a duties object. Section offsets are
 // derived, not stored.
 type DutiesHeader struct {
-	Version           uint16
-	Flags             uint8
-	IndexWidth        uint8
-	Epoch             uint64
-	ValidatorCount    uint64
-	SlotsPerEpoch     uint64
-	CommitteesPerSlot uint64
-	PtcSize           uint64
+	Version                 uint16
+	Flags                   uint8
+	IndexWidth              uint8
+	Epoch                   uint64
+	ValidatorCount          uint64
+	SlotsPerEpoch           uint64
+	CommitteesPerSlot       uint64
+	PtcSize                 uint64
+	AggregatorsPerCommittee uint64
 	// DependentRoot is the committee-shuffling dependent root. Non-zero only in
 	// v2 (diverging-fork) objects; zero for v1 (canonical) objects.
 	DependentRoot [32]byte
@@ -100,12 +104,13 @@ type DutiesHeader struct {
 // EpochDuties holds the resolved duty mappings for one epoch. It is the input
 // to EncodeEpochDuties and the result of decoding a full object.
 type EpochDuties struct {
-	FirstSlot         uint64
-	Epoch             uint64
-	ValidatorCount    uint64
-	SlotsPerEpoch     uint64
-	CommitteesPerSlot uint64
-	PtcSize           uint64
+	FirstSlot               uint64
+	Epoch                   uint64
+	ValidatorCount          uint64
+	SlotsPerEpoch           uint64
+	CommitteesPerSlot       uint64
+	PtcSize                 uint64
+	AggregatorsPerCommittee uint64
 
 	// DependentRoot is the committee-shuffling dependent root of the fork these
 	// duties belong to. Set for v2 objects (both canonical and diverging); zero
@@ -127,6 +132,10 @@ type EpochDuties struct {
 	// Ptc[slotIndex] holds the PTC members (global validator indices), each
 	// slice exactly PtcSize long. Nil if PtcSize == 0.
 	Ptc [][]uint64
+	// Aggregators[slotIndex][committeeIndex] holds the aggregation committee in
+	// position order, at most AggregatorsPerCommittee long. Nil if
+	// AggregatorsPerCommittee == 0.
+	Aggregators [][][]uint64
 }
 
 // maxIndexValue is the largest validator index encodable in DutiesIndexWidth bytes.
@@ -143,15 +152,19 @@ func EncodeEpochDuties(d *EpochDuties) ([]byte, error) {
 	if d.PtcSize > 0 && uint64(len(d.Ptc)) != d.SlotsPerEpoch {
 		return nil, fmt.Errorf("ptc covers %d slots, expected %d", len(d.Ptc), d.SlotsPerEpoch)
 	}
+	if d.AggregatorsPerCommittee > 0 && uint64(len(d.Aggregators)) != d.SlotsPerEpoch {
+		return nil, fmt.Errorf("aggregators cover %d slots, expected %d", len(d.Aggregators), d.SlotsPerEpoch)
+	}
 
 	w := int(DutiesIndexWidth)
 	version := dutiesVersion(d)
 	attesterLen := int(d.ValidatorCount) * w
 	proposerLen := int(proposerSectionLen(version, d.SlotsPerEpoch))
 	ptcLen := int(d.SlotsPerEpoch) * int(d.PtcSize) * w
+	aggregatorLen := int(d.SlotsPerEpoch) * int(d.CommitteesPerSlot) * int(d.AggregatorsPerCommittee) * w
 
 	headerSize := int(dutiesHeaderSize(version))
-	buf := make([]byte, headerSize+attesterLen+proposerLen+ptcLen)
+	buf := make([]byte, headerSize+attesterLen+proposerLen+ptcLen+aggregatorLen)
 	writeDutiesHeader(buf, d)
 
 	// Attester section: flat shuffled list in (slot, committee, position) order.
@@ -204,6 +217,30 @@ func EncodeEpochDuties(d *EpochDuties) ([]byte, error) {
 		}
 	}
 
+	if d.AggregatorsPerCommittee > 0 {
+		for slotIndex, committees := range d.Aggregators {
+			if uint64(len(committees)) != d.CommitteesPerSlot {
+				return nil, fmt.Errorf("aggregators slot %d hold %d committees, expected %d", slotIndex, len(committees), d.CommitteesPerSlot)
+			}
+			for committeeIndex, aggregators := range committees {
+				if uint64(len(aggregators)) > d.AggregatorsPerCommittee {
+					return nil, fmt.Errorf("aggregators slot %d committee %d hold %d members, expected at most %d", slotIndex, committeeIndex, len(aggregators), d.AggregatorsPerCommittee)
+				}
+				for position := uint64(0); position < d.AggregatorsPerCommittee; position++ {
+					idx := maxIndexValue
+					if position < uint64(len(aggregators)) {
+						idx = aggregators[position]
+						if idx >= maxIndexValue {
+							return nil, fmt.Errorf("aggregator index %d exceeds %d-byte range", idx, DutiesIndexWidth)
+						}
+					}
+					putUint48(buf[pos:], idx)
+					pos += w
+				}
+			}
+		}
+	}
+
 	return buf, nil
 }
 
@@ -215,14 +252,15 @@ func DecodeEpochDuties(firstSlot uint64, data []byte) (*EpochDuties, error) {
 	}
 
 	d := &EpochDuties{
-		FirstSlot:         firstSlot,
-		Epoch:             h.Epoch,
-		ValidatorCount:    h.ValidatorCount,
-		SlotsPerEpoch:     h.SlotsPerEpoch,
-		CommitteesPerSlot: h.CommitteesPerSlot,
-		PtcSize:           h.PtcSize,
-		DependentRoot:     h.DependentRoot,
-		Diverging:         h.Flags&DutiesFlagDiverging != 0,
+		FirstSlot:               firstSlot,
+		Epoch:                   h.Epoch,
+		ValidatorCount:          h.ValidatorCount,
+		SlotsPerEpoch:           h.SlotsPerEpoch,
+		CommitteesPerSlot:       h.CommitteesPerSlot,
+		PtcSize:                 h.PtcSize,
+		AggregatorsPerCommittee: h.AggregatorsPerCommittee,
+		DependentRoot:           h.DependentRoot,
+		Diverging:               h.Flags&DutiesFlagDiverging != 0,
 	}
 
 	d.Committees = make([][][]uint64, h.SlotsPerEpoch)
@@ -255,6 +293,17 @@ func DecodeEpochDuties(firstSlot uint64, data []byte) (*EpochDuties, error) {
 				return nil, fmt.Errorf("data too short for ptc slot %d", slotIndex)
 			}
 			d.Ptc[slotIndex] = DecodeIndexList(data[off:off+length], h.IndexWidth)
+		}
+	}
+
+	if h.AggregatorsPerCommittee > 0 {
+		d.Aggregators = make([][][]uint64, h.SlotsPerEpoch)
+		for slotIndex := range h.SlotsPerEpoch {
+			off, length := h.AggregatorSlotRange(slotIndex)
+			if int64(len(data)) < off+length {
+				return nil, fmt.Errorf("data too short for aggregators slot %d", slotIndex)
+			}
+			d.Aggregators[slotIndex] = h.SplitSlotAggregators(data[off : off+length])
 		}
 	}
 
@@ -353,7 +402,7 @@ func writeDutiesHeader(buf []byte, d *EpochDuties) {
 	binary.BigEndian.PutUint32(buf[24:28], uint32(d.SlotsPerEpoch))
 	binary.BigEndian.PutUint32(buf[28:32], uint32(d.CommitteesPerSlot))
 	binary.BigEndian.PutUint32(buf[32:36], uint32(d.PtcSize))
-	// buf[36:40] reserved
+	binary.BigEndian.PutUint32(buf[36:40], uint32(d.AggregatorsPerCommittee))
 	if version >= 2 {
 		copy(buf[40:72], d.DependentRoot[:])
 	}
@@ -369,14 +418,15 @@ func DecodeDutiesHeader(b []byte) (*DutiesHeader, error) {
 	}
 
 	h := &DutiesHeader{
-		Version:           binary.BigEndian.Uint16(b[4:6]),
-		Flags:             b[6],
-		IndexWidth:        b[7],
-		Epoch:             binary.BigEndian.Uint64(b[8:16]),
-		ValidatorCount:    binary.BigEndian.Uint64(b[16:24]),
-		SlotsPerEpoch:     uint64(binary.BigEndian.Uint32(b[24:28])),
-		CommitteesPerSlot: uint64(binary.BigEndian.Uint32(b[28:32])),
-		PtcSize:           uint64(binary.BigEndian.Uint32(b[32:36])),
+		Version:                 binary.BigEndian.Uint16(b[4:6]),
+		Flags:                   b[6],
+		IndexWidth:              b[7],
+		Epoch:                   binary.BigEndian.Uint64(b[8:16]),
+		ValidatorCount:          binary.BigEndian.Uint64(b[16:24]),
+		SlotsPerEpoch:           uint64(binary.BigEndian.Uint32(b[24:28])),
+		CommitteesPerSlot:       uint64(binary.BigEndian.Uint32(b[28:32])),
+		PtcSize:                 uint64(binary.BigEndian.Uint32(b[32:36])),
+		AggregatorsPerCommittee: uint64(binary.BigEndian.Uint32(b[36:40])),
 	}
 	if h.IndexWidth == 0 || h.IndexWidth > 8 {
 		return nil, fmt.Errorf("invalid duties index width: %d", h.IndexWidth)
@@ -436,6 +486,48 @@ func (h *DutiesHeader) AttesterSlotRange(slotIndex uint64) (offset int64, length
 func (h *DutiesHeader) PtcSlotRange(slotIndex uint64) (offset int64, length int64) {
 	w := int64(h.IndexWidth)
 	return h.ptcOffset() + int64(slotIndex)*int64(h.PtcSize)*w, int64(h.PtcSize) * w
+}
+
+// aggregatorOffset returns the byte offset of the aggregator section, which
+// follows the PTC section.
+func (h *DutiesHeader) aggregatorOffset() int64 {
+	return h.ptcOffset() + int64(h.SlotsPerEpoch)*int64(h.PtcSize)*int64(h.IndexWidth)
+}
+
+// AggregatorSlotRange returns the byte (offset, length) of the aggregation
+// committees of the slot.
+func (h *DutiesHeader) AggregatorSlotRange(slotIndex uint64) (offset int64, length int64) {
+	slotLen := int64(h.CommitteesPerSlot) * int64(h.AggregatorsPerCommittee) * int64(h.IndexWidth)
+	return h.aggregatorOffset() + int64(slotIndex)*slotLen, slotLen
+}
+
+// SplitSlotAggregators splits the raw bytes of a slot's aggregator span (as
+// returned by an AggregatorSlotRange read) into per-committee aggregation
+// committees, dropping empty seats.
+func (h *DutiesHeader) SplitSlotAggregators(slotBytes []byte) [][]uint64 {
+	if h.AggregatorsPerCommittee == 0 {
+		return nil
+	}
+	sentinel := uint64(1)<<(8*uint64(h.IndexWidth)) - 1
+	if h.IndexWidth >= 8 {
+		sentinel = ^uint64(0)
+	}
+	w := int(h.IndexWidth)
+	committees := make([][]uint64, 0, h.CommitteesPerSlot)
+	for c := uint64(0); c < h.CommitteesPerSlot; c++ {
+		members := make([]uint64, 0, h.AggregatorsPerCommittee)
+		for p := uint64(0); p < h.AggregatorsPerCommittee; p++ {
+			off := int((c*h.AggregatorsPerCommittee + p)) * w
+			if off+w > len(slotBytes) {
+				break
+			}
+			if idx := getUint48(slotBytes[off:], h.IndexWidth); idx != sentinel {
+				members = append(members, idx)
+			}
+		}
+		committees = append(committees, members)
+	}
+	return committees
 }
 
 // SplitSlotCommittees splits the raw bytes of a slot's attester span (as returned

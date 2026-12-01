@@ -122,13 +122,12 @@ func (bs *ChainService) GetSlotAggregators(ctx context.Context, slot phase0.Slot
 	slotIndex := int(chainState.SlotToSlotIndex(slot))
 
 	epochStats := bs.beaconIndexer.GetEpochStats(chainState.EpochOfSlot(slot), nil)
-	if epochStats == nil {
-		return nil
+	var values *beacon.EpochStatsValues
+	if epochStats != nil {
+		values = epochStats.GetOrLoadValues(ctx, bs.beaconIndexer, true, false)
 	}
-
-	values := epochStats.GetOrLoadValues(ctx, bs.beaconIndexer, true, false)
 	if values == nil || slotIndex >= len(values.AggregatorDuties) {
-		return nil
+		return bs.getSlotAggregatorsFromBlockDb(ctx, slot)
 	}
 
 	committees := make([][]phase0.ValidatorIndex, len(values.AggregatorDuties[slotIndex]))
@@ -143,6 +142,29 @@ func (bs *ChainService) GetSlotAggregators(ctx context.Context, slot phase0.Slot
 		committees[committeeIndex] = members
 	}
 
+	return committees
+}
+
+func (bs *ChainService) getSlotAggregatorsFromBlockDb(ctx context.Context, slot phase0.Slot) [][]phase0.ValidatorIndex {
+	if blockdb.GlobalBlockDb == nil || !blockdb.GlobalBlockDb.SupportsDuties() {
+		return nil
+	}
+
+	chainState := bs.consensusPool.GetChainState()
+	firstSlot := uint64(chainState.EpochStartSlot(chainState.EpochOfSlot(slot)))
+	raw, err := blockdb.GlobalBlockDb.GetSlotAggregators(ctx, firstSlot, uint64(slot))
+	if err != nil {
+		bs.logger.Debugf("failed to load aggregators for slot %d from blockdb: %v", slot, err)
+		return nil
+	}
+	if raw == nil {
+		return nil
+	}
+
+	committees := make([][]phase0.ValidatorIndex, len(raw))
+	for i, aggregators := range raw {
+		committees[i] = toValidatorIndices(aggregators)
+	}
 	return committees
 }
 
