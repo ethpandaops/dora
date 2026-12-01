@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -106,6 +107,12 @@ func buildValidatorSlotsPageData(ctx context.Context, validator uint64, pageIdx 
 		WithOrphaned:  1,
 		WithMissing:   1,
 	}, pageIdx, uint32(pageSize), chainState.GetSpecs().SlotsPerEpoch)
+	upgradeMin, upgradeMax := uint64(math.MaxUint64), uint64(0)
+	for _, dbBlock := range dbBlocks {
+		upgradeMin, upgradeMax = min(upgradeMin, dbBlock.Slot), max(upgradeMax, dbBlock.Slot)
+	}
+	upgrades := services.GlobalBeaconService.GetUpgradeWindows(ctx, upgradeMin, upgradeMax, &validator)
+
 	haveMore := false
 	for idx, blockAssignment := range dbBlocks {
 		if idx >= int(pageSize) {
@@ -124,6 +131,7 @@ func buildValidatorSlotsPageData(ctx context.Context, validator uint64, pageIdx 
 			Proposer:     validator,
 			ProposerName: pageData.Name,
 		}
+		slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = upgrades.Marker(slot, validator)
 
 		if blockAssignment.Block != nil {
 			dbBlock := blockAssignment.Block
