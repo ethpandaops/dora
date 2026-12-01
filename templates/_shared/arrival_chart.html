@@ -55,7 +55,14 @@
       border-left: 2px dashed #f46a6a;
       opacity: 0.9;
     }
-    .arrival-hist .deadline .note {
+    .arrival-hist .cutoff-band {
+      position: absolute; top: 0; bottom: 0;
+      background: rgba(241, 180, 76, 0.12);
+      border-left: 1px dashed rgba(241, 180, 76, 0.7);
+      border-right: 1px dashed rgba(241, 180, 76, 0.7);
+      pointer-events: auto;
+    }
+    .arrival-hist .cutoff-band .note, .arrival-hist .deadline .note {
       position: absolute;
       top: 1px;
       padding-left: 5px;
@@ -257,7 +264,7 @@
             var note = '';
 
             if (!v.seen) note = '<span style="color:#f46a6a">not seen</span>';
-            else if (v.seen_ms >= detail.aggregate_due_ms) note = '<span style="color:#f46a6a">after aggregate deadline</span>';
+            else if (v.seen_ms >= (detail.late_ms || detail.aggregate_due_ms)) note = '<span style="color:#f46a6a">' + (detail.aggregation_cutoff_ms ? 'after the last aggregation cutoff' : 'after aggregate deadline') + '</span>';
             else if (v.seen_ms >= detail.attestation_due_ms) note = '<span style="color:#f1b44c">after attestation deadline</span>';
 
             rows += '<tr><td class="num"><a href="/validator/' + v.index + '">' + v.index + '</a></td>' +
@@ -346,7 +353,14 @@
             });
           });
 
-          [[data.attestation_due_ms, 'attestation deadline'], [data.aggregate_due_ms, 'aggregate deadline']].forEach(function(d) {
+          var cutoffs = data.aggregation_cutoff_ms || [];
+          if (cutoffs.length) {
+            var bandLo = cutoffs[0], bandHi = cutoffs[cutoffs.length - 1];
+            chart += '<div class="cutoff-band" style="left:' + (bandLo / slotMs * 100) + '%;width:' + ((bandHi - bandLo) / slotMs * 100) + '%" title="' +
+              esc('Aggregation cutoffs: aggregators stop collecting at ' + cutoffs.map(function(ms, i) { return 'p' + i + ' ' + fmtStr(ms); }).join(', ') + '. An attestation seen after ' + fmtStr(bandHi) + ' is in no aggregate') +
+              '"><span class="note">aggregation cutoffs</span></div>';
+          }
+          [[data.attestation_due_ms, 'attestation deadline']].concat(cutoffs.length ? [] : [[data.aggregate_due_ms, 'aggregate deadline']]).forEach(function(d) {
             if (!d[0] || d[0] >= slotMs) return;
             chart += '<div class="deadline" style="left:' + (d[0] / slotMs * 100) + '%"><span class="note">' + d[1] + '</span></div>';
           });
@@ -387,7 +401,9 @@
           var legend = '<table data-sort-key="attesters" class="table table-sm small mb-0 mt-2 cols-faint" style="width:auto"><thead><tr class="text-muted">' +
             '<th>client</th><th class="text-end">seen</th><th class="text-end">median</th><th class="text-end">p90</th>' +
             '<th class="text-end" title="Attestations first seen after the attestation deadline">after attestation deadline</th>' +
-            '<th class="text-end" title="Attestations first seen after the aggregate deadline, too late to be aggregated in time">after aggregate deadline</th>' +
+            (data.aggregation_cutoff_ms
+              ? '<th class="text-end" title="Attestations first seen after the last aggregator stopped collecting (' + fmtStr(data.late_ms) + '), so no aggregate could include them">after last cutoff</th>'
+              : '<th class="text-end" title="Attestations first seen after the aggregate deadline, too late to be aggregated in time">after aggregate deadline</th>') +
             '<th class="text-end" title="Attestations first seen after the end of the slot">after slot</th></tr></thead><tbody>';
 
           var statCells = function(c) {
@@ -569,11 +585,19 @@
           svg += '<line x1="' + x(g) + '" x2="' + x(g) + '" y1="' + top + '" y2="' + (height - 16) + '" stroke="var(--bs-border-color)" stroke-width="0.6" opacity="0.6"></line>';
         }
 
-        [[data.attestation_due_ms, 'attestation deadline', '4 3'], [data.aggregate_due_ms, 'aggregate send time', ''], [data.slot_ms, 'slot end', '1 3']].forEach(function(line) {
+        var sends = data.aggregate_send_ms && data.aggregate_send_ms.length ? data.aggregate_send_ms : [data.aggregate_due_ms];
+        [[data.attestation_due_ms, 'attestation deadline', '4 3'], [data.slot_ms, 'slot end', '1 3']].concat(sends.map(function(ms, i) {
+          return [ms, sends.length > 1 ? 'p' + i + ' aggregate send time' : 'aggregate send time', ''];
+        })).forEach(function(line) {
           if (!line[0]) return;
           svg += '<line x1="' + x(line[0]) + '" x2="' + x(line[0]) + '" y1="' + top + '" y2="' + (height - 16) + '" stroke="var(--bs-secondary-color)" stroke-width="1"' +
             (line[2] ? ' stroke-dasharray="' + line[2] + '"' : '') + '><title>' + line[1] + ' ' + fmtStr(line[0]) + '</title></line>';
         });
+        if (sends.length > 1) {
+          sends.forEach(function(ms, i) {
+            svg += '<text x="' + (x(ms) + 2) + '" y="' + (top + 8) + '" font-size="8" fill="var(--bs-secondary-color)">p' + i + '</text>';
+          });
+        }
 
         keys.forEach(function(committee, i) {
           var y = top + i * laneH + laneH / 2;
@@ -584,8 +608,9 @@
             var label = 'aggregator ' + a.aggregator_index + (a.aggregator_name ? ' (' + a.aggregator_name + ')' : '');
 
             if (!a.seen) {
-              svg += '<text x="' + (left + width + 2) + '" y="' + (y + 4) + '" font-size="12" fill="' + (a.redundant ? '#f1b44c' : '#f46a6a') + '"><title>' + esc(label) + ': ' +
-                (a.redundant ? 'missed, the committee was already covered' : 'missed') + '</title>&#10005;</text>';
+              var missX = a.due_ms ? x(a.due_ms) : left + width + 2;
+              svg += '<text x="' + missX + '" y="' + (y + 4) + '" text-anchor="middle" font-size="11" fill="' + (a.redundant ? '#f1b44c' : '#f46a6a') + '"><title>' + esc(label) + positionText(a) + ': ' +
+                (a.redundant ? 'not sent, an earlier aggregate already held every attestation it could have seen' : 'missed') + '</title>&#10005;</text>';
               return;
             }
 
@@ -638,12 +663,13 @@
           var name = a.aggregator_name ? ' <span class="text-muted">' + esc(a.aggregator_name) + '</span>' + nodeLocation(a) : '';
           var cells = '<td class="num">' + a.committee_index + '</td>' +
             '<td class="num"><a href="/validator/' + a.aggregator_index + '">' + a.aggregator_index + '</a>' + name + '</td>' +
-            '<td><span class="arrival-heat-key" style="background:' + clientColor(a.client) + '"></span> ' + esc(a.client) + '</td>';
+            '<td><span class="arrival-heat-key" style="background:' + clientColor(a.client) + '"></span> ' + esc(a.client) + '</td>' +
+            '<td class="text-end num" title="' + esc(aggregateTips.position) + '">' + (a.position != null ? 'p' + a.position + ' <span class="text-muted">' + fmtStr(a.due_ms) + '</span>' : '&mdash;') + '</td>';
           var open = '<tr class="agg-child" data-agg-key="' + a.committee_index + ':' + a.aggregator_index + '">';
 
           if (!a.seen) {
             return open + cells + '<td colspan="8">' + (a.redundant
-              ? '<span style="color:#f1b44c" title="' + esc(aggregateTips.redundant) + '">missed &middot; the committee was already covered</span>'
+              ? '<span style="color:#f1b44c" title="' + esc(aggregateTips.redundant) + '">not sent &middot; covered by an earlier aggregate</span>'
               : '<span style="color:#f46a6a" title="' + esc(aggregateTips.notSeen) + '">missed</span>') + '</td></tr>';
           }
 
@@ -670,12 +696,13 @@
           var clients = seen.map(function(a) { return '<span class="arrival-heat-key" style="background:' + clientColor(a.client) + '" title="' + esc(a.client) + '"></span>'; }).join(' ');
           var state = plural(seen.length, 'aggregate') +
             (missing ? ' <span style="color:#f46a6a">&middot; ' + missing + ' missed</span>' : '') +
-            (redundant ? ' <span style="color:#f1b44c">&middot; ' + redundant + ' missed (covered)</span>' : '');
+            (redundant ? ' <span style="color:#f1b44c">&middot; ' + redundant + ' not sent (covered)</span>' : '');
 
           return '<tr data-agg-committee="' + committee + '"' + (missing ? ' style="background:rgba(244,106,106,0.08)"' : '') + '>' +
             '<td class="num">' + (expanded[committee] ? '&#9662;' : '&#9656;') + ' ' + committee + '</td>' +
             '<td>' + state + '</td>' +
             '<td>' + clients + '</td>' +
+            '<td></td>' +
             '<td class="text-end num">' + (first ? fmtStr(first.seen_ms) : '&mdash;') + '</td>' +
             '<td class="text-end num">' + (first ? fmtDelta(first.seen_ms - first.due_ms) : '') + '</td>' +
             '<td></td>' +
@@ -699,12 +726,12 @@
           var summary = plural(seen.length, 'aggregate') + ' over ' + plural(committees.length, 'committee');
           if (seen.length) {
             var firstMs = Math.min.apply(null, seen.map(function(a) { return a.seen_ms; }));
-            summary += sep + 'first ' + fmtStr(firstMs) + ' (' + fmtDelta(firstMs - dueMs) + ' after the aggregate send time)';
+            summary += sep + 'first ' + fmtStr(firstMs) + ' (' + fmtDelta(firstMs - dueMs) + ' after the ' + (data.aggregate_send_ms ? 'first ' : '') + 'aggregate send time)';
           }
           if (data.aggregate_members) summary += sep + Math.round(data.aggregate_covered * 100 / data.aggregate_members) + '% of committee members covered';
           if (bytes) summary += sep + fmtBytes(bytes) + ' of aggregates';
           if (missing.length) summary += sep + '<span style="color:#f46a6a" title="' + esc(aggregateTips.notSeen) + '">' + plural(missing.length, 'elected aggregator') + ' missed</span>';
-          if (redundant.length) summary += sep + '<span style="color:#f1b44c" title="' + esc(aggregateTips.redundant) + '">' + redundant.length + ' missed while the committee was covered</span>';
+          if (redundant.length) summary += sep + '<span style="color:#f1b44c" title="' + esc(aggregateTips.redundant) + '">' + redundant.length + ' not sent, already covered</span>';
           summary += liveBadge(data.settled);
 
           var rows = '';
@@ -718,7 +745,7 @@
           body.innerHTML = '<div class="mb-1">' + summary + '</div>' + aggregateLanes(data) +
             '<div class="text-muted small mb-1">Click a committee to list its aggregators; hover a row, dot or diamond to find it in the charts.</div>' +
             '<div class="table-responsive"><table data-sort-key="slot-aggregates" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
-            th('committee', aggregateTips.committee) + th('aggregator', aggregateTips.aggregator) + th('client', aggregateTips.client) +
+            th('committee', aggregateTips.committee) + th('aggregator', aggregateTips.aggregator) + th('client', aggregateTips.client) + th('position', aggregateTips.position, 'text-end') +
             th('first seen', aggregateTips.firstSeen, 'text-end') + th('after send', aggregateTips.afterSend, 'text-end') + th('p50 (nodes)', aggregateTips.nodesP50, 'text-end') +
             th('attesters', aggregateTips.attestersRow, 'text-end') + th('last single', aggregateTips.lastSingle, 'text-end') + th('left out', aggregateTips.leftOut, 'text-end') +
             th('unseen', aggregateTips.unseen, 'text-end') + th('size', aggregateTips.size, 'text-end') +
@@ -750,8 +777,9 @@
       var aggregateTips = {
         client: 'The consensus client of the aggregator, from its validator name',
         aggregates: 'Aggregates by these aggregators that an observer saw on gossip',
-        notSeen: 'Elected aggregators with no aggregate seen while their committee was still incomplete: the aggregate was never sent or never reached an observer',
-        redundant: 'Elected aggregators with no aggregate seen whose committee another aggregate had already covered: either the client never sent it (its beacon node had no aggregate ready, for example) or nodes dropped it as a duplicate, which gossip ignores without relaying. Only the client logs tell which',
+        notSeen: 'Elected aggregators with no aggregate seen although no aggregate received before their send time held every attestation that arrived before their cutoff: by should_broadcast_aggregate they had to send, and the aggregate was never sent or never reached an observer',
+        redundant: 'Elected aggregators with no aggregate seen while an aggregate received before their send time already held every attestation that arrived before their cutoff. should_broadcast_aggregate tells them not to send in that case, and gossip would ignore it anyway',
+        position: 'Position in the aggregation committee and the send time it sets: aggregators stop collecting and broadcast one AGGREGATOR_DELAY_BPS later per position',
         p50: 'Median delay between each aggregator\'s own send time (staggered by its position in the committee) and an observer first seeing its aggregate',
         p90: '90th percentile of that delay',
         late: 'Aggregates first seen more than 1s after the aggregator\'s own send time',
@@ -769,6 +797,10 @@
         unseen: 'Included attestations that no observer saw on their own',
         size: 'Gossip message size of the aggregate and proof'
       };
+
+      function positionText(a) {
+        return a.position != null ? ' (p' + a.position + ', sends at ' + fmtStr(a.due_ms) + ')' : '';
+      }
 
       function th(label, tip, cls) {
         return '<th' + (cls ? ' class="' + cls + '"' : '') + ' title="' + esc(tip) + '">' + label + '</th>';

@@ -153,6 +153,7 @@ func buildSlotWavesData(ctx context.Context, slot phase0.Slot, blockRoot, execHa
 
 		if aggregates != nil {
 			aggregates.DeadlineMs = aggregateDeadlineMs(chainState, slot)
+			aggregates.SendMs, _ = aggregatorSchedule(chainState, slot)
 		}
 
 		payload, err = loadSeenWave(queryCtx, xatu.GlobalClient, "beacon_api_eth_v1_events_execution_payload_gossip", "block_root", slot, slotTime, settled, blockRoot, slotMs)
@@ -237,6 +238,42 @@ func attestationDeadlineMs(chainState *consensus.ChainState, slot phase0.Slot) u
 // slot, moved earlier by gloas.
 func aggregateDeadlineMs(chainState *consensus.ChainState, slot phase0.Slot) uint32 {
 	return aggregatorDueMs(chainState, slot, 0)
+}
+
+const pqAggregatorsPerCommittee = 4
+
+func aggregatorCutoffMs(chainState *consensus.ChainState, slot phase0.Slot, position int) uint32 {
+	specs := chainState.GetSpecs()
+
+	if staggeredAggregation(chainState) {
+		return bpsOfSlot(chainState, specs.AggregationCutoffBps+uint64(position)*specs.AggregatorDelayBps, 4000)
+	}
+
+	return aggregatorDueMs(chainState, slot, position)
+}
+
+// lateAttestationMs is when a single attestation can no longer make it into
+// any aggregate: the last aggregator's cutoff when aggregation is staggered,
+// the aggregate deadline otherwise.
+func lateAttestationMs(chainState *consensus.ChainState, slot phase0.Slot) uint32 {
+	if staggeredAggregation(chainState) {
+		return aggregatorCutoffMs(chainState, slot, pqAggregatorsPerCommittee-1)
+	}
+
+	return aggregateDeadlineMs(chainState, slot)
+}
+
+func aggregatorSchedule(chainState *consensus.ChainState, slot phase0.Slot) (sendMs, cutoffMs []uint32) {
+	if !staggeredAggregation(chainState) {
+		return nil, nil
+	}
+
+	for position := 0; position < pqAggregatorsPerCommittee; position++ {
+		sendMs = append(sendMs, aggregatorDueMs(chainState, slot, position))
+		cutoffMs = append(cutoffMs, aggregatorCutoffMs(chainState, slot, position))
+	}
+
+	return sendMs, cutoffMs
 }
 
 func staggeredAggregation(chainState *consensus.ChainState) bool {
