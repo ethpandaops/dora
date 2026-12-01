@@ -953,8 +953,19 @@ func applyReceiptMetaFromBlockdb(ctx context.Context, pageData *models.Transacti
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	sections, err := blockdb.GlobalBlockDb.GetExecDataTxSections(rctx, slot, blockRoot, txHash, bdbtypes.ExecDataSectionReceiptMeta)
-	if err != nil || sections == nil || sections.ReceiptMetaData == nil {
+	sections, err := blockdb.GlobalBlockDb.GetExecDataTxSections(
+		rctx, slot, blockRoot, txHash,
+		bdbtypes.ExecDataSectionReceiptMeta|bdbtypes.ExecDataSectionCallTrace,
+	)
+	if err != nil || sections == nil {
+		return
+	}
+
+	if len(sections.CallTraceData) > 0 {
+		applyCallTracePrecompileCounts(pageData, sections.CallTraceData)
+	}
+
+	if sections.ReceiptMetaData == nil {
 		return
 	}
 
@@ -1531,7 +1542,14 @@ func loadInnerPrecompileCountsFromBlockdb(ctx context.Context, pageData *models.
 	if err != nil || sections == nil || len(sections.CallTraceData) == 0 {
 		return
 	}
-	uncompData, err := snappy.Decode(nil, sections.CallTraceData)
+	applyCallTracePrecompileCounts(pageData, sections.CallTraceData)
+}
+
+func applyCallTracePrecompileCounts(pageData *models.TransactionPageData, compressedCallTrace []byte) {
+	if pageData == nil || len(compressedCallTrace) == 0 {
+		return
+	}
+	uncompData, err := snappy.Decode(nil, compressedCallTrace)
 	if err != nil {
 		return
 	}

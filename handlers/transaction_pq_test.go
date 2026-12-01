@@ -14,7 +14,9 @@ import (
 	"github.com/ethpandaops/dora/types/models"
 	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/spamoor/txtypes"
+	"github.com/golang/snappy"
 	"github.com/holiman/uint256"
+	dynssz "github.com/pk910/dynamic-ssz"
 )
 
 func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
@@ -192,6 +194,30 @@ func TestBuildInternalTxsFlagsInnerEcRecoverAndP256Verify(t *testing.T) {
 	}
 	if !page.InternalTxs[3].IsEcRecover || page.InternalTxs[3].MethodName != "ecRecover" {
 		t.Fatalf("short-input frame 3 not flagged as ecRecover: %+v", page.InternalTxs[3])
+	}
+}
+
+func TestApplyCallTracePrecompileCounts(t *testing.T) {
+	caller := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	ecAddr := common.HexToAddress("0x0000000000000000000000000000000000000001")
+	p256Addr := common.HexToAddress("0x0000000000000000000000000000000000000100")
+
+	frames := []bdbtypes.FlatCallFrame{
+		{Depth: 0, Type: bdbtypes.CallTypeCall, From: caller, To: ecAddr},
+		{Depth: 1, Type: bdbtypes.CallTypeStaticCall, From: caller, To: ecAddr},
+		{Depth: 2, Type: bdbtypes.CallTypeStaticCall, From: caller, To: p256Addr},
+		{Depth: 2, Type: bdbtypes.CallTypeStaticCall, From: caller, To: ecAddr},
+	}
+	rawSSZ, err := dynssz.GetGlobalDynSsz().MarshalSSZ(frames)
+	if err != nil {
+		t.Fatalf("marshal frames SSZ: %v", err)
+	}
+	comp := snappy.Encode(nil, rawSSZ)
+
+	page := &models.TransactionPageData{}
+	applyCallTracePrecompileCounts(page, comp)
+	if page.InnerEcRecoverCount != 2 || page.InnerP256VerifyCount != 1 {
+		t.Fatalf("precompile counts = (%d, %d), want (2, 1)", page.InnerEcRecoverCount, page.InnerP256VerifyCount)
 	}
 }
 
