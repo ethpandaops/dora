@@ -6,93 +6,96 @@ import (
 	"strconv"
 
 	"github.com/ethpandaops/dora/analytics"
-	"github.com/ethpandaops/dora/utils"
 	"github.com/sirupsen/logrus"
 )
 
-// APISlotPQData contains EIP-7934 block sizing headroom, EIP-7976 calldata floor,
-// EIP-8141 frame/witness, frame signature scheme, and inner signature precompile
-// telemetry derived from the columnar Parquet analytics store (hot buffer or
-// LRU-cached finalized Parquet chunks; zero per-slot S3 block/exec_data reads).
-type APISlotPQData struct {
-	TxCount                  uint64   `json:"tx_count"`
-	TotalTxReceiptGas        uint64   `json:"total_tx_receipt_gas"`
-	FrameTxCount             uint64   `json:"frame_tx_count"`
-	RLPBlockBytes            uint64   `json:"rlp_block_bytes"`
-	TxBytes                  uint64   `json:"tx_bytes,omitempty"`
-	FrameDataBytes           uint64   `json:"frame_data_bytes"`
-	WitnessBytes             uint64   `json:"witness_bytes"`
-	FrameWitnessTotalBytes   uint64   `json:"frame_witness_total_bytes"`
-	EIP7934Margin2MiBBytes   int64    `json:"eip7934_margin_2mib_bytes"`
-	EIP7934Headroom2MiBBytes *int64   `json:"eip7934_headroom_2mib_bytes,omitempty"`
-	EIP7934Util2MiBPct       *float64 `json:"eip7934_utilization_2mib_pct,omitempty"`
-	EIP7934Cap8MiBBytes      int64    `json:"eip7934_cap_8mib_bytes"`
-	EIP7934Headroom8MiBBytes *int64   `json:"eip7934_headroom_8mib_bytes,omitempty"`
-	EIP7934Util8MiBPct       *float64 `json:"eip7934_utilization_8mib_pct,omitempty"`
-	FloorBoundTxCount        uint64   `json:"floor_bound_tx_count"`
-	FloorBoundTxPct          float64  `json:"floor_bound_tx_pct"`
-	FloorBoundGas            uint64   `json:"floor_bound_gas"`
-	FrameFloorWasteGas       uint64   `json:"frame_floor_waste_gas"`
-	FloorBoundGasPct         float64  `json:"floor_bound_gas_pct"`
-	FrameSigSecp256k1Count   uint64   `json:"frame_sig_secp256k1_count"`
-	FrameSigP256Count        uint64   `json:"frame_sig_p256_count"`
-	FrameSigArbitraryCount   uint64   `json:"frame_sig_arbitrary_count"`
-	InnerEcRecoverCalls      uint64   `json:"inner_ecrecover_calls"`
-	InnerEcRecoverTxs        uint64   `json:"inner_ecrecover_txs"`
-	InnerP256VerifyCalls     uint64   `json:"inner_p256verify_calls"`
-	InnerP256VerifyTxs       uint64   `json:"inner_p256verify_txs"`
-	TracesAvailable          bool     `json:"traces_available"`
+// APISlotExecMetrics groups optional execution-layer block analytics derived from Dora's
+// columnar Parquet store (hot buffer or HTTP Range-read Parquet row groups; zero per-slot
+// S3 block/exec_data reads). Fork- and trace-specific sub-objects are omitted when absent.
+type APISlotExecMetrics struct {
+	BlockSize   *APISlotBlockSizeMetrics  `json:"block_size,omitempty"`
+	Gas         *APISlotGasMetrics        `json:"gas,omitempty"`
+	FrameTxs    *APISlotFrameTxMetrics    `json:"frame_txs,omitempty"`
+	Precompiles *APISlotPrecompileMetrics `json:"precompiles,omitempty"`
 }
 
-func buildAPISlotPQData(row *analytics.BlockMetricsRow) *APISlotPQData {
+// APISlotBlockSizeMetrics reports encoded execution block and transaction payload sizes.
+type APISlotBlockSizeMetrics struct {
+	RLPBytes uint64 `json:"rlp_bytes,omitempty"`
+	TxBytes  uint64 `json:"tx_bytes,omitempty"`
+}
+
+// APISlotGasMetrics reports execution receipt gas and calldata-floor gas usage.
+type APISlotGasMetrics struct {
+	TotalTxReceiptGas    uint64 `json:"total_tx_receipt_gas"`
+	CalldataFloorTxCount uint64 `json:"calldata_floor_tx_count"`
+	CalldataFloorGas     uint64 `json:"calldata_floor_gas"`
+}
+
+// APISlotFrameTxMetrics reports EIP-8141 frame transaction counts, payload sizes, and
+// frame signature scheme breakdown (omitted on blocks without frame transactions).
+type APISlotFrameTxMetrics struct {
+	Count         uint64 `json:"count"`
+	DataBytes     uint64 `json:"data_bytes"`
+	WitnessBytes  uint64 `json:"witness_bytes"`
+	FloorWasteGas uint64 `json:"floor_waste_gas"`
+	SigSecp256k1  uint64 `json:"sig_secp256k1"`
+	SigP256       uint64 `json:"sig_p256"`
+	SigArbitrary  uint64 `json:"sig_arbitrary"`
+}
+
+// APISlotPrecompileMetrics reports inner signature precompile call counts extracted from
+// execution traces (omitted when execution traces were not available for the block).
+type APISlotPrecompileMetrics struct {
+	EcRecoverCalls  uint64 `json:"ecrecover_calls"`
+	EcRecoverTxs    uint64 `json:"ecrecover_txs"`
+	P256VerifyCalls uint64 `json:"p256verify_calls"`
+	P256VerifyTxs   uint64 `json:"p256verify_txs"`
+}
+
+func buildAPISlotExecMetrics(row *analytics.BlockMetricsRow) *APISlotExecMetrics {
 	if row == nil {
 		return nil
 	}
 
-	data := &APISlotPQData{
-		TxCount:                uint64(row.TxCount),
-		TotalTxReceiptGas:      row.TotalTxReceiptGas,
-		FrameTxCount:           uint64(row.FrameTxCount),
-		RLPBlockBytes:          row.RLPBlockBytes,
-		TxBytes:                row.TxBytes,
-		FrameDataBytes:         row.FrameDataBytes,
-		WitnessBytes:           row.WitnessBytes,
-		FrameWitnessTotalBytes: row.FrameDataBytes + row.WitnessBytes,
-		EIP7934Margin2MiBBytes: utils.EIP7934SafetyMargin2MiB,
-		EIP7934Cap8MiBBytes:    utils.EIP7934MaxBlockSize8MiB,
-		FloorBoundTxCount:      uint64(row.FloorBoundTxCount),
-		FloorBoundGas:          row.FloorBoundGas,
-		FrameFloorWasteGas:     row.FrameFloorWasteGas,
-		FrameSigSecp256k1Count: uint64(row.FrameSigSecp256k1),
-		FrameSigP256Count:      uint64(row.FrameSigP256),
-		FrameSigArbitraryCount: uint64(row.FrameSigArbitrary),
-		InnerEcRecoverCalls:    uint64(row.InnerEcRecoverCalls),
-		InnerEcRecoverTxs:      uint64(row.InnerEcRecoverTxs),
-		InnerP256VerifyCalls:   uint64(row.InnerP256VerifyCalls),
-		InnerP256VerifyTxs:     uint64(row.InnerP256VerifyTxs),
-		TracesAvailable:        row.TracesAvailable,
+	m := &APISlotExecMetrics{}
+	if row.RLPBlockBytes > 0 || row.TxBytes > 0 {
+		m.BlockSize = &APISlotBlockSizeMetrics{
+			RLPBytes: row.RLPBlockBytes,
+			TxBytes:  row.TxBytes,
+		}
+	}
+	if row.TotalTxReceiptGas > 0 || row.FloorBoundTxCount > 0 || row.FloorBoundGas > 0 {
+		m.Gas = &APISlotGasMetrics{
+			TotalTxReceiptGas:    row.TotalTxReceiptGas,
+			CalldataFloorTxCount: uint64(row.FloorBoundTxCount),
+			CalldataFloorGas:     row.FloorBoundGas,
+		}
+	}
+	if row.FrameTxCount > 0 {
+		m.FrameTxs = &APISlotFrameTxMetrics{
+			Count:         uint64(row.FrameTxCount),
+			DataBytes:     row.FrameDataBytes,
+			WitnessBytes:  row.WitnessBytes,
+			FloorWasteGas: row.FrameFloorWasteGas,
+			SigSecp256k1:  uint64(row.FrameSigSecp256k1),
+			SigP256:       uint64(row.FrameSigP256),
+			SigArbitrary:  uint64(row.FrameSigArbitrary),
+		}
+	}
+	if row.TracesAvailable {
+		m.Precompiles = &APISlotPrecompileMetrics{
+			EcRecoverCalls:  uint64(row.InnerEcRecoverCalls),
+			EcRecoverTxs:    uint64(row.InnerEcRecoverTxs),
+			P256VerifyCalls: uint64(row.InnerP256VerifyCalls),
+			P256VerifyTxs:   uint64(row.InnerP256VerifyTxs),
+		}
 	}
 
-	// Only report EIP-7934 headroom/utilization when exact len(rlp(block)) was measured.
-	if row.RLPBlockBytes > 0 {
-		h2 := utils.EIP7934SafetyMargin2MiB - int64(row.RLPBlockBytes)
-		u2 := float64(row.RLPBlockBytes) / float64(utils.EIP7934SafetyMargin2MiB) * 100.0
-		h8 := utils.EIP7934MaxBlockSize8MiB - int64(row.RLPBlockBytes)
-		u8 := float64(row.RLPBlockBytes) / float64(utils.EIP7934MaxBlockSize8MiB) * 100.0
-		data.EIP7934Headroom2MiBBytes = &h2
-		data.EIP7934Util2MiBPct = &u2
-		data.EIP7934Headroom8MiBBytes = &h8
-		data.EIP7934Util8MiBPct = &u8
+	if m.BlockSize == nil && m.Gas == nil && m.FrameTxs == nil && m.Precompiles == nil {
+		return nil
 	}
-
-	if data.TxCount > 0 {
-		data.FloorBoundTxPct = float64(data.FloorBoundTxCount) / float64(data.TxCount) * 100.0
-	}
-	if data.TotalTxReceiptGas > 0 {
-		data.FloorBoundGasPct = float64(data.FloorBoundGas) / float64(data.TotalTxReceiptGas) * 100.0
-	}
-
-	return data
+	return m
 }
 
 // APIAnalyticsBlocksResponse wraps GET /api/v1/analytics/blocks.

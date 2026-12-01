@@ -3,25 +3,27 @@ package api
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/ethpandaops/dora/analytics"
-	"github.com/ethpandaops/dora/utils"
 )
 
-func TestBuildAPISlotPQDataFromAnalyticsRow(t *testing.T) {
-	if got := buildAPISlotPQData(nil); got != nil {
+func TestBuildAPISlotExecMetricsFromAnalyticsRow(t *testing.T) {
+	if got := buildAPISlotExecMetrics(nil); got != nil {
 		t.Fatalf("expected nil for nil row, got %+v", got)
 	}
+	if got := buildAPISlotExecMetrics(&analytics.BlockMetricsRow{}); got != nil {
+		t.Fatalf("expected nil for empty row, got %+v", got)
+	}
 
+	// Full block with frame txs and traces populates all domain sub-objects.
 	row := &analytics.BlockMetricsRow{
 		Slot:                 123,
 		BlockUID:             (123 << 16) | 1,
 		TxCount:              4,
-		RLPBlockBytes:        1_048_576, // 1 MiB (50% of 2 MiB, 12.5% of 8 MiB)
+		RLPBlockBytes:        1_048_576,
 		TxBytes:              1_000_000,
 		TotalTxReceiptGas:    1_000_000,
 		FrameTxCount:         2,
@@ -40,34 +42,40 @@ func TestBuildAPISlotPQDataFromAnalyticsRow(t *testing.T) {
 		TracesAvailable:      true,
 	}
 
-	got := buildAPISlotPQData(row)
-	if got.FrameWitnessTotalBytes != 30_000 {
-		t.Fatalf("FrameWitnessTotalBytes = %d, want 30000", got.FrameWitnessTotalBytes)
+	got := buildAPISlotExecMetrics(row)
+	if got == nil || got.BlockSize == nil || got.Gas == nil || got.FrameTxs == nil || got.Precompiles == nil {
+		t.Fatalf("expected all sub-objects populated, got %+v", got)
 	}
-	if got.EIP7934Headroom2MiBBytes == nil || *got.EIP7934Headroom2MiBBytes != utils.EIP7934SafetyMargin2MiB-1_048_576 {
-		t.Fatalf("2 MiB headroom = %v, want %d", got.EIP7934Headroom2MiBBytes, utils.EIP7934SafetyMargin2MiB-1_048_576)
+	if got.BlockSize.RLPBytes != 1_048_576 || got.BlockSize.TxBytes != 1_000_000 {
+		t.Fatalf("unexpected BlockSize: %+v", got.BlockSize)
 	}
-	if got.EIP7934Util2MiBPct == nil || math.Abs(*got.EIP7934Util2MiBPct-50.0) > 1e-9 {
-		t.Fatalf("2 MiB util = %v, want 50.0", got.EIP7934Util2MiBPct)
+	if got.Gas.TotalTxReceiptGas != 1_000_000 || got.Gas.CalldataFloorTxCount != 2 || got.Gas.CalldataFloorGas != 600_000 {
+		t.Fatalf("unexpected Gas: %+v", got.Gas)
 	}
-	if got.EIP7934Headroom8MiBBytes == nil || *got.EIP7934Headroom8MiBBytes != utils.EIP7934MaxBlockSize8MiB-1_048_576 {
-		t.Fatalf("8 MiB headroom = %v, want %d", got.EIP7934Headroom8MiBBytes, utils.EIP7934MaxBlockSize8MiB-1_048_576)
+	if got.FrameTxs.Count != 2 || got.FrameTxs.DataBytes != 20_000 || got.FrameTxs.WitnessBytes != 10_000 ||
+		got.FrameTxs.FloorWasteGas != 250_000 || got.FrameTxs.SigSecp256k1 != 1 || got.FrameTxs.SigP256 != 1 || got.FrameTxs.SigArbitrary != 2 {
+		t.Fatalf("unexpected FrameTxs: %+v", got.FrameTxs)
 	}
-	if got.EIP7934Util8MiBPct == nil || math.Abs(*got.EIP7934Util8MiBPct-12.5) > 1e-9 {
-		t.Fatalf("8 MiB util = %v, want 12.5", got.EIP7934Util8MiBPct)
-	}
-	if math.Abs(got.FloorBoundTxPct-50.0) > 1e-9 {
-		t.Fatalf("FloorBoundTxPct = %f, want 50.0", got.FloorBoundTxPct)
-	}
-	if math.Abs(got.FloorBoundGasPct-60.0) > 1e-9 {
-		t.Fatalf("FloorBoundGasPct = %f, want 60.0", got.FloorBoundGasPct)
+	if got.Precompiles.EcRecoverCalls != 3 || got.Precompiles.EcRecoverTxs != 2 ||
+		got.Precompiles.P256VerifyCalls != 5 || got.Precompiles.P256VerifyTxs != 2 {
+		t.Fatalf("unexpected Precompiles: %+v", got.Precompiles)
 	}
 
-	// When RLPBlockBytes == 0, EIP-7934 headroom/utilization pointers must be nil (never guessed from TxBytes).
-	zeroSize := buildAPISlotPQData(&analytics.BlockMetricsRow{TxBytes: 4096})
-	if zeroSize.EIP7934Headroom2MiBBytes != nil || zeroSize.EIP7934Util2MiBPct != nil ||
-		zeroSize.EIP7934Headroom8MiBBytes != nil || zeroSize.EIP7934Util8MiBPct != nil {
-		t.Fatalf("expected nil EIP-7934 headroom/util when RLPBlockBytes == 0, got %+v", zeroSize)
+	// Non-frame, non-trace block omits frame_txs and precompiles cleanly.
+	standard := buildAPISlotExecMetrics(&analytics.BlockMetricsRow{
+		RLPBlockBytes:     14_705,
+		TxBytes:           14_000,
+		TotalTxReceiptGas: 9_000_000,
+		TracesAvailable:   false,
+	})
+	if standard == nil || standard.BlockSize == nil || standard.Gas == nil {
+		t.Fatalf("expected BlockSize and Gas populated, got %+v", standard)
+	}
+	if standard.FrameTxs != nil {
+		t.Fatalf("expected nil FrameTxs on block without frame txs, got %+v", standard.FrameTxs)
+	}
+	if standard.Precompiles != nil {
+		t.Fatalf("expected nil Precompiles when traces unavailable, got %+v", standard.Precompiles)
 	}
 }
 

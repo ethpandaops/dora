@@ -5419,6 +5419,17 @@ const docTemplate = `{
                 }
             }
         },
+        "api.APISlotBlockSizeMetrics": {
+            "type": "object",
+            "properties": {
+                "rlp_bytes": {
+                    "type": "integer"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "api.APISlotCommitteeInfo": {
             "type": "object",
             "properties": {
@@ -5503,6 +5514,9 @@ const docTemplate = `{
                 "exec_gas_used": {
                     "type": "integer"
                 },
+                "exec_metrics": {
+                    "$ref": "#/definitions/api.APISlotExecMetrics"
+                },
                 "exec_transactions_count": {
                     "type": "integer"
                 },
@@ -5514,9 +5528,6 @@ const docTemplate = `{
                 },
                 "parentroot": {
                     "type": "string"
-                },
-                "pq": {
-                    "$ref": "#/definitions/api.APISlotPQData"
                 },
                 "proposer": {
                     "type": "integer"
@@ -5540,6 +5551,63 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "withdrawalcount": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.APISlotExecMetrics": {
+            "type": "object",
+            "properties": {
+                "block_size": {
+                    "$ref": "#/definitions/api.APISlotBlockSizeMetrics"
+                },
+                "frame_txs": {
+                    "$ref": "#/definitions/api.APISlotFrameTxMetrics"
+                },
+                "gas": {
+                    "$ref": "#/definitions/api.APISlotGasMetrics"
+                },
+                "precompiles": {
+                    "$ref": "#/definitions/api.APISlotPrecompileMetrics"
+                }
+            }
+        },
+        "api.APISlotFrameTxMetrics": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "data_bytes": {
+                    "type": "integer"
+                },
+                "floor_waste_gas": {
+                    "type": "integer"
+                },
+                "sig_arbitrary": {
+                    "type": "integer"
+                },
+                "sig_p256": {
+                    "type": "integer"
+                },
+                "sig_secp256k1": {
+                    "type": "integer"
+                },
+                "witness_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.APISlotGasMetrics": {
+            "type": "object",
+            "properties": {
+                "calldata_floor_gas": {
+                    "type": "integer"
+                },
+                "calldata_floor_tx_count": {
+                    "type": "integer"
+                },
+                "total_tx_receipt_gas": {
                     "type": "integer"
                 }
             }
@@ -5665,92 +5733,6 @@ const docTemplate = `{
                 }
             }
         },
-        "api.APISlotPQData": {
-            "type": "object",
-            "properties": {
-                "eip7934_cap_8mib_bytes": {
-                    "type": "integer"
-                },
-                "eip7934_headroom_2mib_bytes": {
-                    "type": "integer"
-                },
-                "eip7934_headroom_8mib_bytes": {
-                    "type": "integer"
-                },
-                "eip7934_margin_2mib_bytes": {
-                    "type": "integer"
-                },
-                "eip7934_utilization_2mib_pct": {
-                    "type": "number"
-                },
-                "eip7934_utilization_8mib_pct": {
-                    "type": "number"
-                },
-                "floor_bound_gas": {
-                    "type": "integer"
-                },
-                "floor_bound_gas_pct": {
-                    "type": "number"
-                },
-                "floor_bound_tx_count": {
-                    "type": "integer"
-                },
-                "floor_bound_tx_pct": {
-                    "type": "number"
-                },
-                "frame_data_bytes": {
-                    "type": "integer"
-                },
-                "frame_floor_waste_gas": {
-                    "type": "integer"
-                },
-                "frame_sig_arbitrary_count": {
-                    "type": "integer"
-                },
-                "frame_sig_p256_count": {
-                    "type": "integer"
-                },
-                "frame_sig_secp256k1_count": {
-                    "type": "integer"
-                },
-                "frame_tx_count": {
-                    "type": "integer"
-                },
-                "frame_witness_total_bytes": {
-                    "type": "integer"
-                },
-                "inner_ecrecover_calls": {
-                    "type": "integer"
-                },
-                "inner_ecrecover_txs": {
-                    "type": "integer"
-                },
-                "inner_p256verify_calls": {
-                    "type": "integer"
-                },
-                "inner_p256verify_txs": {
-                    "type": "integer"
-                },
-                "rlp_block_bytes": {
-                    "type": "integer"
-                },
-                "total_tx_receipt_gas": {
-                    "type": "integer"
-                },
-                "traces_available": {
-                    "type": "boolean"
-                },
-                "tx_bytes": {
-                    "type": "integer"
-                },
-                "tx_count": {
-                    "type": "integer"
-                },
-                "witness_bytes": {
-                    "type": "integer"
-                }
-            }
-        },
         "api.APISlotPayloadHeaderData": {
             "type": "object",
             "properties": {
@@ -5812,6 +5794,23 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "api.APISlotPrecompileMetrics": {
+            "type": "object",
+            "properties": {
+                "ecrecover_calls": {
+                    "type": "integer"
+                },
+                "ecrecover_txs": {
+                    "type": "integer"
+                },
+                "p256verify_calls": {
+                    "type": "integer"
+                },
+                "p256verify_txs": {
+                    "type": "integer"
                 }
             }
         },

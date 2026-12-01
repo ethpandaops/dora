@@ -1630,6 +1630,13 @@ definitions:
       slot:
         type: string
     type: object
+  api.APISlotBlockSizeMetrics:
+    properties:
+      rlp_bytes:
+        type: integer
+      tx_bytes:
+        type: integer
+    type: object
   api.APISlotCommitteeInfo:
     properties:
       index:
@@ -1685,6 +1692,8 @@ definitions:
         type: integer
       exec_gas_used:
         type: integer
+      exec_metrics:
+        $ref: '#/definitions/api.APISlotExecMetrics'
       exec_transactions_count:
         type: integer
       graffiti:
@@ -1693,8 +1702,6 @@ definitions:
         type: string
       parentroot:
         type: string
-      pq:
-        $ref: '#/definitions/api.APISlotPQData'
       proposer:
         type: integer
       proposerslashingscount:
@@ -1710,6 +1717,43 @@ definitions:
       voluntaryexitscount:
         type: integer
       withdrawalcount:
+        type: integer
+    type: object
+  api.APISlotExecMetrics:
+    properties:
+      block_size:
+        $ref: '#/definitions/api.APISlotBlockSizeMetrics'
+      frame_txs:
+        $ref: '#/definitions/api.APISlotFrameTxMetrics'
+      gas:
+        $ref: '#/definitions/api.APISlotGasMetrics'
+      precompiles:
+        $ref: '#/definitions/api.APISlotPrecompileMetrics'
+    type: object
+  api.APISlotFrameTxMetrics:
+    properties:
+      count:
+        type: integer
+      data_bytes:
+        type: integer
+      floor_waste_gas:
+        type: integer
+      sig_arbitrary:
+        type: integer
+      sig_p256:
+        type: integer
+      sig_secp256k1:
+        type: integer
+      witness_bytes:
+        type: integer
+    type: object
+  api.APISlotGasMetrics:
+    properties:
+      calldata_floor_gas:
+        type: integer
+      calldata_floor_tx_count:
+        type: integer
+      total_tx_receipt_gas:
         type: integer
     type: object
   api.APISlotInclusionListsResponse:
@@ -1792,63 +1836,6 @@ definitions:
       with_eth_block:
         type: boolean
     type: object
-  api.APISlotPQData:
-    properties:
-      eip7934_cap_8mib_bytes:
-        type: integer
-      eip7934_headroom_2mib_bytes:
-        type: integer
-      eip7934_headroom_8mib_bytes:
-        type: integer
-      eip7934_margin_2mib_bytes:
-        type: integer
-      eip7934_utilization_2mib_pct:
-        type: number
-      eip7934_utilization_8mib_pct:
-        type: number
-      floor_bound_gas:
-        type: integer
-      floor_bound_gas_pct:
-        type: number
-      floor_bound_tx_count:
-        type: integer
-      floor_bound_tx_pct:
-        type: number
-      frame_data_bytes:
-        type: integer
-      frame_floor_waste_gas:
-        type: integer
-      frame_sig_arbitrary_count:
-        type: integer
-      frame_sig_p256_count:
-        type: integer
-      frame_sig_secp256k1_count:
-        type: integer
-      frame_tx_count:
-        type: integer
-      frame_witness_total_bytes:
-        type: integer
-      inner_ecrecover_calls:
-        type: integer
-      inner_ecrecover_txs:
-        type: integer
-      inner_p256verify_calls:
-        type: integer
-      inner_p256verify_txs:
-        type: integer
-      rlp_block_bytes:
-        type: integer
-      total_tx_receipt_gas:
-        type: integer
-      traces_available:
-        type: boolean
-      tx_bytes:
-        type: integer
-      tx_count:
-        type: integer
-      witness_bytes:
-        type: integer
-    type: object
   api.APISlotPayloadHeaderData:
     properties:
       blob_kzg_commitments:
@@ -1890,6 +1877,17 @@ definitions:
         $ref: '#/definitions/api.APISlotPayloadHeaderData'
       status:
         type: string
+    type: object
+  api.APISlotPrecompileMetrics:
+    properties:
+      ecrecover_calls:
+        type: integer
+      ecrecover_txs:
+        type: integer
+      p256verify_calls:
+        type: integer
+      p256verify_txs:
+        type: integer
     type: object
   api.APISlotPtcAggregate:
     properties:
