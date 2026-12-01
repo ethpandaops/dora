@@ -366,7 +366,7 @@
 
           var cutoffs = data.aggregation_cutoff_ms || [];
           [[data.attestation_due_ms, 'attestation deadline', '', 'Attestations seen after here are late']].concat(cutoffs.length ? cutoffs.map(function(ms, i) {
-            return [ms, i ? 'p' + i : 'cutoff p0', 'cutoff', 'Aggregators at position ' + i + ' stop collecting at ' + fmtStr(ms) + ': an attestation seen later is not in their aggregate' +
+            return [ms, 'p' + i, 'cutoff', 'Aggregators at position ' + i + ' stop collecting at ' + fmtStr(ms) + ': an attestation seen later is not in their aggregate' +
               (i === cutoffs.length - 1 ? ', and none at all can include it' : '')];
           }) : [[data.aggregate_due_ms, 'aggregate deadline', '', 'Aggregators publish their aggregates by here']]).reduce(function(placed, d) {
             if (!d[0] || d[0] >= slotMs) return placed;
@@ -454,6 +454,10 @@
           var stats = '<b>' + data.seen.toLocaleString() + '</b>' +
             (data.expected ? '<span class="text-muted">/' + data.expected.toLocaleString() + '</span>' : '') +
             ' <span class="text-muted">attesters seen, per ' + step + 'ms</span>';
+
+          if (data.aggregation_cutoff_ms && data.aggregation_cutoff_ms.length) {
+            stats += sep + '<span style="color:#f1b44c">p0\u2013p' + (data.aggregation_cutoff_ms.length - 1) + '</span> <span class="text-muted">aggregation cutoffs</span>';
+          }
 
           if (data.other_roots) {
             stats += sep + '<span class="num" style="color:#f46a6a"><b>' + data.other_roots.toLocaleString() +
