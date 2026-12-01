@@ -56,7 +56,7 @@ type APISlotPQData struct {
 	FloorBoundTxCount        uint64  `json:"floor_bound_tx_count"`
 	FloorBoundTxPct          float64 `json:"floor_bound_tx_pct"`
 	FloorBoundGas            uint64  `json:"floor_bound_gas"`
-	FloorWasteGas            uint64  `json:"floor_waste_gas"`
+	FrameFloorWasteGas       uint64  `json:"frame_floor_waste_gas"`
 	FloorBoundGasPct         float64 `json:"floor_bound_gas_pct"`
 	FrameSigSecp256k1Count   uint64  `json:"frame_sig_secp256k1_count"`
 	FrameSigP256Count        uint64  `json:"frame_sig_p256_count"`
@@ -71,7 +71,7 @@ type APISlotPQData struct {
 // APISlotPQV1 returns post-quantum, frame/witness sizing, EIP-7934 headroom,
 // EIP-7976 floor-bound, protocol frame-signature, and inner signature precompile telemetry.
 // @Summary Get PQ and frame telemetry for a slot
-// @Description Returns exact EIP-7934 RLP block bytes, summed transaction RLP body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom, floor-bound tx/gas percentages, frame signature scheme counts, and inner (depth > 0) ecrecover/P256VERIFY counts for a slot.
+// @Description Returns exact EIP-7934 RLP block bytes, summed transaction RLP body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom, floor-bound tx/gas percentages, exact EIP-7976 floor waste gas across frame txs with per-frame receipts, frame signature scheme counts, and inner (depth > 0) ecrecover/P256VERIFY counts for a slot.
 // @Tags Slot
 // @Produce json
 // @Param slotOrHash path string true "Slot number or block root (0x-prefixed hex)"
@@ -233,7 +233,9 @@ func BuildSlotPQData(
 		} else {
 			if len(ethTx.Data()) > 0 || len(ethTx.AccessList()) > 0 {
 				breakdown := utils.ComputeNonFrameEthTxCalldataCosts(ethTx)
-				floorBound, floorWaste = utils.EvaluateNonFrameFloor(breakdown, receiptGas)
+				// Non-frame receipts do not split execution gas from floor overhead;
+				// FrameFloorWasteGas tracks exact overhead for frame txs with per-frame receipts.
+				floorBound, _ = utils.EvaluateNonFrameFloor(breakdown, receiptGas)
 				txFloorBilled = receiptGas
 			}
 		}
@@ -241,7 +243,7 @@ func BuildSlotPQData(
 		if floorBound {
 			data.FloorBoundTxCount++
 			data.FloorBoundGas += txFloorBilled
-			data.FloorWasteGas += floorWaste
+			data.FrameFloorWasteGas += floorWaste
 		}
 
 		if precompileCounts != nil {

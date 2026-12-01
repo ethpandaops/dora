@@ -1558,7 +1558,7 @@ const docTemplate = `{
         },
         "/v1/slot/{slotOrHash}/pq": {
             "get": {
-                "description": "Returns exact EIP-7934 RLP block bytes, summed transaction RLP body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom, floor-bound tx/gas percentages, frame signature scheme counts, and inner (depth \u003e 0) ecrecover/P256VERIFY counts for a slot.",
+                "description": "Returns exact EIP-7934 RLP block bytes, summed transaction RLP body bytes, frame/witness bytes, 2 MiB safety-margin and 8 MiB EIP-7934 headroom, floor-bound tx/gas percentages, exact EIP-7976 floor waste gas across frame txs with per-frame receipts, frame signature scheme counts, and inner (depth \u003e 0) ecrecover/P256VERIFY counts for a slot.",
                 "produces": [
                     "application/json"
                 ],
@@ -5141,10 +5141,10 @@ const docTemplate = `{
                 "floor_bound_tx_pct": {
                     "type": "number"
                 },
-                "floor_waste_gas": {
+                "frame_data_bytes": {
                     "type": "integer"
                 },
-                "frame_data_bytes": {
+                "frame_floor_waste_gas": {
                     "type": "integer"
                 },
                 "frame_sig_arbitrary_count": {

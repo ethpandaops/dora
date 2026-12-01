@@ -139,8 +139,8 @@ func TestBuildSlotPQDataTelemetry(t *testing.T) {
 		t.Fatalf("floor bound gas = (%d, %.2f%%), want (%d, 100%%)", got.FloorBoundGas, got.FloorBoundGasPct, dynFloor+frameReceiptGas)
 	}
 	wantFrameWaste := frameBreakdown.AmsterdamFloor - (frameBreakdown.StandardGas + 20_000)
-	if got.FloorWasteGas != wantFrameWaste {
-		t.Fatalf("FloorWasteGas = %d, want %d", got.FloorWasteGas, wantFrameWaste)
+	if got.FrameFloorWasteGas != wantFrameWaste {
+		t.Fatalf("FrameFloorWasteGas = %d, want %d", got.FrameFloorWasteGas, wantFrameWaste)
 	}
 	if got.FrameSigArbitraryCount != 1 || got.FrameSigSecp256k1Count != 0 || got.FrameSigP256Count != 0 {
 		t.Fatalf("frame sig counts = (%d, %d, %d), want (0, 0, 1)", got.FrameSigSecp256k1Count, got.FrameSigP256Count, got.FrameSigArbitraryCount)

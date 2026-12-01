@@ -102,9 +102,11 @@ func Transaction(w http.ResponseWriter, r *http.Request) {
 	var pageError error
 	pageError = services.GlobalCallRateLimiter.CheckCallLimit(r, 1)
 
+	isLazy := r.URL.Query().Has("lazy")
+
 	var pageData *models.TransactionPageData
 	if pageError == nil {
-		pageData, pageError = getTransactionPageData(txHashBytes, tabView, selectedBlockUid)
+		pageData, pageError = getTransactionPageData(txHashBytes, tabView, selectedBlockUid, isLazy)
 	}
 
 	if pageError != nil {
@@ -132,18 +134,21 @@ func Transaction(w http.ResponseWriter, r *http.Request) {
 	data.Data = pageData
 	w.Header().Set("Content-Type", "text/html")
 
-	if r.URL.Query().Has("lazy") {
+	if isLazy {
 		handleTemplateError(w, r, "transaction.go", "Transaction", "", pageTemplate.ExecuteTemplate(w, "lazyPage", data.Data))
 	} else {
 		handleTemplateError(w, r, "transaction.go", "Transaction", "", pageTemplate.ExecuteTemplate(w, "layout", data))
 	}
 }
 
-func getTransactionPageData(txHash []byte, tabView string, selectedBlockUid uint64) (*models.TransactionPageData, error) {
+func getTransactionPageData(txHash []byte, tabView string, selectedBlockUid uint64, isLazy bool) (*models.TransactionPageData, error) {
 	pageData := &models.TransactionPageData{}
 	pageCacheKey := fmt.Sprintf("tx:%x:%v:%v", txHash, tabView, selectedBlockUid)
+	if isLazy {
+		pageCacheKey += ":lazy"
+	}
 	pageRes, pageErr := services.GlobalFrontendCache.ProcessCachedPage(pageCacheKey, true, pageData, func(pageCall *services.FrontendCacheProcessingPage) interface{} {
-		pageData, cacheTimeout := buildTransactionPageData(pageCall.CallCtx, txHash, tabView, selectedBlockUid)
+		pageData, cacheTimeout := buildTransactionPageData(pageCall.CallCtx, txHash, tabView, selectedBlockUid, isLazy)
 		pageCall.CacheTimeout = cacheTimeout
 		return pageData
 	})
@@ -157,7 +162,7 @@ func getTransactionPageData(txHash []byte, tabView string, selectedBlockUid uint
 	return pageData, pageErr
 }
 
-func buildTransactionPageData(ctx context.Context, txHash []byte, tabView string, selectedBlockUid uint64) (*models.TransactionPageData, time.Duration) {
+func buildTransactionPageData(ctx context.Context, txHash []byte, tabView string, selectedBlockUid uint64, isLazy bool) (*models.TransactionPageData, time.Duration) {
 	logrus.Debugf("transaction page called: %x (tab: %v, block: %v)", txHash, tabView, selectedBlockUid)
 
 	chainState := services.GlobalBeaconService.GetChainState()
@@ -172,7 +177,7 @@ func buildTransactionPageData(ctx context.Context, txHash []byte, tabView string
 	txs, err := db.GetElTransactionsByHash(ctx, txHash)
 	if err == nil && len(txs) > 0 {
 		// Found in DB - build page data from DB entries
-		buildTransactionPageDataFromDB(ctx, pageData, txs, tabView, chainState, selectedBlockUid)
+		buildTransactionPageDataFromDB(ctx, pageData, txs, tabView, chainState, selectedBlockUid, isLazy)
 		blockSlot := txs[0].BlockUid >> 16
 		blockTime := chainState.SlotToTime(phase0.Slot(blockSlot))
 		cacheTimeout := 1 * time.Minute
@@ -287,7 +292,7 @@ func setTransactionEnsNames(ctx context.Context, pageData *models.TransactionPag
 
 // buildTransactionPageDataFromDB builds page data from database entries.
 // selectedBlockUid: 0 = auto-select canonical, otherwise use the specified block.
-func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.TransactionPageData, txs []*dbtypes.ElTransaction, tabView string, chainState *consensus.ChainState, selectedBlockUid uint64) {
+func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.TransactionPageData, txs []*dbtypes.ElTransaction, tabView string, chainState *consensus.ChainState, selectedBlockUid uint64, isLazy bool) {
 	pageData.ViewMode = models.TxViewModeFull
 	pageData.HasReceipt = true
 
@@ -589,9 +594,9 @@ func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.Transa
 	}
 
 	// Populate inner signature precompile counts (0x01 ecrecover, 0x100 P256VERIFY)
-	// whenever not already populated by the internaltxs tab loader, since the Details
-	// pane is rendered inline on every initial tab view and is never lazy-loaded.
-	if tabView != "internaltxs" && pageData.HasTrace {
+	// on full page renders whenever not already populated by the internaltxs loader;
+	// lazy tab fragments never render the Details pane so they skip trace decoding.
+	if !isLazy && tabView != "internaltxs" && pageData.HasTrace {
 		loadInnerPrecompileCountsFromBlockdb(ctx, pageData, tx.BlockUid)
 	}
 	evaluateTransactionFloor(pageData)
