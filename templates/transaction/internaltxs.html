@@ -116,6 +116,17 @@
       }
     </style>
     <div class="itx-wrap">
+      {{ if or (gt .InnerEcRecoverCount 0) (gt .InnerP256VerifyCount 0) }}
+      <div class="px-3 py-2 border-bottom bg-body-tertiary d-flex align-items-center flex-wrap gap-2" style="font-size: 0.85rem;">
+        <span class="text-muted">Inner signature precompile calls:</span>
+        {{ if gt .InnerEcRecoverCount 0 }}
+        <span class="badge text-bg-warning text-dark" data-bs-toggle="tooltip" title="Calls targeting ecrecover precompile (0x0000...0001)">ecRecover (0x01): {{ .InnerEcRecoverCount }}</span>
+        {{ end }}
+        {{ if gt .InnerP256VerifyCount 0 }}
+        <span class="badge text-bg-info text-dark" data-bs-toggle="tooltip" title="Calls targeting EIP-7951 P256VERIFY precompile (0x0000...0100)">P256VERIFY (0x100): {{ .InnerP256VerifyCount }}</span>
+        {{ end }}
+      </div>
+      {{ end }}
       {{ range $idx, $itx := .InternalTxs }}
       {{ if and $itx.HasFrame (eq $itx.Depth 0) }}
       <div class="itx-frame-head">
@@ -146,6 +157,11 @@
             <span class="badge text-bg-secondary">{{ $itx.TypeName }}</span>
             {{ end }}
 
+            {{ if $itx.IsEcRecover }}
+            <span class="badge text-bg-warning text-dark" data-bs-toggle="tooltip" title="Inner ecrecover precompile call (0x01)">ecRecover</span>
+            {{ else if $itx.IsP256Verify }}
+            <span class="badge text-bg-info text-dark" data-bs-toggle="tooltip" title="Inner EIP-7951 P256VERIFY precompile call (0x0100)">P256VERIFY</span>
+            {{ end }}
             {{ if $itx.HasTraceData }}
               {{ if eq $itx.Status 1 }}
               <span class="badge text-bg-danger" data-bs-toggle="tooltip" title="{{ if gt (len $itx.ErrorText) 0 }}{{ $itx.ErrorText }}{{ else }}Reverted{{ end }}">REVERT</span>

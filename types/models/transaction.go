@@ -106,13 +106,16 @@ type TransactionPageData struct {
 	TargetCallName  string                        `json:"target_call_name"` // Precompile or system contract name
 	DecodedCalldata []*utils.DecodedCalldataParam `json:"decoded_calldata"` // Decoded params (nil if not available)
 
-	// Calldata gas cost breakdown (computed from InputData; zero when InputData is empty)
+	// Calldata gas cost breakdown (computed from InputData or full FrameTx envelope; zero when empty)
 	CalldataZeroBytes      uint64 `json:"calldata_zero_bytes"`      // Zero bytes in calldata
 	CalldataNonZeroBytes   uint64 `json:"calldata_nonzero_bytes"`   // Non-zero bytes in calldata
-	CalldataPragueTokens   uint64 `json:"calldata_prague_tokens"`   // EIP-7623 tokens: 4×nonzero + zero (used as prague floor multiplier)
-	CalldataStandardGas    uint64 `json:"calldata_standard_gas"`    // Intrinsic pre-Prague: 21000 + 4×zero + 16×nonzero
-	CalldataPragueFloor    uint64 `json:"calldata_prague_floor"`    // EIP-7623 floor (Prague+): 21000 + (4×nonzero + zero)×10
-	CalldataAmsterdamFloor uint64 `json:"calldata_amsterdam_floor"` // EIP-7976 floor (Amsterdam+): 21000 + total×64
+	CalldataTotalBytes     uint64 `json:"calldata_total_bytes"`     // Total bytes in calldata (InputData or summed frame/witness payloads)
+	CalldataPragueTokens   uint64 `json:"calldata_prague_tokens"`   // EIP-7623 tokens: 4×nonzero + zero
+	CalldataStandardGas    uint64 `json:"calldata_standard_gas"`    // Intrinsic standard gas (or FrameTx.IntrinsicGas for type-6 txs)
+	CalldataPragueFloor    uint64 `json:"calldata_prague_floor"`    // EIP-7623 floor (Prague+): base + (4×nonzero + zero)×10
+	CalldataAmsterdamFloor uint64 `json:"calldata_amsterdam_floor"` // EIP-7976 floor (Amsterdam+): 21000 + 64×len (or FrameTx.CalldataFloorGas)
+	FloorBound             bool   `json:"floor_bound"`              // True when EIP-7976 calldata floor binds the transaction
+	FloorWasteGas          uint64 `json:"floor_waste_gas"`          // Extra gas paid solely due to the EIP-7976 calldata floor (exact for frame txs with frame receipts)
 
 	// Full transaction data (loaded from beacon block)
 	TxRLP  string `json:"tx_rlp"`  // Hex-encoded RLP for copy button
@@ -255,6 +258,8 @@ type TransactionPageData struct {
 	HasStateChanges         bool                             `json:"has_state_changes"` // a state diff was stored for this block
 	InternalTxs             []*TransactionPageDataInternalTx `json:"internal_txs"`
 	InternalTxCount         uint64                           `json:"internal_tx_count"`
+	InnerEcRecoverCount     uint64                           `json:"inner_ecrecover_count"`
+	InnerP256VerifyCount    uint64                           `json:"inner_p256verify_count"`
 	DataStatus              uint16                           `json:"data_status"` // blockdb data availability flags
 	EventsNotAvailable      bool                             `json:"events_not_available"`
 	InternalTxsNotAvailable bool                             `json:"internal_txs_not_available"`
@@ -584,6 +589,10 @@ type TransactionPageDataInternalTx struct {
 
 	// Whether this entry has full trace data (from blockdb)
 	HasTraceData bool `json:"has_trace_data"`
+
+	// Inner signature verification precompile flags (0x01 ecrecover, 0x0100 EIP-7951 P256VERIFY)
+	IsEcRecover  bool `json:"is_ecrecover,omitempty"`
+	IsP256Verify bool `json:"is_p256verify,omitempty"`
 }
 
 // TransactionPageDataBlob represents a blob in a blob transaction
