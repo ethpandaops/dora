@@ -2,10 +2,10 @@ package analytics
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"path"
-	"strconv"
-	"strings"
 	"time"
 )
 
@@ -13,24 +13,52 @@ const (
 	// TableBlockMetrics is the columnar table name for per-block EL and PQ telemetry.
 	TableBlockMetrics = "block_metrics"
 
-	// DefaultChunkSize is the default number of slots per immutable Parquet chunk (32 epochs).
-	DefaultChunkSize uint64 = 1024
+	// ManifestFormatVersion identifies the JSON schema of <table>/manifest.json.
+	ManifestFormatVersion = 1
 
-	// DefaultFlushInterval is how often completed finalized chunks are flushed to object storage.
+	// DefaultFlushChunkSize is the slot span per freshly flushed L0 Parquet file (~51 min on mainnet).
+	DefaultFlushChunkSize uint64 = 256
+
+	// DefaultCompactTargetSlots is the slot window for compacted L1 Parquet files (65,536 slots = ~9 days on mainnet).
+	DefaultCompactTargetSlots uint64 = 65536
+
+	// DefaultRowGroupSize is the number of rows per Parquet row group inside every file
+	// so HTTP Range reads only fetch ~30 KiB even from multi-megabyte compacted files.
+	DefaultRowGroupSize = 1024
+
+	// DefaultFlushInterval controls how often finalized L0 flushes, compaction, and GC run.
 	DefaultFlushInterval = time.Minute
+
+	// DefaultGCGracePeriod keeps superseded files on object storage after compaction so
+	// active external DuckDB/ClickHouse/Dora readers never observe a mid-query 404.
+	DefaultGCGracePeriod = 10 * time.Minute
 
 	// DefaultMaxHotBlocks bounds the in-memory hot buffer when finality stalls.
 	DefaultMaxHotBlocks = 8192
 
-	// DefaultChunkCacheSize is the number of decoded Parquet chunks cached in memory for reads.
-	DefaultChunkCacheSize = 64
+	// DefaultFooterCacheSize is the number of parsed Parquet footers kept in memory.
+	DefaultFooterCacheSize = 512
+
+	// DefaultRowGroupCacheSize is the number of decoded Parquet row groups kept in memory.
+	DefaultRowGroupCacheSize = 256
 )
 
+// Row is implemented by any record type stored in a generic columnar analytics Table[T].
+type Row interface {
+	RowSlot() uint64
+	RowUID() uint64
+}
+
+// BlockNumberRow is an optional interface for Row types that also track an EL block number
+// so the table manifest can record exact min/max block numbers per Parquet file.
+type BlockNumberRow interface {
+	RowBlockNumber() uint64
+}
+
 // BlockMetricsRow is one columnar analytics record for an EL-indexed block.
-// It captures general execution metrics alongside EIP-7934 block sizing, EIP-7976
-// calldata floor telemetry, EIP-8141 frame/witness metrics, and inner signature
-// precompile counts. Schema evolution is native in Parquet/Iceberg (new fields can
-// be appended without migrating historical files).
+// Captures general execution metrics alongside EIP-7934 sizing, EIP-7976 calldata floor,
+// EIP-8141 frame/witness metrics, and inner signature precompile counts.
+// New fields can be appended in future forks without migrating historical Parquet files.
 type BlockMetricsRow struct {
 	Slot                 uint64 `parquet:"slot,zstd" json:"slot"`
 	Epoch                uint64 `parquet:"epoch,zstd" json:"epoch"`
@@ -63,76 +91,96 @@ type BlockMetricsRow struct {
 	TracesAvailable      bool   `parquet:"traces_available,zstd" json:"traces_available"`
 }
 
-// ChunkMeta describes one published Parquet data file for a finalized slot window.
-type ChunkMeta struct {
+func (r BlockMetricsRow) RowSlot() uint64        { return r.Slot }
+func (r BlockMetricsRow) RowUID() uint64         { return r.BlockUID }
+func (r BlockMetricsRow) RowBlockNumber() uint64 { return r.BlockNumber }
+
+// DataFileMeta describes one strictly immutable Parquet data file tracked in manifest.json.
+type DataFileMeta struct {
+	FileID         string    `json:"file_id"`
 	Table          string    `json:"table"`
-	ChunkID        uint64    `json:"chunk_id"`
-	StartSlot      uint64    `json:"start_slot"`
-	EndSlot        uint64    `json:"end_slot"`
+	Level          int       `json:"level"` // 0 = flushed L0 file, 1 = compacted L1 file
+	MinSlot        uint64    `json:"min_slot"`
+	MaxSlot        uint64    `json:"max_slot"`
 	ObjectKey      string    `json:"object_key"`
 	RowCount       int       `json:"row_count"`
+	RowGroups      int       `json:"row_groups"`
 	SizeBytes      int64     `json:"size_bytes"`
 	MinBlockNumber uint64    `json:"min_block_number,omitempty"`
 	MaxBlockNumber uint64    `json:"max_block_number,omitempty"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	CreatedAt      time.Time `json:"created_at"`
 }
 
-// Manifest summarizes the published Parquet files and live hot buffer state.
-type Manifest struct {
-	Engine     string      `json:"engine"`
-	Table      string      `json:"table"`
-	Prefix     string      `json:"prefix,omitempty"`
-	ChunkSize  uint64      `json:"chunk_size"`
-	HotBlocks  int         `json:"hot_blocks"`
-	HotMinSlot uint64      `json:"hot_min_slot,omitempty"`
-	HotMaxSlot uint64      `json:"hot_max_slot,omitempty"`
-	ChunkCount int         `json:"chunk_count"`
-	TotalBytes int64       `json:"total_bytes"`
-	Chunks     []ChunkMeta `json:"chunks"`
+// PendingDelete tracks a superseded immutable Parquet file waiting for its GC grace window.
+type PendingDelete struct {
+	ObjectKey   string    `json:"object_key"`
+	DeleteAfter time.Time `json:"delete_after"`
 }
 
-// CatalogPublisher is invoked whenever an immutable Parquet chunk is written to
-// object storage. Implementations (such as an Apache Iceberg v2 static metadata
-// writer or Iceberg REST Catalog committer) can register the Parquet file in a
-// table snapshot without coupling the Parquet store to a specific catalog backend.
+// TableManifest is the authoritative JSON manifest stored at <table>/manifest.json.
+type TableManifest struct {
+	FormatVersion  int             `json:"format_version"`
+	Table          string          `json:"table"`
+	Generation     uint64          `json:"generation"`
+	UpdatedAt      time.Time       `json:"updated_at"`
+	Files          []DataFileMeta  `json:"files"`
+	PendingDeletes []PendingDelete `json:"pending_deletes,omitempty"`
+}
+
+// ManifestPage is the paginated API view of a table's manifest and hot buffer state.
+type ManifestPage struct {
+	Engine             string         `json:"engine"`
+	Table              string         `json:"table"`
+	Prefix             string         `json:"prefix,omitempty"`
+	ManifestKey        string         `json:"manifest_key"`
+	Generation         uint64         `json:"generation"`
+	FlushChunkSize     uint64         `json:"flush_chunk_size"`
+	CompactTargetSlots uint64         `json:"compact_target_slots"`
+	RowGroupSize       int            `json:"row_group_size"`
+	HotBlocks          int            `json:"hot_blocks"`
+	HotMinSlot         uint64         `json:"hot_min_slot,omitempty"`
+	HotMaxSlot         uint64         `json:"hot_max_slot,omitempty"`
+	TotalFiles         int            `json:"total_files"`
+	TotalRows          int64          `json:"total_rows"`
+	TotalBytes         int64          `json:"total_bytes"`
+	ReturnedFiles      int            `json:"returned_files"`
+	NextCursor         string         `json:"next_cursor,omitempty"`
+	Files              []DataFileMeta `json:"files"`
+}
+
+// SnapshotDelta represents one atomic manifest commit in Iceberg-compatible form
+// (strictly immutable added files and superseded removed files).
+type SnapshotDelta struct {
+	Table       string         `json:"table"`
+	Generation  uint64         `json:"generation"`
+	AddFiles    []DataFileMeta `json:"add_files,omitempty"`
+	RemoveFiles []DataFileMeta `json:"remove_files,omitempty"`
+	UpdatedAt   time.Time      `json:"updated_at"`
+}
+
+// CatalogPublisher is notified after every atomic manifest commit (flush or compaction).
+// Implementations (such as an Apache Iceberg v2 static metadata writer or Iceberg REST /
+// Cloudflare R2 Data Catalog committer) map SnapshotDelta directly to an Iceberg snapshot.
 type CatalogPublisher interface {
-	PublishChunk(ctx context.Context, meta ChunkMeta) error
+	PublishSnapshot(ctx context.Context, delta SnapshotDelta) error
 	Close() error
 }
 
-// ChunkObjectKey returns the deterministic relative object key for a slot window Parquet chunk.
-func ChunkObjectKey(table string, chunkID, chunkSize uint64) string {
-	startSlot := chunkID * chunkSize
-	endSlot := startSlot + chunkSize - 1
-	return path.Join(table, "data", fmt.Sprintf("slot_%010d_%010d.parquet", startSlot, endSlot))
+// ManifestObjectKey returns the object key for a table's persisted manifest.
+func ManifestObjectKey(table string) string {
+	return path.Join(table, "manifest.json")
 }
 
-// ParseChunkObjectKey parses a relative Parquet chunk key produced by ChunkObjectKey.
-func ParseChunkObjectKey(table, key string, chunkSize uint64) (chunkID, startSlot, endSlot uint64, ok bool) {
-	if chunkSize == 0 {
-		return 0, 0, 0, false
-	}
-	prefix := path.Join(table, "data") + "/"
-	cleanKey := strings.TrimPrefix(key, "/")
-	if !strings.HasPrefix(cleanKey, prefix) {
-		return 0, 0, 0, false
-	}
-	base := strings.TrimPrefix(cleanKey, prefix)
-	if !strings.HasPrefix(base, "slot_") || !strings.HasSuffix(base, ".parquet") {
-		return 0, 0, 0, false
-	}
-	stem := strings.TrimSuffix(strings.TrimPrefix(base, "slot_"), ".parquet")
-	parts := strings.Split(stem, "_")
-	if len(parts) != 2 {
-		return 0, 0, 0, false
-	}
-	start, err1 := strconv.ParseUint(parts[0], 10, 64)
-	end, err2 := strconv.ParseUint(parts[1], 10, 64)
-	if err1 != nil || err2 != nil || end < start {
-		return 0, 0, 0, false
-	}
-	if start%chunkSize != 0 || end-start+1 != chunkSize {
-		return 0, 0, 0, false
-	}
-	return start / chunkSize, start, end, true
+// HotBufferObjectKey returns the object key for the shutdown hot-buffer checkpoint.
+func HotBufferObjectKey(table string) string {
+	return path.Join(table, "hot_buffer.parquet")
+}
+
+// NewDataFileKey generates a unique, strictly immutable object key for a Parquet file.
+func NewDataFileKey(table string, level int, minSlot, maxSlot uint64) (fileID, objectKey string) {
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	fileID = fmt.Sprintf("l%d_%010d_%010d_%s", level, minSlot, maxSlot, hex.EncodeToString(rnd[:]))
+	objectKey = path.Join(table, "data", fileID+".parquet")
+	return fileID, objectKey
 }

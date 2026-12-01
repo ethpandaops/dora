@@ -88,19 +88,21 @@ func TestAnalyticsAPIEndpoints(t *testing.T) {
 		t.Fatalf("disabled manifest status = %d, want 503", rec.Code)
 	}
 
-	// Wire up a local Parquet store with 1 finalized chunk + live hot rows.
+	// Wire up a local Parquet store with 2 finalized L0 files + live hot rows.
 	backend, err := analytics.NewLocalStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("NewLocalStore: %v", err)
 	}
 	store, err := analytics.NewStore(backend, analytics.StoreOptions{
-		ChunkSize:       8,
-		FinalizedSlotFn: func() uint64 { return 10 },
+		ChunkSize:          8,
+		CompactTargetSlots: 64,
+		RowGroupSize:       4,
+		FinalizedSlotFn:    func() uint64 { return 20 },
 	})
 	if err != nil {
 		t.Fatalf("NewStore: %v", err)
 	}
-	for s := uint64(0); s <= 12; s++ {
+	for s := uint64(0); s <= 22; s++ {
 		store.RecordBlockMetrics(analytics.BlockMetricsRow{
 			Slot:          s,
 			BlockUID:      (s << 16) | 1,
@@ -109,12 +111,12 @@ func TestAnalyticsAPIEndpoints(t *testing.T) {
 			FrameTxCount:  1,
 		})
 	}
-	if flushed, err := store.FlushFinalized(context.Background()); err != nil || flushed != 1 {
-		t.Fatalf("FlushFinalized = (%d, %v), want (1, nil)", flushed, err)
+	if flushed, err := store.FlushFinalized(context.Background()); err != nil || flushed != 2 {
+		t.Fatalf("FlushFinalized = (%d, %v), want (2, nil)", flushed, err)
 	}
 	analytics.SetGlobalStore(store)
 
-	// Manifest endpoint returns 1 cold chunk + 5 hot blocks.
+	// Manifest endpoint returns 2 cold files + 7 hot blocks (slots 16..22).
 	rec = httptest.NewRecorder()
 	APIAnalyticsManifestV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/manifest", nil))
 	if rec.Code != http.StatusOK {
@@ -124,13 +126,40 @@ func TestAnalyticsAPIEndpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &mResp); err != nil {
 		t.Fatalf("decode manifest: %v", err)
 	}
-	if mResp.Data == nil || mResp.Data.ChunkCount != 1 || mResp.Data.HotBlocks != 5 {
+	if mResp.Data == nil || mResp.Data.TotalFiles != 2 || mResp.Data.ReturnedFiles != 2 || mResp.Data.HotBlocks != 7 {
 		t.Fatalf("unexpected manifest: %+v", mResp.Data)
 	}
 
-	// Range endpoint spans cold chunk [0..7] + hot [8..12].
+	// Manifest pagination: limit=1 walks all 2 files via cursor with zero duplicates.
 	rec = httptest.NewRecorder()
-	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks?min_slot=5&max_slot=10", nil))
+	APIAnalyticsManifestV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/manifest?limit=1", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("paged manifest status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var pagedResp APIAnalyticsManifestResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &pagedResp); err != nil {
+		t.Fatalf("decode paged manifest: %v", err)
+	}
+	if pagedResp.Data.ReturnedFiles != 1 || pagedResp.Data.NextCursor == "" {
+		t.Fatalf("unexpected paged manifest page 1: %+v", pagedResp.Data)
+	}
+	rec = httptest.NewRecorder()
+	APIAnalyticsManifestV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/manifest?limit=1&cursor="+pagedResp.Data.NextCursor, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("paged manifest page 2 status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var pagedResp2 APIAnalyticsManifestResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &pagedResp2); err != nil {
+		t.Fatalf("decode paged manifest page 2: %v", err)
+	}
+	if pagedResp2.Data.ReturnedFiles != 1 || pagedResp2.Data.NextCursor != "" ||
+		pagedResp2.Data.Files[0].FileID == pagedResp.Data.Files[0].FileID {
+		t.Fatalf("unexpected paged manifest page 2: %+v", pagedResp2.Data)
+	}
+
+	// Range endpoint spans cold files [0..15] + hot [16..22].
+	rec = httptest.NewRecorder()
+	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks?min_slot=12&max_slot=18", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("blocks status = %d, body=%s", rec.Code, rec.Body.String())
 	}
@@ -138,14 +167,55 @@ func TestAnalyticsAPIEndpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &bResp); err != nil {
 		t.Fatalf("decode blocks: %v", err)
 	}
-	if bResp.Data == nil || bResp.Data.Count != 6 || bResp.Data.Blocks[0].Slot != 5 || bResp.Data.Blocks[5].Slot != 10 {
+	if bResp.Data == nil || bResp.Data.Count != 7 || bResp.Data.Blocks[0].Slot != 12 || bResp.Data.Blocks[6].Slot != 18 {
 		t.Fatalf("unexpected blocks range: %+v", bResp.Data)
 	}
 
-	// Validation: inverted range returns 400.
+	// Forward paging with only min_slot succeeds cleanly; min_slot past head returns empty 200.
+	rec = httptest.NewRecorder()
+	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks?min_slot=5&limit=4", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("forward page status = %d, body=%s", rec.Code, rec.Body.String())
+	}
+	var fwdResp APIAnalyticsBlocksResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &fwdResp); err != nil {
+		t.Fatalf("decode forward page: %v", err)
+	}
+	if fwdResp.Data.Count != 4 || fwdResp.Data.Blocks[0].Slot != 5 || fwdResp.Data.Blocks[3].Slot != 8 {
+		t.Fatalf("unexpected forward page: %+v", fwdResp.Data)
+	}
+	rec = httptest.NewRecorder()
+	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks?min_slot=99999999&limit=10", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("past-head min_slot status = %d, want 200", rec.Code)
+	}
+
+	// Large ?limit=10000 with omitted min_slot/max_slot clamps cleanly to maxAnalyticsBlocksLimit (8192)
+	// and never triggers a 400 maxSlotSpan mismatch even at high mainnet slot numbers.
+	store.RecordBlockMetrics(analytics.BlockMetricsRow{
+		Slot:     10_000_000,
+		BlockUID: (10_000_000 << 16) | 1,
+	})
+	rec = httptest.NewRecorder()
+	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks?limit=10000", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("high-limit default range status = %d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Validation: inverted range and bad cursor return 400.
 	rec = httptest.NewRecorder()
 	APIAnalyticsBlocksV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/blocks?min_slot=20&max_slot=10", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("inverted range status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	APIAnalyticsManifestV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/manifest?min_slot=20&max_slot=10", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("inverted manifest range status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	APIAnalyticsManifestV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/manifest?cursor=not-a-cursor", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad cursor status = %d, want 400", rec.Code)
 	}
 }

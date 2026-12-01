@@ -61,52 +61,71 @@ definitions:
       witness_bytes:
         type: integer
     type: object
-  analytics.ChunkMeta:
+  analytics.DataFileMeta:
     properties:
-      chunk_id:
-        type: integer
-      end_slot:
+      created_at:
+        type: string
+      file_id:
+        type: string
+      level:
+        description: 0 = flushed L0 file, 1 = compacted L1 file
         type: integer
       max_block_number:
         type: integer
+      max_slot:
+        type: integer
       min_block_number:
+        type: integer
+      min_slot:
         type: integer
       object_key:
         type: string
       row_count:
         type: integer
-      size_bytes:
+      row_groups:
         type: integer
-      start_slot:
+      size_bytes:
         type: integer
       table:
         type: string
-      updated_at:
-        type: string
     type: object
-  analytics.Manifest:
+  analytics.ManifestPage:
     properties:
-      chunk_count:
+      compact_target_slots:
         type: integer
-      chunk_size:
-        type: integer
-      chunks:
-        items:
-          $ref: '#/definitions/analytics.ChunkMeta'
-        type: array
       engine:
         type: string
+      files:
+        items:
+          $ref: '#/definitions/analytics.DataFileMeta'
+        type: array
+      flush_chunk_size:
+        type: integer
+      generation:
+        type: integer
       hot_blocks:
         type: integer
       hot_max_slot:
         type: integer
       hot_min_slot:
         type: integer
+      manifest_key:
+        type: string
+      next_cursor:
+        type: string
       prefix:
         type: string
+      returned_files:
+        type: integer
+      row_group_size:
+        type: integer
       table:
         type: string
       total_bytes:
+        type: integer
+      total_files:
+        type: integer
+      total_rows:
         type: integer
     type: object
   api.APIAnalyticsBlocksData:
@@ -134,7 +153,7 @@ definitions:
   api.APIAnalyticsManifestResponse:
     properties:
       data:
-        $ref: '#/definitions/analytics.Manifest'
+        $ref: '#/definitions/analytics.ManifestPage'
       status:
         type: string
     type: object
@@ -2599,7 +2618,7 @@ paths:
     get:
       description: Returns per-block execution, EIP-7934 sizing, EIP-7976 floor, EIP-8141
         frame/witness, and inner signature precompile metrics from Dora's columnar
-        Parquet store (cold S3/local chunks plus hot buffer).
+        Parquet store (cold S3/local row groups via HTTP Range plus hot buffer).
       operationId: getAnalyticsBlocks
       parameters:
       - description: Minimum slot number (inclusive)
@@ -2610,7 +2629,7 @@ paths:
         in: query
         name: max_slot
         type: integer
-      - description: Maximum rows to return (default 1000, max 10000)
+      - description: Maximum rows to return (default 1000, max 8192)
         in: query
         name: limit
         type: integer
@@ -2644,9 +2663,26 @@ paths:
       - Analytics
   /v1/analytics/manifest:
     get:
-      description: Lists published Parquet chunk object keys, slot ranges, row counts,
-        byte sizes, and hot-buffer summary.
+      description: Lists published immutable Parquet data files (paginated by slot
+        range), row counts, byte sizes, and hot-buffer summary.
       operationId: getAnalyticsManifest
+      parameters:
+      - description: Filter files overlapping slots >= min_slot
+        in: query
+        name: min_slot
+        type: integer
+      - description: Filter files overlapping slots <= max_slot
+        in: query
+        name: max_slot
+        type: integer
+      - description: Pagination cursor from previous response's next_cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Maximum files to return per page (default 200, max 2000)
+        in: query
+        name: limit
+        type: integer
       produces:
       - application/json
       responses:
@@ -2654,6 +2690,12 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/api.APIAnalyticsManifestResponse'
+        "400":
+          description: Invalid query parameter
+          schema:
+            additionalProperties:
+              type: string
+            type: object
         "500":
           description: Internal server error
           schema:

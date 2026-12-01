@@ -110,21 +110,27 @@ type APIAnalyticsBlocksData struct {
 	ChunkSize uint64                      `json:"chunk_size"`
 }
 
+const (
+	defaultAnalyticsBlocksLimit = 1000
+	maxAnalyticsBlocksLimit     = 8192
+	maxAnalyticsBlocksSlotSpan  = 8192
+)
+
 // APIAnalyticsManifestResponse wraps GET /api/v1/analytics/manifest.
 type APIAnalyticsManifestResponse struct {
-	Status string              `json:"status"`
-	Data   *analytics.Manifest `json:"data"`
+	Status string                  `json:"status"`
+	Data   *analytics.ManifestPage `json:"data"`
 }
 
 // APIAnalyticsBlocksV1 returns block-level columnar telemetry across a slot range
-// from the Parquet analytics store (merging finalized chunks and the live hot buffer).
+// from the Parquet analytics store (merging finalized row groups and the live hot buffer).
 // @Summary Get columnar block analytics for a slot range
-// @Description Returns per-block execution, EIP-7934 sizing, EIP-7976 floor, EIP-8141 frame/witness, and inner signature precompile metrics from Dora's columnar Parquet store (cold S3/local chunks plus hot buffer).
+// @Description Returns per-block execution, EIP-7934 sizing, EIP-7976 floor, EIP-8141 frame/witness, and inner signature precompile metrics from Dora's columnar Parquet store (cold S3/local row groups via HTTP Range plus hot buffer).
 // @Tags Analytics
 // @Produce json
 // @Param min_slot query int false "Minimum slot number (inclusive)"
 // @Param max_slot query int false "Maximum slot number (inclusive)"
-// @Param limit query int false "Maximum rows to return (default 1000, max 10000)"
+// @Param limit query int false "Maximum rows to return (default 1000, max 8192)"
 // @Success 200 {object} APIAnalyticsBlocksResponse
 // @Failure 400 {object} map[string]string "Invalid query parameter"
 // @Failure 503 {object} map[string]string "Analytics store not enabled"
@@ -141,15 +147,15 @@ func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 	}
 
 	q := r.URL.Query()
-	limit := 1000
+	limit := defaultAnalyticsBlocksLimit
 	if q.Has("limit") {
 		parsed, err := strconv.Atoi(q.Get("limit"))
 		if err != nil || parsed <= 0 {
 			http.Error(w, `{"status": "ERROR: invalid limit"}`, http.StatusBadRequest)
 			return
 		}
-		if parsed > 10000 {
-			parsed = 10000
+		if parsed > maxAnalyticsBlocksLimit {
+			parsed = maxAnalyticsBlocksLimit
 		}
 		limit = parsed
 	}
@@ -174,30 +180,47 @@ func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 		maxSlot = v
 	}
 
-	// Default range when omitted: latest available window of `limit` slots.
-	if !hasMax {
-		maxSlot = store.LatestSlot()
-	}
-	if !hasMin {
-		if maxSlot >= uint64(limit-1) {
-			minSlot = maxSlot - uint64(limit-1)
-		} else {
-			minSlot = 0
+	// Default range when omitted:
+	// - Neither min_slot nor max_slot: latest available window of `limit` slots.
+	// - Only min_slot: forward page [min_slot, min(min_slot+limit-1, latestSlot)] (empty 200 if min_slot > latestSlot).
+	// - Only max_slot: trailing window of `limit` slots ending at max_slot.
+	if hasMin && !hasMax {
+		latest := store.LatestSlot()
+		if minSlot > latest {
+			resp := APIAnalyticsBlocksResponse{
+				Status: "OK",
+				Data: &APIAnalyticsBlocksData{
+					Blocks:    []analytics.BlockMetricsRow{},
+					Count:     0,
+					MinSlot:   minSlot,
+					MaxSlot:   minSlot,
+					ChunkSize: store.ChunkSize(),
+				},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
+		maxSlot = minSlot + uint64(limit-1)
+		if maxSlot > latest {
+			maxSlot = latest
+		}
+	} else {
+		if !hasMax {
+			maxSlot = store.LatestSlot()
+		}
+		if !hasMin {
+			if maxSlot >= uint64(limit-1) {
+				minSlot = maxSlot - uint64(limit-1)
+			} else {
+				minSlot = 0
+			}
 		}
 	}
 	if maxSlot < minSlot {
 		http.Error(w, `{"status": "ERROR: max_slot must be >= min_slot"}`, http.StatusBadRequest)
 		return
 	}
-	// Cap slot span to bound worst-case S3 chunk fetches per request (max 8 chunks, clamped to [8192, 16384]).
-	maxSlotSpan := store.ChunkSize() * 8
-	if maxSlotSpan < 8192 {
-		maxSlotSpan = 8192
-	}
-	if maxSlotSpan > 16384 {
-		maxSlotSpan = 16384
-	}
-	if maxSlot-minSlot > maxSlotSpan {
+	if maxSlot-minSlot > maxAnalyticsBlocksSlotSpan {
 		http.Error(w, `{"status": "ERROR: slot range exceeds maximum span"}`, http.StatusBadRequest)
 		return
 	}
@@ -225,13 +248,19 @@ func APIAnalyticsBlocksV1(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// APIAnalyticsManifestV1 returns the manifest of published Parquet chunks and live hot-buffer state
-// so external tools (DuckDB, ClickHouse, Polars, scripts) can discover S3 Parquet paths directly.
+// APIAnalyticsManifestV1 returns a paginated view of published immutable Parquet files
+// and live hot-buffer state so external tools (DuckDB, ClickHouse, Polars, scripts) can
+// discover S3 Parquet paths or read block_metrics/manifest.json directly.
 // @Summary Get columnar Parquet analytics manifest
-// @Description Lists published Parquet chunk object keys, slot ranges, row counts, byte sizes, and hot-buffer summary.
+// @Description Lists published immutable Parquet data files (paginated by slot range), row counts, byte sizes, and hot-buffer summary.
 // @Tags Analytics
 // @Produce json
+// @Param min_slot query int false "Filter files overlapping slots >= min_slot"
+// @Param max_slot query int false "Filter files overlapping slots <= max_slot"
+// @Param cursor query string false "Pagination cursor from previous response's next_cursor"
+// @Param limit query int false "Maximum files to return per page (default 200, max 2000)"
 // @Success 200 {object} APIAnalyticsManifestResponse
+// @Failure 400 {object} map[string]string "Invalid query parameter"
 // @Failure 503 {object} map[string]string "Analytics store not enabled"
 // @Failure 500 {object} map[string]string "Internal server error"
 // @Router /v1/analytics/manifest [get]
@@ -245,10 +274,56 @@ func APIAnalyticsManifestV1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	manifest := store.Manifest()
+	q := r.URL.Query()
+	limit := analytics.DefaultManifestPageLimit
+	if q.Has("limit") {
+		parsed, err := strconv.Atoi(q.Get("limit"))
+		if err != nil || parsed <= 0 {
+			http.Error(w, `{"status": "ERROR: invalid limit"}`, http.StatusBadRequest)
+			return
+		}
+		if parsed > analytics.MaxManifestPageLimit {
+			parsed = analytics.MaxManifestPageLimit
+		}
+		limit = parsed
+	}
+
+	var minSlotPtr, maxSlotPtr *uint64
+	if q.Has("min_slot") {
+		v, err := strconv.ParseUint(q.Get("min_slot"), 10, 64)
+		if err != nil {
+			http.Error(w, `{"status": "ERROR: invalid min_slot"}`, http.StatusBadRequest)
+			return
+		}
+		minSlotPtr = &v
+	}
+	if q.Has("max_slot") {
+		v, err := strconv.ParseUint(q.Get("max_slot"), 10, 64)
+		if err != nil {
+			http.Error(w, `{"status": "ERROR: invalid max_slot"}`, http.StatusBadRequest)
+			return
+		}
+		maxSlotPtr = &v
+	}
+	if minSlotPtr != nil && maxSlotPtr != nil && *maxSlotPtr < *minSlotPtr {
+		http.Error(w, `{"status": "ERROR: max_slot must be >= min_slot"}`, http.StatusBadRequest)
+		return
+	}
+
+	var cursorPtr *analytics.ManifestCursor
+	if rawCursor := q.Get("cursor"); rawCursor != "" {
+		parsed, err := analytics.ParseManifestCursor(rawCursor)
+		if err != nil {
+			http.Error(w, `{"status": "ERROR: invalid cursor"}`, http.StatusBadRequest)
+			return
+		}
+		cursorPtr = &parsed
+	}
+
+	page := store.ManifestPage(minSlotPtr, maxSlotPtr, cursorPtr, limit)
 	resp := APIAnalyticsManifestResponse{
 		Status: "OK",
-		Data:   &manifest,
+		Data:   &page,
 	}
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logrus.WithError(err).Error("failed to encode analytics manifest response")

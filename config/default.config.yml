@@ -276,17 +276,21 @@ xatu:
     database: ""
 
 # Optional columnar Apache Parquet analytics store on S3 (or local FS).
-# Writes range-partitioned Zstd Parquet files of per-block EL/PQ metrics for
-# DuckDB/ClickHouse/Polars queries and Dora's /api/v1/analytics/* endpoints.
+# Writes immutable LSM-compacted Zstd Parquet files with a persisted manifest.json
+# for DuckDB/ClickHouse/Polars/Iceberg queries and Dora's /api/v1/analytics/* APIs.
 analytics:
   enabled: false
   # Storage backend: "s3" (inherits blockDb.s3 settings when left empty) or "local".
   engine: "s3"
   localPath: ""
-  chunkSize: 1024
+  chunkSize: 256
+  compactTargetSlots: 65536
+  rowGroupSize: 1024
   flushInterval: 1m
+  gcGracePeriod: 10m
   maxHotBlocks: 8192
-  chunkCacheSize: 64
+  footerCacheSize: 512
+  chunkCacheSize: 256
   s3:
     endpoint: ""
     bucket: ""

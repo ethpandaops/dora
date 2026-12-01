@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/v1/analytics/blocks": {
             "get": {
-                "description": "Returns per-block execution, EIP-7934 sizing, EIP-7976 floor, EIP-8141 frame/witness, and inner signature precompile metrics from Dora's columnar Parquet store (cold S3/local chunks plus hot buffer).",
+                "description": "Returns per-block execution, EIP-7934 sizing, EIP-7976 floor, EIP-8141 frame/witness, and inner signature precompile metrics from Dora's columnar Parquet store (cold S3/local row groups via HTTP Range plus hot buffer).",
                 "produces": [
                     "application/json"
                 ],
@@ -41,7 +41,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Maximum rows to return (default 1000, max 10000)",
+                        "description": "Maximum rows to return (default 1000, max 8192)",
                         "name": "limit",
                         "in": "query"
                     }
@@ -85,7 +85,7 @@ const docTemplate = `{
         },
         "/v1/analytics/manifest": {
             "get": {
-                "description": "Lists published Parquet chunk object keys, slot ranges, row counts, byte sizes, and hot-buffer summary.",
+                "description": "Lists published immutable Parquet data files (paginated by slot range), row counts, byte sizes, and hot-buffer summary.",
                 "produces": [
                     "application/json"
                 ],
@@ -94,11 +94,46 @@ const docTemplate = `{
                 ],
                 "summary": "Get columnar Parquet analytics manifest",
                 "operationId": "getAnalyticsManifest",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Filter files overlapping slots \u003e= min_slot",
+                        "name": "min_slot",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Filter files overlapping slots \u003c= max_slot",
+                        "name": "max_slot",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Pagination cursor from previous response's next_cursor",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum files to return per page (default 200, max 2000)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/api.APIAnalyticsManifestResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid query parameter",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
                         }
                     },
                     "500": {
@@ -3035,19 +3070,29 @@ const docTemplate = `{
                 }
             }
         },
-        "analytics.ChunkMeta": {
+        "analytics.DataFileMeta": {
             "type": "object",
             "properties": {
-                "chunk_id": {
-                    "type": "integer"
+                "created_at": {
+                    "type": "string"
                 },
-                "end_slot": {
+                "file_id": {
+                    "type": "string"
+                },
+                "level": {
+                    "description": "0 = flushed L0 file, 1 = compacted L1 file",
                     "type": "integer"
                 },
                 "max_block_number": {
                     "type": "integer"
                 },
+                "max_slot": {
+                    "type": "integer"
+                },
                 "min_block_number": {
+                    "type": "integer"
+                },
+                "min_slot": {
                     "type": "integer"
                 },
                 "object_key": {
@@ -3056,37 +3101,37 @@ const docTemplate = `{
                 "row_count": {
                     "type": "integer"
                 },
-                "size_bytes": {
+                "row_groups": {
                     "type": "integer"
                 },
-                "start_slot": {
+                "size_bytes": {
                     "type": "integer"
                 },
                 "table": {
                     "type": "string"
-                },
-                "updated_at": {
-                    "type": "string"
                 }
             }
         },
-        "analytics.Manifest": {
+        "analytics.ManifestPage": {
             "type": "object",
             "properties": {
-                "chunk_count": {
+                "compact_target_slots": {
                     "type": "integer"
-                },
-                "chunk_size": {
-                    "type": "integer"
-                },
-                "chunks": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/analytics.ChunkMeta"
-                    }
                 },
                 "engine": {
                     "type": "string"
+                },
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/analytics.DataFileMeta"
+                    }
+                },
+                "flush_chunk_size": {
+                    "type": "integer"
+                },
+                "generation": {
+                    "type": "integer"
                 },
                 "hot_blocks": {
                     "type": "integer"
@@ -3097,13 +3142,31 @@ const docTemplate = `{
                 "hot_min_slot": {
                     "type": "integer"
                 },
+                "manifest_key": {
+                    "type": "string"
+                },
+                "next_cursor": {
+                    "type": "string"
+                },
                 "prefix": {
                     "type": "string"
+                },
+                "returned_files": {
+                    "type": "integer"
+                },
+                "row_group_size": {
+                    "type": "integer"
                 },
                 "table": {
                     "type": "string"
                 },
                 "total_bytes": {
+                    "type": "integer"
+                },
+                "total_files": {
+                    "type": "integer"
+                },
+                "total_rows": {
                     "type": "integer"
                 }
             }
@@ -3146,7 +3209,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "data": {
-                    "$ref": "#/definitions/analytics.Manifest"
+                    "$ref": "#/definitions/analytics.ManifestPage"
                 },
                 "status": {
                     "type": "string"

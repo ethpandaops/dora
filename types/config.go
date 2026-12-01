@@ -445,13 +445,21 @@ type AnalyticsConfig struct {
 	Engine    string            `yaml:"engine" envconfig:"ANALYTICS_ENGINE"`
 	LocalPath string            `yaml:"localPath" envconfig:"ANALYTICS_LOCAL_PATH"`
 	S3        AnalyticsS3Config `yaml:"s3"`
-	// ChunkSize is the number of slots per immutable finalized Parquet file (default 1024).
+	// ChunkSize is the number of slots per flushed L0 Parquet file (default 256).
 	ChunkSize uint64 `yaml:"chunkSize" envconfig:"ANALYTICS_CHUNK_SIZE"`
-	// FlushInterval controls how often completed finalized chunks are flushed (default 1m).
+	// CompactTargetSlots is the slot window size for compacted L1 Parquet files (default 65536 = ~9 days on mainnet).
+	CompactTargetSlots uint64 `yaml:"compactTargetSlots" envconfig:"ANALYTICS_COMPACT_TARGET_SLOTS"`
+	// RowGroupSize is the number of rows per Parquet row group for HTTP Range pruning (default 1024).
+	RowGroupSize int `yaml:"rowGroupSize" envconfig:"ANALYTICS_ROW_GROUP_SIZE"`
+	// FlushInterval controls how often finalized L0 files, compaction, and GC run (default 1m).
 	FlushInterval time.Duration `yaml:"flushInterval" envconfig:"ANALYTICS_FLUSH_INTERVAL"`
+	// GCGracePeriod is how long superseded L0 files remain on S3 after compaction before deletion (default 10m).
+	GCGracePeriod time.Duration `yaml:"gcGracePeriod" envconfig:"ANALYTICS_GC_GRACE_PERIOD"`
 	// MaxHotBlocks bounds the in-memory hot buffer for unfinalized/unflushed blocks (default 8192).
 	MaxHotBlocks int `yaml:"maxHotBlocks" envconfig:"ANALYTICS_MAX_HOT_BLOCKS"`
-	// ChunkCacheSize is the number of decoded Parquet chunks kept in the read LRU cache (default 64).
+	// FooterCacheSize is the number of parsed Parquet footers cached in memory (default 512).
+	FooterCacheSize int `yaml:"footerCacheSize" envconfig:"ANALYTICS_FOOTER_CACHE_SIZE"`
+	// ChunkCacheSize is the number of decoded Parquet row groups kept in the read LRU cache (default 256).
 	ChunkCacheSize int `yaml:"chunkCacheSize" envconfig:"ANALYTICS_CHUNK_CACHE_SIZE"`
 }
 

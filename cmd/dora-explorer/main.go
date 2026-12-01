@@ -83,7 +83,16 @@ func main() {
 		beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
 		finalizedSlotFn := func() uint64 {
 			finalizedEpoch, _ := beaconIndexer.GetBlockCacheState()
-			return uint64(chainState.EpochToSlot(finalizedEpoch))
+			if finalizedEpoch == 0 {
+				return 0
+			}
+			// lastFinalizedEpoch is set to epoch+1 after epoch is committed to SQL,
+			// so EpochToSlot(finalizedEpoch)-1 is the highest SQL-finalized slot.
+			firstUnfinalized := uint64(chainState.EpochToSlot(finalizedEpoch))
+			if firstUnfinalized == 0 {
+				return 0
+			}
+			return firstUnfinalized - 1
 		}
 		if err := analytics.InitGlobalStore(
 			ctx,
