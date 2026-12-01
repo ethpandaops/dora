@@ -250,6 +250,8 @@ func buildSlotsPageData(ctx context.Context, firstSlot uint64, pageSize uint64, 
 		}
 	}
 
+	upgrades := services.GlobalBeaconService.GetUpgradeWindows(ctx, lastSlot, firstSlot, nil)
+
 	for slotIdx := int64(firstSlot); slotIdx >= int64(lastSlot); slotIdx-- {
 		slot := uint64(slotIdx)
 		finalized := finalizedEpoch > 0 && finalizedEpoch >= chainState.EpochOfSlot(phase0.Slot(slot))
@@ -297,6 +299,7 @@ func buildSlotsPageData(ctx context.Context, firstSlot uint64, pageSize uint64, 
 				RecvDelay:             dbSlot.RecvDelay,
 				ForkGraph:             make([]*models.SlotsPageDataForkGraph, 0),
 			}
+			slotData.UpgradeLink, slotData.UpgradeTitle, slotData.UpgradeIcon = upgrades.Marker(slot, dbSlot.Proposer)
 			if dbSlot.EthBlockNumber != nil {
 				slotData.WithEthBlock = true
 				slotData.EthBlockNumber = *dbSlot.EthBlockNumber

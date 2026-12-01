@@ -102,6 +102,9 @@ type BlocksPageDataSlot struct {
 	BuilderPaymentBase      uint64                     `json:"builder_payment_base"`
 	BuilderPaymentPercent   float64                    `json:"builder_payment_percent"`
 	BuilderPaymentMetQuorum bool                       `json:"builder_payment_met_quorum"`
+	UpgradeLink             string                     `json:"upgrade_link"`
+	UpgradeTitle            string                     `json:"upgrade_title"`
+	UpgradeIcon             string                     `json:"upgrade_icon"`
 }
 
 type BlocksPageDataForkGraph struct {

@@ -318,6 +318,7 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 			pageData.Proposer = slotBlockProposers[0]
 		}
 		pageData.ProposerName = services.GlobalBeaconService.GetValidatorNameAt(pageData.Proposer, slot)
+		pageData.UpgradeLink, pageData.UpgradeTitle, pageData.UpgradeIcon = services.GlobalBeaconService.GetUpgradeWindows(ctx, uint64(slot), uint64(slot), &pageData.Proposer).Marker(uint64(slot), pageData.Proposer)
 	} else {
 		if blockData.Orphaned {
 			pageData.Status = uint16(models.SlotStatusOrphaned)
@@ -326,6 +327,9 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 		}
 		pageData.Proposer = uint64(blockData.Header.Message.ProposerIndex)
 		pageData.ProposerName = services.GlobalBeaconService.GetValidatorNameAt(pageData.Proposer, blockData.Header.Message.Slot)
+		if blockData.Orphaned {
+			pageData.UpgradeLink, pageData.UpgradeTitle, pageData.UpgradeIcon = services.GlobalBeaconService.GetUpgradeWindows(ctx, uint64(slot), uint64(slot), &pageData.Proposer).Marker(uint64(slot), pageData.Proposer)
+		}
 
 		blockUid := uint64(blockData.Header.Message.Slot)<<16 | 0xffff
 		if cacheBlock := services.GlobalBeaconService.GetBeaconIndexer().GetBlockByRoot(blockData.Root); cacheBlock != nil {
