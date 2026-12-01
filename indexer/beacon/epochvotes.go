@@ -3,6 +3,7 @@ package beacon
 import (
 	"bytes"
 	"encoding/binary"
+	"sort"
 	"time"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -83,6 +84,33 @@ func (indexer *Indexer) aggregateEpochVotes(epoch phase0.Epoch, chainState *cons
 	return votes
 }
 
+// newHeadRootLookup returns the head of the chain formed by blocks at a slot:
+// the latest block at or before it, or the parent of the earliest block when
+// the slot precedes all of them. A head vote is a vote for that block, however
+// late the attestation is included.
+func newHeadRootLookup(blocks []*Block) func(slot phase0.Slot) (phase0.Root, bool) {
+	sorted := make([]*Block, len(blocks))
+	copy(sorted, blocks)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Slot < sorted[j].Slot })
+
+	return func(slot phase0.Slot) (phase0.Root, bool) {
+		idx := sort.Search(len(sorted), func(i int) bool { return sorted[i].Slot > slot })
+		if idx > 0 {
+			return sorted[idx-1].Root, true
+		}
+
+		if len(sorted) == 0 {
+			return phase0.Root{}, false
+		}
+
+		if parentRoot := sorted[0].GetParentRoot(); parentRoot != nil {
+			return *parentRoot, true
+		}
+
+		return phase0.Root{}, false
+	}
+}
+
 func (indexer *Indexer) aggregateEpochVotesAndActivity(epoch phase0.Epoch, chainState *consensus.ChainState, blocks []*Block, epochStats *EpochStats) *EpochVotes {
 	t1 := time.Now()
 
@@ -138,6 +166,7 @@ func (indexer *Indexer) aggregateEpochVotesAndActivity(epoch phase0.Epoch, chain
 		}
 	}
 
+	headRootAt := newHeadRootLookup(blocks)
 	deduplicationMap := map[voteDeduplicationKey]bool{}
 
 	for _, block := range blocks {
@@ -241,9 +270,7 @@ func (indexer *Indexer) aggregateEpochVotesAndActivity(epoch phase0.Epoch, chain
 					votes.CurrentEpoch.TargetVoteAmountSlashed += slashedVoteAmount
 				}
 			}
-			parentRoot := block.GetParentRoot()
-
-			if parentRoot != nil && bytes.Equal(attData.BeaconBlockRoot[:], parentRoot[:]) {
+			if headRoot, ok := headRootAt(attData.Slot); ok && bytes.Equal(attData.BeaconBlockRoot[:], headRoot[:]) {
 				if isNextEpoch {
 					votes.NextEpoch.HeadVoteAmount += voteAmount
 				} else {

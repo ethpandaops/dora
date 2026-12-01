@@ -388,6 +388,14 @@ func (db *BlockDb) GetSlotPtc(ctx context.Context, firstSlot uint64, slot uint64
 	return db.dutiesEngine.GetSlotPtc(ctx, firstSlot, slot)
 }
 
+// GetSlotAggregators retrieves the aggregation committees for a single slot.
+func (db *BlockDb) GetSlotAggregators(ctx context.Context, firstSlot uint64, slot uint64) ([][]uint64, error) {
+	if db.dutiesEngine == nil {
+		return nil, nil
+	}
+	return db.dutiesEngine.GetSlotAggregators(ctx, firstSlot, slot)
+}
+
 // AddDivergingEpochDuties stores the resolved duties of a diverging fork, keyed
 // by its (non-zero) dependent root. Returns stored size.
 func (db *BlockDb) AddDivergingEpochDuties(ctx context.Context, duties *types.EpochDuties) (int64, error) {

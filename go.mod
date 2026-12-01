@@ -9,7 +9,7 @@ require (
 	github.com/ethereum/go-ethereum v1.17.10
 	github.com/ethpandaops/eth-das-guardian v0.1.1
 	github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c
-	github.com/ethpandaops/go-eth2-client v0.1.12
+	github.com/ethpandaops/go-eth2-client v0.1.13-0.20261119085337-4191801264ed
 	github.com/ethpandaops/spamoor v1.2.5-0.20261026130923-d235dd5b6995
 	github.com/ethpandaops/xatu v1.33.1
 	github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8
