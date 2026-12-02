@@ -769,3 +769,24 @@ func GetSlotAssignment(ctx context.Context, slot uint64) uint64 {
 	}
 	return proposer
 }
+
+// GetSlotFinalityByRange returns all persisted (slot, block_uid, status) records in
+// [startSlot, endSlot] from the finalized slots table. Used by the columnar Parquet
+// flusher to distinguish confirmed-canonical blocks, confirmed-orphaned blocks, and
+// slots not yet persisted to SQL (which must be deferred rather than dropped).
+func GetSlotFinalityByRange(ctx context.Context, startSlot, endSlot uint64) ([]dbtypes.SlotFinalityRow, error) {
+	if ReaderDb == nil || endSlot < startSlot {
+		return nil, nil
+	}
+
+	rows := []dbtypes.SlotFinalityRow{}
+	err := ReaderDb.SelectContext(ctx, &rows, `
+		SELECT slot, block_uid, status
+		FROM slots
+		WHERE slot >= $1 AND slot <= $2
+	`, startSlot, endSlot)
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}

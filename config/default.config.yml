@@ -274,3 +274,32 @@ xatu:
     clickhouseCachedDsn: ""
     # Defaults to the network name (e.g. "mainnet").
     database: ""
+
+# Optional columnar Apache Parquet analytics store on S3 (or local FS).
+# Writes immutable LSM-compacted Zstd Parquet files with a persisted manifest.json
+# for DuckDB/ClickHouse/Polars/Iceberg queries and Dora's /api/v1/analytics/* APIs.
+analytics:
+  enabled: false
+  # Storage backend: "s3" (inherits blockDb.s3 settings when left empty) or "local".
+  engine: "s3"
+  localPath: ""
+  # Optional network name override for meta_network_name (defaults to xatu.networkName or chain specs).
+  networkName: ""
+  # Optional ESM URL for the lazy opt-in DuckDB-WASM SQL console on /analytics (defaults to pinned jsDelivr CDN).
+  duckdbAssetUrl: ""
+  chunkSize: 256
+  compactTargetSlots: 65536
+  rowGroupSize: 1024
+  flushInterval: 1m
+  gcGracePeriod: 10m
+  maxHotBlocks: 8192
+  footerCacheSize: 512
+  chunkCacheSize: 256
+  s3:
+    endpoint: ""
+    bucket: ""
+    region: ""
+    accessKey: ""
+    secretKey: ""
+    # Defaults to "<blockDb.s3.path>/analytics" when empty.
+    path: ""

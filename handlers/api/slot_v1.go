@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/analytics"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/gorilla/mux"
@@ -86,31 +87,32 @@ type APISlotResponse struct {
 
 // APISlotData represents detailed slot information
 type APISlotData struct {
-	AttestationsCount          uint64  `json:"attestationscount"`
-	AttesterSlashingsCount     uint64  `json:"attesterslashingscount"`
-	BlockRoot                  string  `json:"blockroot"`
-	DepositsCount              uint64  `json:"depositscount"`
-	Epoch                      uint64  `json:"epoch"`
-	ExecBaseFeePerGas          uint64  `json:"exec_base_fee_per_gas"`
-	ExecBlockHash              string  `json:"exec_block_hash"`
-	ExecBlockNumber            uint64  `json:"exec_block_number"`
-	ExecExtraData              string  `json:"exec_extra_data"`
-	ExecFeeRecipient           string  `json:"exec_fee_recipient"`
-	ExecGasLimit               uint64  `json:"exec_gas_limit"`
-	ExecGasUsed                uint64  `json:"exec_gas_used"`
-	ExecTransactionsCount      uint64  `json:"exec_transactions_count"`
-	Graffiti                   string  `json:"graffiti"`
-	GraffitiText               string  `json:"graffiti_text"`
-	ParentRoot                 string  `json:"parentroot"`
-	Proposer                   uint64  `json:"proposer"`
-	ProposerSlashingsCount     uint64  `json:"proposerslashingscount"`
-	Slot                       uint64  `json:"slot"`
-	StateRoot                  string  `json:"stateroot"`
-	Status                     string  `json:"status"`
-	SyncAggregateParticipation float64 `json:"syncaggregate_participation"`
-	VoluntaryExitsCount        uint64  `json:"voluntaryexitscount"`
-	WithdrawalCount            uint64  `json:"withdrawalcount"`
-	BlobCount                  uint64  `json:"blob_count"`
+	AttestationsCount          uint64              `json:"attestationscount"`
+	AttesterSlashingsCount     uint64              `json:"attesterslashingscount"`
+	BlockRoot                  string              `json:"blockroot"`
+	DepositsCount              uint64              `json:"depositscount"`
+	Epoch                      uint64              `json:"epoch"`
+	ExecBaseFeePerGas          uint64              `json:"exec_base_fee_per_gas"`
+	ExecBlockHash              string              `json:"exec_block_hash"`
+	ExecBlockNumber            uint64              `json:"exec_block_number"`
+	ExecExtraData              string              `json:"exec_extra_data"`
+	ExecFeeRecipient           string              `json:"exec_fee_recipient"`
+	ExecGasLimit               uint64              `json:"exec_gas_limit"`
+	ExecGasUsed                uint64              `json:"exec_gas_used"`
+	ExecTransactionsCount      uint64              `json:"exec_transactions_count"`
+	Graffiti                   string              `json:"graffiti"`
+	GraffitiText               string              `json:"graffiti_text"`
+	ParentRoot                 string              `json:"parentroot"`
+	Proposer                   uint64              `json:"proposer"`
+	ProposerSlashingsCount     uint64              `json:"proposerslashingscount"`
+	Slot                       uint64              `json:"slot"`
+	StateRoot                  string              `json:"stateroot"`
+	Status                     string              `json:"status"`
+	SyncAggregateParticipation float64             `json:"syncaggregate_participation"`
+	VoluntaryExitsCount        uint64              `json:"voluntaryexitscount"`
+	WithdrawalCount            uint64              `json:"withdrawalcount"`
+	BlobCount                  uint64              `json:"blob_count"`
+	ExecMetrics                *APISlotExecMetrics `json:"exec_metrics,omitempty"`
 }
 
 // APISlotV1 returns information about a specific slot by slot number or block root
@@ -229,6 +231,14 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 	data.ExecGasLimit = dbSlot.EthGasLimit
 	data.ExecGasUsed = dbSlot.EthGasUsed
 	data.ExecBaseFeePerGas = dbSlot.EthBaseFee
+
+	if reader := analytics.GetGlobalMetricsReader(); reader != nil && dbSlot.BlockUid > 0 {
+		if row, err := reader.GetBlockMetrics(r.Context(), dbSlot.Slot, dbSlot.BlockUid); err != nil {
+			logrus.WithError(err).WithField("slot", dbSlot.Slot).Warn("failed to load analytics block metrics")
+		} else if row != nil {
+			data.ExecMetrics = buildAPISlotExecMetrics(row)
+		}
+	}
 
 	response := APISlotResponse{
 		Status: "OK",

@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -101,6 +102,35 @@ func (m *RateLimitMiddleware) isWhitelisted(ip string) bool {
 	return false
 }
 
+// isSmallAnalyticsRangeHeader returns true only for a single bounded RFC 7233 byte range
+// whose span is <= 4 MiB (e.g. Parquet footer or single row group).
+func isSmallAnalyticsRangeHeader(hdr string) bool {
+	const maxSmallRange int64 = 4 * 1024 * 1024
+	if !strings.HasPrefix(hdr, "bytes=") {
+		return false
+	}
+	spec := strings.TrimSpace(strings.TrimPrefix(hdr, "bytes="))
+	if spec == "" || strings.Contains(spec, ",") {
+		return false
+	}
+	dash := strings.IndexByte(spec, '-')
+	if dash < 0 {
+		return false
+	}
+	startStr := strings.TrimSpace(spec[:dash])
+	endStr := strings.TrimSpace(spec[dash+1:])
+	if startStr == "" {
+		suffix, err := strconv.ParseInt(endStr, 10, 64)
+		return err == nil && suffix > 0 && suffix <= maxSmallRange
+	}
+	if endStr == "" {
+		return false
+	}
+	start, err1 := strconv.ParseInt(startStr, 10, 64)
+	end, err2 := strconv.ParseInt(endStr, 10, 64)
+	return err1 == nil && err2 == nil && start >= 0 && end >= start && (end-start+1) <= maxSmallRange
+}
+
 // getRateLimiter gets or creates a rate limiter for a specific key
 func (m *RateLimitMiddleware) getRateLimiter(key string, limit uint, burst uint) *rate.Limiter {
 	m.mutex.Lock()
@@ -164,11 +194,24 @@ func (m *RateLimitMiddleware) Middleware(next http.Handler) http.Handler {
 		if !utils.Config.Api.DisableDefaultRateLimit && rateLimit > 0 && !m.isWhitelisted(clientIP) {
 			// Get the call cost for this endpoint
 			callCost := GetCallCost(r)
+			effectiveBurst := rateLimitBurst
+			// DuckDB-WASM HTTPFS issues a short burst of OPTIONS/HEAD + small footer/RG Range GETs
+			// per Parquet file; use a dedicated range bucket with higher burst only for unauthenticated
+			// small single-range / HEAD / OPTIONS requests so browser Range pruning does not self-429
+			// without bypassing token limits or enabling full-file egress floods.
+			if strings.HasPrefix(r.URL.Path, "/api/v1/analytics/files/") &&
+				GetTokenInfo(r) == nil &&
+				(r.Method == http.MethodHead || r.Method == http.MethodOptions || isSmallAnalyticsRangeHeader(r.Header.Get("Range"))) {
+				rateLimitKey += ":analytics-range"
+				if effectiveBurst < 30 {
+					effectiveBurst = 30
+				}
+			}
 
-			limiter := m.getRateLimiter(rateLimitKey, rateLimit, rateLimitBurst)
+			limiter := m.getRateLimiter(rateLimitKey, rateLimit, effectiveBurst)
 
 			// If call cost exceeds burst limit, ensure burst is at least the call cost
-			if callCost > int(rateLimitBurst) {
+			if callCost > int(effectiveBurst) {
 				// Create a new limiter with sufficient burst for this call cost
 				limiter = m.getRateLimiter(rateLimitKey, rateLimit, uint(callCost))
 			}

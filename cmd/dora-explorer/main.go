@@ -20,6 +20,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/negroni"
 
+	"github.com/ethpandaops/dora/analytics"
 	"github.com/ethpandaops/dora/clients/xatu"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/handlers"
@@ -74,6 +75,36 @@ func main() {
 	}
 
 	services.InitChainService(ctx, logger)
+
+	// Initialize analytics Parquet store BEFORE StartService so txindexer goroutines
+	// observe a live store from block 0 without a startup race.
+	if cfg.Analytics.Enabled {
+		chainState := services.GlobalBeaconService.GetChainState()
+		beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
+		finalizedSlotFn := func() uint64 {
+			finalizedEpoch, _ := beaconIndexer.GetBlockCacheState()
+			if finalizedEpoch == 0 {
+				return 0
+			}
+			// lastFinalizedEpoch is set to epoch+1 after epoch is committed to SQL,
+			// so EpochToSlot(finalizedEpoch)-1 is the highest SQL-finalized slot.
+			firstUnfinalized := uint64(chainState.EpochToSlot(finalizedEpoch))
+			if firstUnfinalized == 0 {
+				return 0
+			}
+			return firstUnfinalized - 1
+		}
+		if err := analytics.InitGlobalStore(
+			ctx,
+			cfg.Analytics,
+			cfg.BlockDb.S3,
+			finalizedSlotFn,
+			db.GetSlotFinalityByRange,
+			logger.WithField("module", "analytics"),
+		); err != nil {
+			logger.Fatalf("error starting analytics parquet store: %v", err)
+		}
+	}
 
 	var webserver *http.Server
 	if cfg.Frontend.Enabled || cfg.Api.Enabled {
@@ -165,6 +196,7 @@ func main() {
 	utils.WaitForCtrlC()
 	logger.Println("exiting...")
 	services.GlobalBeaconService.StopService()
+	analytics.StopGlobalStore()
 	db.MustCloseDB()
 }
 
@@ -261,6 +293,7 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/tokens", handlers.Tokens).Methods("GET")
 	router.HandleFunc("/token/{address}", handlers.Token).Methods("GET")
 	router.HandleFunc("/mev/blocks", handlers.MevBlocks).Methods("GET")
+	router.HandleFunc("/analytics", handlers.Analytics).Methods("GET")
 
 	router.HandleFunc("/search", handlers.Search).Methods("GET")
 	router.HandleFunc("/search/{type}", handlers.SearchAhead).Methods("GET")
@@ -410,6 +443,11 @@ func startApi(router *mux.Router) {
 		{"/v1/network/splits", api.APINetworkSplitsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/network/client_head_forks", api.APINetworkClientHeadForksV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/network/fast_confirmation", api.APINetworkFastConfirmationV1, []string{"GET", "OPTIONS"}, 1},
+
+		// Analytics APIs (columnar Parquet store)
+		{"/v1/analytics/blocks", api.APIAnalyticsBlocksV1, []string{"GET", "OPTIONS"}, 2},
+		{"/v1/analytics/manifest", api.APIAnalyticsManifestV1, []string{"GET", "OPTIONS"}, 1},
+		{"/v1/analytics/files/{fileID}.parquet", api.APIAnalyticsFileV1, []string{"GET", "HEAD", "OPTIONS"}, 1},
 
 		// Client APIs
 		{"/v1/clients/execution", api.APIExecutionClients, []string{"GET", "OPTIONS"}, 1},

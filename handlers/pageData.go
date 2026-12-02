@@ -13,6 +13,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	logger "github.com/sirupsen/logrus"
 
+	"github.com/ethpandaops/dora/analytics"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/dora/types/models"
@@ -166,6 +167,17 @@ func createMenuItems(active string) []types.MainMenuItem {
 			},
 		},
 	})
+	if analytics.GetGlobalStore() != nil && utils.Config.Api.Enabled {
+		blockchainMenu = append(blockchainMenu, types.NavigationGroup{
+			Links: []types.NavigationLink{
+				{
+					Label: "Analytics",
+					Path:  "/analytics",
+					Icon:  "fa-chart-area",
+				},
+			},
+		})
+	}
 	if len(utils.Config.MevIndexer.Relays) > 0 {
 		blockchainMenu = append(blockchainMenu, types.NavigationGroup{
 			Links: []types.NavigationLink{

@@ -1,0 +1,796 @@
+{{ define "page" }}
+<div class="container mt-2" id="analytics-root" data-duckdb-url="{{ .DuckDBAssetURL }}" data-engine="{{ .Engine }}" data-prefix="{{ .Prefix }}">
+  <div class="d-md-flex py-2 justify-content-md-between align-items-center">
+    <h1 class="h4 mb-1 mb-md-0">
+      <i class="fas fa-chart-area mx-2"></i>Execution Analytics
+      <span class="badge text-bg-secondary ms-2 fs-6 fw-normal">Parquet · {{ .Engine }}</span>
+    </h1>
+    <nav aria-label="breadcrumb">
+      <ol class="breadcrumb font-size-1 mb-0" style="padding:0; background-color:transparent;">
+        <li class="breadcrumb-item"><a href="/" title="Home">Home</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Analytics</li>
+      </ol>
+    </nav>
+  </div>
+
+  <!-- Summary Strip -->
+  <div class="row g-3 mt-1">
+    <div class="col-6 col-md-3">
+      <div class="card h-100">
+        <div class="card-body py-2 px-3">
+          <div class="text-body-secondary small">Indexed Blocks</div>
+          <div class="fs-5 fw-semibold" id="stat-total-rows">{{ .TotalRows }}</div>
+          <div class="small text-body-secondary" id="stat-hot-rows">+ {{ .HotBlocks }} hot (unflushed)</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card h-100">
+        <div class="card-body py-2 px-3">
+          <div class="text-body-secondary small">Parquet Files (LSM)</div>
+          <div class="fs-5 fw-semibold" id="stat-total-files">{{ .TotalFiles }}</div>
+          <div class="small text-body-secondary" id="stat-file-levels">L1: {{ .L1Files }} · L0: {{ .L0Files }} (RG={{ .RowGroupSize }})</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card h-100">
+        <div class="card-body py-2 px-3">
+          <div class="text-body-secondary small">Compressed Storage</div>
+          <div class="fs-5 fw-semibold" id="stat-total-bytes">{{ .TotalBytes }} B</div>
+          <div class="small text-body-secondary" id="stat-bytes-per-row">{{ .BytesPerRow }} B / block (Zstd)</div>
+        </div>
+      </div>
+    </div>
+    <div class="col-6 col-md-3">
+      <div class="card h-100">
+        <div class="card-body py-2 px-3">
+          <div class="text-body-secondary small">Manifest Generation</div>
+          <div class="fs-5 fw-semibold" id="stat-generation">v{{ .Generation }}</div>
+          <div class="small text-body-secondary text-truncate" title="{{ .Prefix }}">{{ .Prefix }}</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Native Instant Charts (zero WASM required) -->
+  <div class="card mt-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <h5 class="mb-0"><i class="fas fa-chart-line me-2"></i>Block Execution &amp; Sizing Telemetry</h5>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Slot window">
+          <button type="button" class="btn btn-outline-primary window-btn" data-limit="128">128 slots</button>
+          <button type="button" class="btn btn-primary window-btn" data-limit="512">512 slots</button>
+          <button type="button" class="btn btn-outline-primary window-btn" data-limit="2048">2048 slots</button>
+          <button type="button" class="btn btn-outline-primary window-btn" data-limit="8192">8192 slots</button>
+        </div>
+        <button type="button" class="btn btn-outline-secondary btn-sm" id="btn-refresh-charts" title="Refresh">
+          <i class="fas fa-sync-alt"></i>
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="row g-3">
+        <div class="col-lg-6">
+          <div class="d-flex justify-content-between align-items-baseline mb-1">
+            <span class="fw-semibold small">RLP Block Size vs Tx Payload Bytes</span>
+            <span class="small text-body-secondary" id="chart-size-summary">Loading...</span>
+          </div>
+          <div class="analytics-chart-wrap border rounded p-2 position-relative">
+            <canvas id="chart-block-size" height="190"></canvas>
+            <div class="analytics-tooltip d-none" id="tooltip-block-size"></div>
+          </div>
+        </div>
+        <div class="col-lg-6">
+          <div class="d-flex justify-content-between align-items-baseline mb-1">
+            <span class="fw-semibold small">Gas Used vs Calldata Floor Gas</span>
+            <span class="small text-body-secondary" id="chart-gas-summary">Loading...</span>
+          </div>
+          <div class="analytics-chart-wrap border rounded p-2 position-relative">
+            <canvas id="chart-gas" height="190"></canvas>
+            <div class="analytics-tooltip d-none" id="tooltip-gas"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row g-2 mt-2 pt-2 border-top small" id="window-extra-summary">
+        <div class="col-6 col-md-3"><span class="text-body-secondary">Window Blocks:</span> <strong id="sum-blocks">-</strong></div>
+        <div class="col-6 col-md-3"><span class="text-body-secondary">Total Txs / Blobs:</span> <strong id="sum-txs-blobs">-</strong></div>
+        <div class="col-6 col-md-3"><span class="text-body-secondary">Frame Txs / Witness:</span> <strong id="sum-frames">-</strong></div>
+        <div class="col-6 col-md-3"><span class="text-body-secondary">Inner Precompiles (ec/p256):</span> <strong id="sum-precompiles">-</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Opt-In Browser DuckDB-WASM SQL Workbench -->
+  <div class="card mt-3">
+    <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <h5 class="mb-0"><i class="fas fa-database me-2"></i>DuckDB-WASM SQL Workbench</h5>
+        <div class="small text-body-secondary">Runs SQL client-side in your browser over HTTP Range Parquet requests (zero Dora server CPU).</div>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <label class="small text-body-secondary mb-0" for="duckdb-file-scope">Parquet scope:</label>
+        <select id="duckdb-file-scope" class="form-select form-select-sm" style="width: auto;">
+          <option value="4">Latest 4 files</option>
+          <option value="8" selected>Latest 8 files</option>
+          <option value="16">Latest 16 files</option>
+          <option value="all">All files</option>
+        </select>
+        <span class="badge text-bg-secondary" id="duckdb-status">Not loaded</span>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="d-flex flex-wrap gap-1 mb-2" id="sql-presets">
+        <button type="button" class="btn btn-outline-secondary btn-sm sql-preset" data-preset="top_rlp">Top 15 Largest RLP Blocks</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm sql-preset" data-preset="epoch_stats">Per-Epoch Avg &amp; P95 Size / Gas</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm sql-preset" data-preset="floor_share">Calldata Floor Share</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm sql-preset" data-preset="frame_txs">EIP-8141 Frame &amp; Witness</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm sql-preset" data-preset="precompiles">Inner Precompile Calls</button>
+      </div>
+      <textarea id="sql-editor" class="form-control font-monospace small" rows="5" spellcheck="false">SELECT
+  slot,
+  block_number,
+  tx_count,
+  blob_count,
+  rlp_block_bytes,
+  tx_bytes,
+  gas_used,
+  floor_bound_tx_count,
+  floor_bound_gas
+FROM block_metrics
+ORDER BY rlp_block_bytes DESC
+LIMIT 15;</textarea>
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-run-sql">
+            <i class="fas fa-play me-1"></i>Run SQL in DuckDB-WASM
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm d-none" id="btn-export-csv">
+            <i class="fas fa-download me-1"></i>Export CSV
+          </button>
+          <span class="small text-body-secondary" id="sql-meta"></span>
+        </div>
+        <div class="small text-body-secondary">Table view: <code>block_metrics</code> (Parquet HTTP Range + live hot buffer)</div>
+      </div>
+      <div class="alert alert-danger mt-2 py-2 small d-none" id="sql-error"></div>
+      <div class="table-responsive mt-3 d-none" id="sql-results-wrap" style="max-height: 420px;">
+        <table class="table table-sm table-striped table-hover font-monospace small mb-0" id="sql-results-table">
+          <thead></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manifest Files & External DuckDB / ClickHouse Snippets -->
+  <div class="card mt-3 mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center">
+      <h5 class="mb-0"><i class="fas fa-folder-open me-2"></i>Published Parquet Files &amp; External Queries</h5>
+      <span class="small text-body-secondary"><code>GET /api/v1/analytics/manifest</code></span>
+    </div>
+    <div class="card-body">
+      <div class="mb-3">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+          <span class="small fw-semibold">Query directly from DuckDB CLI (HTTP Range, works with local &amp; S3 backends)</span>
+          <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" id="btn-copy-cli">Copy</button>
+        </div>
+        <pre class="bg-body-tertiary border rounded p-2 small mb-0 font-monospace" id="duckdb-cli-snippet">Loading manifest...</pre>
+      </div>
+      <div class="table-responsive" style="max-height: 300px;">
+        <table class="table table-sm table-hover small mb-0" id="manifest-files-table">
+          <thead>
+            <tr>
+              <th>File ID</th>
+              <th>Level</th>
+              <th>Slots</th>
+              <th>Rows</th>
+              <th>Row Groups</th>
+              <th>Size</th>
+              <th>HTTP Range URL</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td colspan="7" class="text-center text-body-secondary">Loading manifest...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{{ end }}
+
+{{ define "js" }}
+<script type="module">
+const rootEl = document.getElementById('analytics-root');
+const DUCKDB_ESM_URL = rootEl.dataset.duckdbUrl;
+
+const SQL_PRESETS = {
+  top_rlp: `SELECT
+  slot,
+  block_number,
+  tx_count,
+  blob_count,
+  rlp_block_bytes,
+  tx_bytes,
+  gas_used,
+  floor_bound_tx_count,
+  floor_bound_gas
+FROM block_metrics
+ORDER BY rlp_block_bytes DESC
+LIMIT 15;`,
+  epoch_stats: `SELECT
+  epoch,
+  count(*) AS blocks,
+  sum(tx_count) AS total_txs,
+  round(avg(rlp_block_bytes)) AS avg_rlp_bytes,
+  round(quantile_cont(rlp_block_bytes, 0.95)) AS p95_rlp_bytes,
+  max(rlp_block_bytes) AS max_rlp_bytes,
+  round(avg(gas_used)) AS avg_gas_used
+FROM block_metrics
+GROUP BY epoch
+ORDER BY epoch DESC
+LIMIT 30;`,
+  floor_share: `SELECT
+  count(*) AS blocks,
+  sum(tx_count) AS total_txs,
+  sum(floor_bound_tx_count) AS floor_txs,
+  round(100.0 * sum(floor_bound_tx_count) / NULLIF(sum(tx_count), 0), 2) AS floor_tx_pct,
+  sum(total_tx_receipt_gas) AS total_receipt_gas,
+  sum(floor_bound_gas) AS floor_gas,
+  round(100.0 * sum(floor_bound_gas) / NULLIF(sum(total_tx_receipt_gas), 0), 2) AS floor_gas_pct
+FROM block_metrics;`,
+  frame_txs: `SELECT
+  slot,
+  block_number,
+  frame_tx_count,
+  frame_data_bytes,
+  witness_bytes,
+  frame_floor_waste_gas,
+  frame_sig_secp256k1,
+  frame_sig_p256,
+  frame_sig_arbitrary
+FROM block_metrics
+WHERE frame_tx_count > 0
+ORDER BY slot DESC
+LIMIT 50;`,
+  precompiles: `SELECT
+  count(*) FILTER (WHERE traces_available) AS traced_blocks,
+  sum(inner_ecrecover_calls) AS ecrecover_calls,
+  sum(inner_ecrecover_txs) AS ecrecover_txs,
+  sum(inner_p256verify_calls) AS p256verify_calls,
+  sum(inner_p256verify_txs) AS p256verify_txs
+FROM block_metrics;`
+};
+
+let currentLimit = 512;
+let latestManifest = null;
+let latestBlocks = [];
+let duckDB = null;
+let duckConn = null;
+let duckDBInitPromise = null;
+let sqlRunning = false;
+let lastQueryResult = null;
+
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtBytes(n) {
+  if (n == null || isNaN(n)) return '0 B';
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 ** 3)).toFixed(2) + ' GiB';
+  if (n >= 1024 * 1024) return (n / (1024 ** 2)).toFixed(2) + ' MiB';
+  if (n >= 1024) return (n / 1024).toFixed(1) + ' KiB';
+  return Math.round(n) + ' B';
+}
+
+function fmtNum(n) {
+  return Number(n || 0).toLocaleString();
+}
+
+function percentile(sorted, p) {
+  if (!sorted.length) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length - 1) * p)));
+  return sorted[idx];
+}
+
+async function fetchAllManifestFiles() {
+  let files = [];
+  let cursor = '';
+  let lastPage = null;
+  for (let i = 0; i < 20; i++) {
+    const url = '/api/v1/analytics/manifest?limit=2000' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('Manifest request failed: HTTP ' + res.status);
+    const body = await res.json();
+    lastPage = body.data;
+    if (lastPage && Array.isArray(lastPage.files)) {
+      files = files.concat(lastPage.files);
+    }
+    if (!lastPage || !lastPage.next_cursor) break;
+    cursor = lastPage.next_cursor;
+  }
+  return { page: lastPage, files };
+}
+
+function renderManifest(page, files) {
+  if (!page) return;
+  const l1 = files.filter(f => f.level === 1).length;
+  const l0 = files.filter(f => f.level === 0).length;
+  const bpr = page.total_rows > 0 ? Math.round(page.total_bytes / page.total_rows) : 0;
+
+  document.getElementById('stat-total-rows').textContent = fmtNum(page.total_rows);
+  document.getElementById('stat-hot-rows').textContent = `+ ${fmtNum(page.hot_blocks)} hot (unflushed)`;
+  document.getElementById('stat-total-files').textContent = fmtNum(page.total_files);
+  document.getElementById('stat-file-levels').textContent = `L1: ${l1} · L0: ${l0} (RG=${page.row_group_size})`;
+  document.getElementById('stat-total-bytes').textContent = fmtBytes(page.total_bytes);
+  document.getElementById('stat-bytes-per-row').textContent = `${fmtNum(bpr)} B / block (Zstd)`;
+  document.getElementById('stat-generation').textContent = 'v' + page.generation;
+
+  const tbody = document.querySelector('#manifest-files-table tbody');
+  if (!files.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-center text-body-secondary">No finalized Parquet files flushed yet (serving live hot buffer).</td></tr>';
+  } else {
+    const recent = files.slice(-50).reverse();
+    tbody.innerHTML = recent.map(f => {
+      const url = `/api/v1/analytics/files/${encodeURIComponent(f.file_id)}.parquet`;
+      const lvlBadge = f.level === 1
+        ? '<span class="badge text-bg-primary">L1</span>'
+        : '<span class="badge text-bg-info">L0</span>';
+      return `<tr>
+        <td class="font-monospace">${f.file_id}</td>
+        <td>${lvlBadge}</td>
+        <td>${fmtNum(f.min_slot)} .. ${fmtNum(f.max_slot)}</td>
+        <td>${fmtNum(f.row_count)}</td>
+        <td>${f.row_groups}</td>
+        <td>${fmtBytes(f.size_bytes)}</td>
+        <td><a href="${url}" target="_blank" rel="noopener">parquet</a></td>
+      </tr>`;
+    }).join('');
+  }
+
+  const origin = window.location.origin;
+  const snippetEl = document.getElementById('duckdb-cli-snippet');
+  if (files.length > 0) {
+    const sample = files.slice(-4).map(f => `'${origin}/api/v1/analytics/files/${f.file_id}.parquet'`).join(',\n  ');
+    snippetEl.textContent = `duckdb -c "SELECT count(*) AS blocks, round(avg(rlp_block_bytes)) AS avg_rlp, max(rlp_block_bytes) AS max_rlp FROM read_parquet([\n  ${sample}\n], union_by_name=true);"`;
+  } else {
+    snippetEl.textContent = `curl -s "${origin}/api/v1/analytics/blocks?limit=100" | jq '.data.blocks | length'`;
+  }
+}
+
+function drawDualSeriesChart(canvasId, tooltipId, rows, primaryFn, secondaryFn, labels, unitFormatter) {
+  const canvas = document.getElementById(canvasId);
+  const tooltip = document.getElementById(tooltipId);
+  const dpr = window.devicePixelRatio || 1;
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const cssW = Math.max(260, Math.floor(rect.width - 16));
+  const cssH = 190;
+  canvas.width = cssW * dpr;
+  canvas.height = cssH * dpr;
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const cs = getComputedStyle(document.body);
+  const textColor = cs.getPropertyValue('--bs-secondary-color').trim() || '#888';
+  const gridColor = cs.getPropertyValue('--bs-border-color').trim() || 'rgba(128,128,128,0.25)';
+
+  ctx.clearRect(0, 0, cssW, cssH);
+  if (!rows.length) {
+    ctx.fillStyle = textColor;
+    ctx.font = '12px sans-serif';
+    ctx.fillText('No indexed blocks yet in this window', 14, cssH / 2);
+    return;
+  }
+
+  const pad = { left: 56, right: 12, top: 12, bottom: 24 };
+  const plotW = cssW - pad.left - pad.right;
+  const plotH = cssH - pad.top - pad.bottom;
+
+  let maxVal = 1;
+  for (const r of rows) {
+    maxVal = Math.max(maxVal, primaryFn(r), secondaryFn(r));
+  }
+  maxVal *= 1.08;
+
+  /* Grid and Y axis labels */
+  ctx.strokeStyle = gridColor;
+  ctx.lineWidth = 1;
+  ctx.fillStyle = textColor;
+  ctx.font = '10px monospace';
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i++) {
+    const frac = i / 4;
+    const y = pad.top + plotH * (1 - frac);
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y);
+    ctx.lineTo(cssW - pad.right, y);
+    ctx.stroke();
+    ctx.fillText(unitFormatter(maxVal * frac), pad.left - 6, y + 3);
+  }
+
+  /* X axis labels */
+  ctx.textAlign = 'left';
+  ctx.fillText('slot ' + rows[0].slot, pad.left, cssH - 6);
+  ctx.textAlign = 'right';
+  ctx.fillText('slot ' + rows[rows.length - 1].slot, cssW - pad.right, cssH - 6);
+
+  const xOf = (i) => pad.left + (rows.length === 1 ? plotW / 2 : (i / (rows.length - 1)) * plotW);
+  const yOf = (v) => pad.top + plotH * (1 - Math.min(1, v / maxVal));
+
+  /* Primary area and line */
+  ctx.beginPath();
+  rows.forEach((r, i) => {
+    const x = xOf(i), y = yOf(primaryFn(r));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#0d6efd';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.lineTo(xOf(rows.length - 1), pad.top + plotH);
+  ctx.lineTo(xOf(0), pad.top + plotH);
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(13, 110, 253, 0.14)';
+  ctx.fill();
+
+  /* Secondary line */
+  ctx.beginPath();
+  rows.forEach((r, i) => {
+    const x = xOf(i), y = yOf(secondaryFn(r));
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = '#fd7e14';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+
+  canvas.onmousemove = (ev) => {
+    const b = canvas.getBoundingClientRect();
+    const mx = ev.clientX - b.left;
+    const frac = Math.min(1, Math.max(0, (mx - pad.left) / plotW));
+    const idx = Math.round(frac * (rows.length - 1));
+    const r = rows[idx];
+    if (!r) return;
+    tooltip.innerHTML = `<strong>Slot ${r.slot}</strong> (blk ${r.block_number})<br>` +
+      `${labels[0]}: ${unitFormatter(primaryFn(r))}<br>` +
+      `${labels[1]}: ${unitFormatter(secondaryFn(r))}`;
+    tooltip.classList.remove('d-none');
+    tooltip.style.left = Math.min(cssW - 180, Math.max(8, mx + 10)) + 'px';
+    tooltip.style.top = '8px';
+  };
+  canvas.onmouseleave = () => tooltip.classList.add('d-none');
+}
+
+function renderCharts(rows) {
+  latestBlocks = rows;
+  const rlpSorted = rows.map(r => r.rlp_block_bytes || 0).sort((a, b) => a - b);
+  const gasSorted = rows.map(r => r.gas_used || 0).sort((a, b) => a - b);
+  document.getElementById('chart-size-summary').textContent = rows.length
+    ? `p50 ${fmtBytes(percentile(rlpSorted, 0.5))} · p95 ${fmtBytes(percentile(rlpSorted, 0.95))} · max ${fmtBytes(rlpSorted[rlpSorted.length - 1])}`
+    : 'No blocks';
+  document.getElementById('chart-gas-summary').textContent = rows.length
+    ? `p50 ${(percentile(gasSorted, 0.5) / 1e6).toFixed(2)}M · max ${(gasSorted[gasSorted.length - 1] / 1e6).toFixed(2)}M`
+    : 'No blocks';
+
+  drawDualSeriesChart(
+    'chart-block-size', 'tooltip-block-size', rows,
+    r => r.rlp_block_bytes || 0,
+    r => r.tx_bytes || 0,
+    ['RLP Block', 'Tx Bytes'],
+    fmtBytes
+  );
+  drawDualSeriesChart(
+    'chart-gas', 'tooltip-gas', rows,
+    r => r.gas_used || 0,
+    r => r.floor_bound_gas || 0,
+    ['Gas Used', 'Floor Gas'],
+    v => (v / 1e6).toFixed(1) + 'M'
+  );
+
+  let totalTxs = 0, totalBlobs = 0, frameTxs = 0, witnessBytes = 0, ecCalls = 0, p256Calls = 0;
+  for (const r of rows) {
+    totalTxs += r.tx_count || 0;
+    totalBlobs += r.blob_count || 0;
+    frameTxs += r.frame_tx_count || 0;
+    witnessBytes += r.witness_bytes || 0;
+    ecCalls += r.inner_ecrecover_calls || 0;
+    p256Calls += r.inner_p256verify_calls || 0;
+  }
+  document.getElementById('sum-blocks').textContent = fmtNum(rows.length);
+  document.getElementById('sum-txs-blobs').textContent = `${fmtNum(totalTxs)} / ${fmtNum(totalBlobs)}`;
+  document.getElementById('sum-frames').textContent = `${fmtNum(frameTxs)} / ${fmtBytes(witnessBytes)}`;
+  document.getElementById('sum-precompiles').textContent = `${fmtNum(ecCalls)} / ${fmtNum(p256Calls)}`;
+}
+
+async function refreshDashboard() {
+  try {
+    const [mData, bRes] = await Promise.all([
+      fetchAllManifestFiles(),
+      fetch(`/api/v1/analytics/blocks?limit=${currentLimit}`),
+    ]);
+    latestManifest = mData;
+    renderManifest(mData.page, mData.files);
+    if (bRes.ok) {
+      const bBody = await bRes.json();
+      renderCharts((bBody.data && bBody.data.blocks) || []);
+    }
+  } catch (err) {
+    console.error('Analytics dashboard refresh failed:', err);
+  }
+}
+
+/* Lazy Opt-In DuckDB-WASM SQL Engine (single-threaded EH bundle, zero COOP/COEP) */
+async function ensureDuckDB() {
+  if (duckDB && duckConn) return;
+  if (duckDBInitPromise) return duckDBInitPromise;
+
+  const statusEl = document.getElementById('duckdb-status');
+  statusEl.className = 'badge text-bg-warning';
+  statusEl.textContent = 'Loading DuckDB-WASM...';
+
+  duckDBInitPromise = (async () => {
+    try {
+      const duckdb = await import(DUCKDB_ESM_URL);
+      let bundle;
+      if (DUCKDB_ESM_URL.includes('cdn.jsdelivr.net')) {
+        const bundles = duckdb.getJsDelivrBundles();
+        bundle = bundles.eh || await duckdb.selectBundle(bundles);
+      } else {
+        const base = DUCKDB_ESM_URL.replace(/\/[^/]*$/, '');
+        bundle = {
+          mainModule: `${base}/duckdb-eh.wasm`,
+          mainWorker: `${base}/duckdb-browser-eh.worker.js`,
+          pthreadWorker: null
+        };
+      }
+      const workerBlob = new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], { type: 'text/javascript' });
+      const workerUrl = URL.createObjectURL(workerBlob);
+      const worker = new Worker(workerUrl);
+      const logger = new duckdb.ConsoleLogger(duckdb.LogLevel.WARNING);
+      const db = new duckdb.AsyncDuckDB(logger, worker);
+      await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
+      URL.revokeObjectURL(workerUrl);
+
+      const conn = await db.connect();
+      duckDB = { mod: duckdb, db };
+      duckConn = conn;
+      statusEl.className = 'badge text-bg-success';
+      statusEl.textContent = 'DuckDB-WASM ready';
+    } catch (err) {
+      duckDBInitPromise = null;
+      statusEl.className = 'badge text-bg-danger';
+      statusEl.textContent = 'Load failed';
+      throw err;
+    }
+  })();
+
+  return duckDBInitPromise;
+}
+
+async function syncDuckDBView() {
+  const { mod, db } = duckDB;
+  const scopeVal = document.getElementById('duckdb-file-scope').value;
+  const mData = await fetchAllManifestFiles();
+  latestManifest = mData;
+  renderManifest(mData.page, mData.files);
+
+  let selectedFiles = mData.files;
+  if (scopeVal !== 'all') {
+    const n = parseInt(scopeVal, 10) || 8;
+    selectedFiles = mData.files.slice(-n);
+  } else if (selectedFiles.length > 24) {
+    const proceed = window.confirm(`Scanning all ${selectedFiles.length} Parquet files will issue Range requests for each file footer. Continue?`);
+    if (!proceed) {
+      selectedFiles = selectedFiles.slice(-16);
+    }
+  }
+
+  const origin = window.location.origin;
+  const parquetUrls = [];
+  let maxColdSlot = 0;
+  for (const f of selectedFiles) {
+    if (f.max_slot > maxColdSlot) maxColdSlot = f.max_slot;
+    const url = `${origin}/api/v1/analytics/files/${encodeURIComponent(f.file_id)}.parquet`;
+    const virtualName = `${f.file_id}.parquet`;
+    await db.registerFileURL(virtualName, url, mod.DuckDBDataProtocol.HTTP, false);
+    parquetUrls.push(virtualName);
+  }
+
+  /* Fetch newest blocks and keep only rows strictly above maxColdSlot so cold and hot sets are disjoint
+     (allowing DuckDB to push predicates directly into read_parquet row-group statistics). */
+  const hotRes = await fetch('/api/v1/analytics/blocks?limit=8192');
+  const hotBody = hotRes.ok ? await hotRes.json() : null;
+  const allRecent = (hotBody && hotBody.data && hotBody.data.blocks) || [];
+  const hotRows = parquetUrls.length > 0
+    ? allRecent.filter(r => (r.slot || 0) > maxColdSlot)
+    : allRecent;
+
+  await duckConn.query('DROP VIEW IF EXISTS block_metrics; DROP TABLE IF EXISTS block_metrics_hot;');
+  await duckConn.query(`CREATE TABLE block_metrics_hot (
+    slot UBIGINT, epoch UBIGINT, block_uid UBIGINT, block_number UBIGINT,
+    timestamp UBIGINT, block_root VARCHAR, block_hash VARCHAR,
+    gas_used UBIGINT, gas_limit UBIGINT, base_fee_per_gas UBIGINT,
+    tx_count UINTEGER, blob_count UINTEGER, total_tx_receipt_gas UBIGINT,
+    rlp_block_bytes UBIGINT, tx_bytes UBIGINT,
+    frame_tx_count UINTEGER, frame_data_bytes UBIGINT, witness_bytes UBIGINT,
+    floor_bound_tx_count UINTEGER, floor_bound_gas UBIGINT, frame_floor_waste_gas UBIGINT,
+    frame_sig_secp256k1 UINTEGER, frame_sig_p256 UINTEGER, frame_sig_arbitrary UINTEGER,
+    inner_ecrecover_calls UINTEGER, inner_ecrecover_txs UINTEGER,
+    inner_p256verify_calls UINTEGER, inner_p256verify_txs UINTEGER,
+    traces_available BOOLEAN, meta_network_name VARCHAR, slot_start_date_time TIMESTAMP
+  );`);
+
+  if (hotRows.length > 0) {
+    await db.registerFileText('hot_rows.json', JSON.stringify(hotRows));
+    await duckConn.query(`INSERT INTO block_metrics_hot BY NAME SELECT * FROM read_json_auto('hot_rows.json');`);
+  }
+
+  if (parquetUrls.length > 0) {
+    const listSQL = parquetUrls.map(n => `'${n.replace(/'/g, "''")}'`).join(', ');
+    if (hotRows.length > 0) {
+      await duckConn.query(`
+        CREATE VIEW block_metrics AS
+        SELECT * FROM read_parquet([${listSQL}], union_by_name=true)
+        UNION ALL BY NAME
+        SELECT * FROM block_metrics_hot;
+      `);
+    } else {
+      await duckConn.query(`
+        CREATE VIEW block_metrics AS
+        SELECT * FROM read_parquet([${listSQL}], union_by_name=true);
+      `);
+    }
+  } else {
+    await duckConn.query(`CREATE VIEW block_metrics AS SELECT * FROM block_metrics_hot;`);
+  }
+
+  return { coldFileCount: parquetUrls.length, hotRowCount: hotRows.length };
+}
+
+function setSQLControlsDisabled(disabled) {
+  document.getElementById('btn-run-sql').disabled = disabled;
+  document.querySelectorAll('.sql-preset').forEach(b => { b.disabled = disabled; });
+}
+
+async function runSQL() {
+  if (sqlRunning) return;
+  const errEl = document.getElementById('sql-error');
+  const metaEl = document.getElementById('sql-meta');
+  const wrapEl = document.getElementById('sql-results-wrap');
+  const csvBtn = document.getElementById('btn-export-csv');
+  const sql = document.getElementById('sql-editor').value.trim();
+
+  errEl.classList.add('d-none');
+  if (!sql) return;
+
+  sqlRunning = true;
+  setSQLControlsDisabled(true);
+  try {
+    await ensureDuckDB();
+    const t0 = performance.now();
+    const { coldFileCount, hotRowCount } = await syncDuckDBView();
+    const tView = performance.now();
+    const arrowTable = await duckConn.query(sql);
+    const tQuery = performance.now();
+
+    const cols = arrowTable.schema.fields.map(f => f.name);
+    const rows = arrowTable.toArray().map(r => {
+      const obj = {};
+      for (const c of cols) {
+        const v = r[c];
+        obj[c] = typeof v === 'bigint' ? v.toString() : v;
+      }
+      return obj;
+    });
+    lastQueryResult = { cols, rows };
+
+    const thead = document.querySelector('#sql-results-table thead');
+    const tbody = document.querySelector('#sql-results-table tbody');
+    thead.innerHTML = '<tr>' + cols.map(c => `<th>${escHtml(c)}</th>`).join('') + '</tr>';
+    tbody.innerHTML = rows.slice(0, 500).map(r =>
+      '<tr>' + cols.map(c => {
+        const val = r[c] == null ? '' : String(r[c]);
+        if (c === 'slot' && /^\d+$/.test(val)) {
+          return `<td><a href="/slot/${val}">${val}</a></td>`;
+        }
+        return `<td>${escHtml(val)}</td>`;
+      }).join('') + '</tr>'
+    ).join('');
+
+    wrapEl.classList.remove('d-none');
+    csvBtn.classList.toggle('d-none', rows.length === 0);
+    metaEl.textContent = `${rows.length} rows in ${(tQuery - tView).toFixed(1)} ms (view setup ${(tView - t0).toFixed(0)} ms · ${coldFileCount} Parquet files + ${hotRowCount} hot rows)`;
+  } catch (err) {
+    errEl.textContent = String(err.message || err);
+    errEl.classList.remove('d-none');
+  } finally {
+    sqlRunning = false;
+    setSQLControlsDisabled(false);
+  }
+}
+
+document.querySelectorAll('.window-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.window-btn').forEach(b => {
+      b.classList.remove('btn-primary');
+      b.classList.add('btn-outline-primary');
+    });
+    btn.classList.remove('btn-outline-primary');
+    btn.classList.add('btn-primary');
+    currentLimit = parseInt(btn.dataset.limit, 10) || 512;
+    refreshDashboard();
+  });
+});
+
+document.getElementById('btn-refresh-charts').addEventListener('click', refreshDashboard);
+document.getElementById('btn-run-sql').addEventListener('click', runSQL);
+
+document.querySelectorAll('.sql-preset').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const q = SQL_PRESETS[btn.dataset.preset];
+    if (q) {
+      document.getElementById('sql-editor').value = q;
+      runSQL();
+    }
+  });
+});
+
+document.getElementById('btn-export-csv').addEventListener('click', () => {
+  if (!lastQueryResult || !lastQueryResult.cols.length) return;
+  const { cols, rows } = lastQueryResult;
+  const esc = v => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [cols.join(','), ...rows.map(r => cols.map(c => esc(r[c])).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'dora_block_metrics.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+document.getElementById('btn-copy-cli').addEventListener('click', () => {
+  const txt = document.getElementById('duckdb-cli-snippet').textContent;
+  navigator.clipboard?.writeText(txt);
+});
+
+window.addEventListener('resize', () => {
+  if (latestBlocks.length) renderCharts(latestBlocks);
+});
+
+refreshDashboard();
+</script>
+{{ end }}
+
+{{ define "css" }}
+<style>
+  .analytics-chart-wrap {
+    background: var(--bs-body-bg);
+    min-height: 208px;
+  }
+  .analytics-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: var(--bs-dark-bg-subtle, rgba(20, 20, 24, 0.92));
+    color: var(--bs-body-color);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.75rem;
+    line-height: 1.35;
+    z-index: 10;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  }
+</style>
+{{ end }}
