@@ -2,32 +2,62 @@ package txindexer
 
 import (
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/ethpandaops/dora/analytics"
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
+	"github.com/ethpandaops/dora/indexer/execution"
 	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/spamoor/txtypes"
 )
+
+func resolveAnalyticsNetworkName(indexerCtx *execution.IndexerCtx) string {
+	if utils.Config != nil {
+		if n := strings.TrimSpace(utils.Config.Analytics.NetworkName); n != "" {
+			return n
+		}
+		if n := strings.TrimSpace(utils.Config.Xatu.NetworkName); n != "" {
+			return n
+		}
+	}
+	if indexerCtx != nil && indexerCtx.ChainState != nil {
+		if specs := indexerCtx.ChainState.GetSpecs(); specs != nil && strings.TrimSpace(specs.ConfigName) != "" {
+			return strings.TrimSpace(specs.ConfigName)
+		}
+	}
+	if utils.Config != nil {
+		if n := strings.TrimSpace(utils.Config.Chain.DisplayName); n != "" {
+			return n
+		}
+	}
+	return ""
+}
 
 // newBlockMetricsRow initializes a columnar BlockMetricsRow for a block being indexed.
 func newBlockMetricsRow(ref *BlockRef, epoch uint64, data *blockData, tracesFetched bool) *analytics.BlockMetricsRow {
 	if ref == nil || data == nil {
 		return nil
 	}
+	var slotStart time.Time
+	if data.Timestamp > 0 {
+		slotStart = time.Unix(int64(data.Timestamp), 0).UTC()
+	}
 	return &analytics.BlockMetricsRow{
-		Slot:            uint64(ref.Slot),
-		Epoch:           epoch,
-		BlockUID:        ref.BlockUID,
-		BlockNumber:     data.BlockNumber,
-		Timestamp:       data.Timestamp,
-		BlockRoot:       fmt.Sprintf("0x%x", ref.BlockRoot),
-		BlockHash:       data.BlockHash.Hex(),
-		GasUsed:         data.GasUsed,
-		GasLimit:        data.GasLimit,
-		BaseFeePerGas:   data.BaseFeePerGas,
-		RLPBlockBytes:   data.RLPBlockBytes,
-		TxBytes:         data.TxBytes,
-		TracesAvailable: tracesFetched,
+		Slot:              uint64(ref.Slot),
+		Epoch:             epoch,
+		BlockUID:          ref.BlockUID,
+		BlockNumber:       data.BlockNumber,
+		Timestamp:         data.Timestamp,
+		BlockRoot:         fmt.Sprintf("0x%x", ref.BlockRoot),
+		BlockHash:         data.BlockHash.Hex(),
+		GasUsed:           data.GasUsed,
+		GasLimit:          data.GasLimit,
+		BaseFeePerGas:     data.BaseFeePerGas,
+		RLPBlockBytes:     data.RLPBlockBytes,
+		TxBytes:           data.TxBytes,
+		TracesAvailable:   tracesFetched,
+		SlotStartDateTime: slotStart,
 	}
 }
 

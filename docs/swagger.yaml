@@ -44,10 +44,14 @@ definitions:
         type: integer
       inner_p256verify_txs:
         type: integer
+      meta_network_name:
+        type: string
       rlp_block_bytes:
         type: integer
       slot:
         type: integer
+      slot_start_date_time:
+        type: string
       timestamp:
         type: integer
       total_tx_receipt_gas:
@@ -108,6 +112,10 @@ definitions:
       hot_max_slot:
         type: integer
       hot_min_slot:
+        type: integer
+      l0_files:
+        type: integer
+      l1_files:
         type: integer
       manifest_key:
         type: string
@@ -2657,6 +2665,56 @@ paths:
               type: string
             type: object
       summary: Get columnar block analytics for a slot range
+      tags:
+      - Analytics
+  /v1/analytics/files/{fileID}.parquet:
+    get:
+      description: Serves an immutable Parquet file from Dora's manifest allowlist
+        (including files inside the GC grace window) with full RFC 7233 Range and
+        HEAD support.
+      operationId: getAnalyticsFile
+      parameters:
+      - description: Immutable file ID from /api/v1/analytics/manifest
+        in: path
+        name: fileID
+        required: true
+        type: string
+      produces:
+      - application/vnd.apache.parquet
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "206":
+          description: Partial Content
+          schema:
+            type: file
+        "400":
+          description: Invalid file ID
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: File not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "416":
+          description: Requested range not satisfiable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Analytics store not enabled or busy
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Stream or HTTP-Range-read a published Parquet analytics file
       tags:
       - Analytics
   /v1/analytics/manifest:

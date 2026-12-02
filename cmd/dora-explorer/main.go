@@ -293,6 +293,7 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/tokens", handlers.Tokens).Methods("GET")
 	router.HandleFunc("/token/{address}", handlers.Token).Methods("GET")
 	router.HandleFunc("/mev/blocks", handlers.MevBlocks).Methods("GET")
+	router.HandleFunc("/analytics", handlers.Analytics).Methods("GET")
 
 	router.HandleFunc("/search", handlers.Search).Methods("GET")
 	router.HandleFunc("/search/{type}", handlers.SearchAhead).Methods("GET")
@@ -446,6 +447,7 @@ func startApi(router *mux.Router) {
 		// Analytics APIs (columnar Parquet store)
 		{"/v1/analytics/blocks", api.APIAnalyticsBlocksV1, []string{"GET", "OPTIONS"}, 2},
 		{"/v1/analytics/manifest", api.APIAnalyticsManifestV1, []string{"GET", "OPTIONS"}, 1},
+		{"/v1/analytics/files/{fileID}.parquet", api.APIAnalyticsFileV1, []string{"GET", "HEAD", "OPTIONS"}, 1},
 
 		// Client APIs
 		{"/v1/clients/execution", api.APIExecutionClients, []string{"GET", "OPTIONS"}, 1},

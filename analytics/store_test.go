@@ -778,3 +778,83 @@ func TestRowByRowFinalityOrphanAtMissedSlotAndPartialShutdownFlush(t *testing.T)
 		t.Fatalf("slot 19 after partial flush = (%+v, %v), want BlockNumber=119", got19, err)
 	}
 }
+
+// legacyBlockMetricsRowV1 mirrors the schema before MetaNetworkName and SlotStartDateTime
+// were appended, proving historical Parquet files decode cleanly without migration.
+type legacyBlockMetricsRowV1 struct {
+	Slot                 uint64 `parquet:"slot,zstd"`
+	Epoch                uint64 `parquet:"epoch,zstd"`
+	BlockUID             uint64 `parquet:"block_uid,zstd"`
+	BlockNumber          uint64 `parquet:"block_number,zstd"`
+	Timestamp            uint64 `parquet:"timestamp,zstd"`
+	BlockRoot            string `parquet:"block_root,zstd"`
+	BlockHash            string `parquet:"block_hash,zstd"`
+	GasUsed              uint64 `parquet:"gas_used,zstd"`
+	GasLimit             uint64 `parquet:"gas_limit,zstd"`
+	BaseFeePerGas        uint64 `parquet:"base_fee_per_gas,zstd"`
+	TxCount              uint32 `parquet:"tx_count,zstd"`
+	BlobCount            uint32 `parquet:"blob_count,zstd"`
+	TotalTxReceiptGas    uint64 `parquet:"total_tx_receipt_gas,zstd"`
+	RLPBlockBytes        uint64 `parquet:"rlp_block_bytes,zstd"`
+	TxBytes              uint64 `parquet:"tx_bytes,zstd"`
+	FrameTxCount         uint32 `parquet:"frame_tx_count,zstd"`
+	FrameDataBytes       uint64 `parquet:"frame_data_bytes,zstd"`
+	WitnessBytes         uint64 `parquet:"witness_bytes,zstd"`
+	FloorBoundTxCount    uint32 `parquet:"floor_bound_tx_count,zstd"`
+	FloorBoundGas        uint64 `parquet:"floor_bound_gas,zstd"`
+	FrameFloorWasteGas   uint64 `parquet:"frame_floor_waste_gas,zstd"`
+	FrameSigSecp256k1    uint32 `parquet:"frame_sig_secp256k1,zstd"`
+	FrameSigP256         uint32 `parquet:"frame_sig_p256,zstd"`
+	FrameSigArbitrary    uint32 `parquet:"frame_sig_arbitrary,zstd"`
+	InnerEcRecoverCalls  uint32 `parquet:"inner_ecrecover_calls,zstd"`
+	InnerEcRecoverTxs    uint32 `parquet:"inner_ecrecover_txs,zstd"`
+	InnerP256VerifyCalls uint32 `parquet:"inner_p256verify_calls,zstd"`
+	InnerP256VerifyTxs   uint32 `parquet:"inner_p256verify_txs,zstd"`
+	TracesAvailable      bool   `parquet:"traces_available,zstd"`
+}
+
+func (r legacyBlockMetricsRowV1) RowSlot() uint64 { return r.Slot }
+func (r legacyBlockMetricsRowV1) RowUID() uint64  { return r.BlockUID }
+
+func TestParquetSchemaEvolutionBackwardCompatibility(t *testing.T) {
+	ctx := context.Background()
+	backend, err := NewLocalStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalStore: %v", err)
+	}
+
+	v1Rows := []legacyBlockMetricsRowV1{
+		{Slot: 10, BlockUID: (10 << 16) | 1, BlockNumber: 100, RLPBlockBytes: 50_000, TxCount: 12, TracesAvailable: true},
+		{Slot: 11, BlockUID: (11 << 16) | 1, BlockNumber: 101, RLPBlockBytes: 60_000, TxCount: 15, TracesAvailable: false},
+	}
+	raw, rgCount, err := EncodeParquet(v1Rows, 1)
+	if err != nil || rgCount != 2 {
+		t.Fatalf("EncodeParquet(v1) = (rg=%d, err=%v), want (2, nil)", rgCount, err)
+	}
+
+	// 1. Full DecodeParquet[BlockMetricsRow] converts V1 cleanly.
+	decoded, err := DecodeParquet[BlockMetricsRow](raw)
+	if err != nil {
+		t.Fatalf("DecodeParquet[BlockMetricsRow] on V1 file failed: %v", err)
+	}
+	if len(decoded) != 2 || decoded[0].RLPBlockBytes != 50_000 || decoded[1].RLPBlockBytes != 60_000 || decoded[0].MetaNetworkName != "" {
+		t.Fatalf("unexpected converted rows: %+v", decoded)
+	}
+
+	// 2. Range ReadParquetRowGroup[BlockMetricsRow] converts V1 cleanly.
+	key := "block_metrics/data/legacy_v1.parquet"
+	if _, err := backend.Put(ctx, key, raw, "application/vnd.apache.parquet"); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	footer, err := ReadParquetFooter(ctx, backend, key, int64(len(raw)))
+	if err != nil {
+		t.Fatalf("ReadParquetFooter: %v", err)
+	}
+	rg1, err := ReadParquetRowGroup[BlockMetricsRow](ctx, backend, key, footer, 1)
+	if err != nil {
+		t.Fatalf("ReadParquetRowGroup[BlockMetricsRow] on V1 file failed: %v", err)
+	}
+	if len(rg1) != 1 || rg1[0].Slot != 11 || rg1[0].RLPBlockBytes != 60_000 {
+		t.Fatalf("unexpected converted rg1: %+v", rg1)
+	}
+}

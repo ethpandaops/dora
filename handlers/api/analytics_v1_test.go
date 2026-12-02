@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/ethpandaops/dora/analytics"
+	"github.com/gorilla/mux"
 )
 
 func TestBuildAPISlotExecMetricsFromAnalyticsRow(t *testing.T) {
@@ -225,5 +227,131 @@ func TestAnalyticsAPIEndpoints(t *testing.T) {
 	APIAnalyticsManifestV1(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/manifest?cursor=not-a-cursor", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad cursor status = %d, want 400", rec.Code)
+	}
+}
+
+func TestAnalyticsFileRangeEndpointAndGracePeriod(t *testing.T) {
+	prev := analytics.GetGlobalStore()
+	defer func() { analytics.SetGlobalStore(prev) }()
+
+	backend, err := analytics.NewLocalStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalStore: %v", err)
+	}
+	store, err := analytics.NewStore(backend, analytics.StoreOptions{
+		ChunkSize:          8,
+		CompactTargetSlots: 16,
+		RowGroupSize:       4,
+		GCGracePeriod:      10 * time.Minute,
+		FinalizedSlotFn:    func() uint64 { return 15 },
+	})
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	for s := uint64(0); s < 16; s++ {
+		store.RecordBlockMetrics(analytics.BlockMetricsRow{
+			Slot:            s,
+			BlockUID:        (s << 16) | 1,
+			BlockNumber:     100 + s,
+			RLPBlockBytes:   12_345 + s,
+			MetaNetworkName: "kurtosis-test",
+		})
+	}
+	if flushed, err := store.FlushFinalized(context.Background()); err != nil || flushed != 2 {
+		t.Fatalf("FlushFinalized = (%d, %v), want (2, nil)", flushed, err)
+	}
+	analytics.SetGlobalStore(store)
+
+	router := mux.NewRouter()
+	router.HandleFunc("/api/v1/analytics/files/{fileID}.parquet", APIAnalyticsFileV1).Methods(http.MethodGet, http.MethodHead)
+
+	page := store.ManifestPage(nil, nil, nil, 10)
+	l0File := page.Files[0]
+	fileURL := "/api/v1/analytics/files/" + l0File.FileID + ".parquet"
+
+	// 1. HEAD returns 200 with Accept-Ranges, exact Content-Length, ETag, immutable Cache-Control.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, fileURL, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("HEAD status = %d, want 200", rec.Code)
+	}
+	if rec.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("Accept-Ranges = %q, want bytes", rec.Header().Get("Accept-Ranges"))
+	}
+	if rec.Header().Get("ETag") != `"`+l0File.FileID+`"` {
+		t.Fatalf("ETag = %q, want %q", rec.Header().Get("ETag"), `"`+l0File.FileID+`"`)
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("HEAD returned %d body bytes, want 0", rec.Body.Len())
+	}
+
+	// 2. Leading 4-byte Range returns 206 "PAR1".
+	req := httptest.NewRequest(http.MethodGet, fileURL, nil)
+	req.Header.Set("Range", "bytes=0-3")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "PAR1" {
+		t.Fatalf("head Range = (%d, %q), want (206, PAR1)", rec.Code, rec.Body.String())
+	}
+
+	// 3. Suffix 4-byte Range returns 206 trailing "PAR1".
+	req = httptest.NewRequest(http.MethodGet, fileURL, nil)
+	req.Header.Set("Range", "bytes=-4")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "PAR1" {
+		t.Fatalf("suffix Range = (%d, %q), want (206, PAR1)", rec.Code, rec.Body.String())
+	}
+
+	// 4. Oversized suffix Range clamps cleanly to full file (RFC 7233).
+	req = httptest.NewRequest(http.MethodGet, fileURL, nil)
+	req.Header.Set("Range", "bytes=-99999999")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusPartialContent || int64(rec.Body.Len()) != l0File.SizeBytes {
+		t.Fatalf("clamped suffix Range = (%d, len=%d), want (206, %d)", rec.Code, rec.Body.Len(), l0File.SizeBytes)
+	}
+
+	// 5. Out-of-bounds Range returns 416.
+	req = httptest.NewRequest(http.MethodGet, fileURL, nil)
+	req.Header.Set("Range", "bytes=99999999-")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestedRangeNotSatisfiable {
+		t.Fatalf("OOB Range status = %d, want 416", rec.Code)
+	}
+
+	// 6. Invalid fileID returns 400; unknown valid-format fileID returns 404.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/files/bad$id.parquet", nil))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad fileID status = %d, want 400", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/analytics/files/l0_0000000000_0000000007_deadbeefcafe.parquet", nil))
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown fileID status = %d, want 404", rec.Code)
+	}
+
+	// 7. Mismatched If-Range with Range header falls back to full 200 OK without truncation.
+	req = httptest.NewRequest(http.MethodGet, fileURL, nil)
+	req.Header.Set("Range", "bytes=0-3")
+	req.Header.Set("If-Range", `"stale-etag"`)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || int64(rec.Body.Len()) != l0File.SizeBytes {
+		t.Fatalf("mismatched If-Range fallback = (%d, len=%d), want (200, %d)", rec.Code, rec.Body.Len(), l0File.SizeBytes)
+	}
+
+	// 8. After compaction moves l0File into PendingDeletes, it remains readable during GCGracePeriod!
+	if compacted, err := store.Compact(context.Background()); err != nil || compacted != 1 {
+		t.Fatalf("Compact = (%d, %v), want (1, nil)", compacted, err)
+	}
+	req = httptest.NewRequest(http.MethodGet, fileURL, nil)
+	req.Header.Set("Range", "bytes=0-3")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusPartialContent || rec.Body.String() != "PAR1" {
+		t.Fatalf("grace-period Range after compaction = (%d, %q), want (206, PAR1)", rec.Code, rec.Body.String())
 	}
 }

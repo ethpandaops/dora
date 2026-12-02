@@ -1,11 +1,19 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/ethpandaops/dora/analytics"
+	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 )
 
@@ -332,4 +340,245 @@ func APIAnalyticsManifestV1(w http.ResponseWriter, r *http.Request) {
 		logrus.WithError(err).Error("failed to encode analytics manifest response")
 		http.Error(w, `{"status": "ERROR: failed to encode response"}`, http.StatusInternalServerError)
 	}
+}
+
+var (
+	validAnalyticsFileIDRe   = regexp.MustCompile(`^l[01]_[0-9]+_[0-9]+_[0-9a-f]+$`)
+	analyticsFullDownloadSem = make(chan struct{}, 8)
+)
+
+const (
+	analyticsFileStreamWriteTimeout = 2 * time.Minute
+	maxSmallAnalyticsRangeBytes     = 4 * 1024 * 1024
+)
+
+// objectStoreReadSeeker adapts ObjectStore.OpenRange into a concurrency-safe io.ReadSeeker
+// for Go's stdlib http.ServeContent (which can spawn a background writer goroutine on
+// multi-range requests) with zero full-file heap buffering.
+type objectStoreReadSeeker struct {
+	mu           sync.Mutex
+	closed       bool
+	ctx          context.Context
+	store        *analytics.Store
+	objectKey    string
+	size         int64
+	pos          int64
+	rangeEndHint int64
+
+	rc       io.ReadCloser
+	rcPos    int64
+	rcEndPos int64
+}
+
+func (rs *objectStoreReadSeeker) Close() error {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.closed = true
+	if rs.rc != nil {
+		err := rs.rc.Close()
+		rs.rc = nil
+		return err
+	}
+	return nil
+}
+
+func (rs *objectStoreReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.closed {
+		return 0, io.ErrClosedPipe
+	}
+	var target int64
+	switch whence {
+	case io.SeekStart:
+		target = offset
+	case io.SeekCurrent:
+		target = rs.pos + offset
+	case io.SeekEnd:
+		target = rs.size + offset
+	default:
+		return 0, errors.New("invalid seek whence")
+	}
+	if target < 0 {
+		return 0, errors.New("negative seek offset")
+	}
+	if rs.rc != nil && target != rs.rcPos {
+		_ = rs.rc.Close()
+		rs.rc = nil
+	}
+	rs.pos = target
+	return rs.pos, nil
+}
+
+func (rs *objectStoreReadSeeker) Read(p []byte) (int, error) {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	if rs.closed {
+		return 0, io.ErrClosedPipe
+	}
+	for {
+		if rs.pos >= rs.size {
+			return 0, io.EOF
+		}
+		if rs.rc == nil || rs.pos != rs.rcPos || rs.pos >= rs.rcEndPos {
+			if rs.rc != nil {
+				_ = rs.rc.Close()
+				rs.rc = nil
+			}
+			end := rs.size
+			if rs.rangeEndHint > rs.pos && rs.rangeEndHint < end {
+				end = rs.rangeEndHint
+			}
+			rc, err := rs.store.OpenBlockMetricsFileRange(rs.ctx, rs.objectKey, rs.pos, end-rs.pos)
+			if err != nil {
+				return 0, err
+			}
+			if rs.closed {
+				_ = rc.Close()
+				return 0, io.ErrClosedPipe
+			}
+			rs.rc = rc
+			rs.rcPos = rs.pos
+			rs.rcEndPos = end
+		}
+		n, err := rs.rc.Read(p)
+		rs.pos += int64(n)
+		rs.rcPos += int64(n)
+		// If we hit EOF at the hint boundary before actual EOF (e.g. Range+If-Range mismatch
+		// fell back to 200 OK full-file delivery), clear the hint and continue seamlessly.
+		if err == io.EOF && rs.pos < rs.size && rs.pos == rs.rcEndPos {
+			_ = rs.rc.Close()
+			rs.rc = nil
+			rs.rangeEndHint = 0
+			if n > 0 {
+				return n, nil
+			}
+			continue
+		}
+		return n, err
+	}
+}
+
+// parseSingleRangeSpan extracts (spanBytes, exclusiveEndHint, isSmallBoundedRange)
+// for a single RFC 7233 byte range header. Returns (0, 0, false) for un-ranged,
+// multi-range, open-ended, If-Range-qualified, or malformed headers.
+func parseSingleRangeSpan(rangeHdr, ifRangeHdr string, size int64) (span int64, endHint int64, smallBounded bool) {
+	if size <= 0 || ifRangeHdr != "" || !strings.HasPrefix(rangeHdr, "bytes=") {
+		return 0, 0, false
+	}
+	spec := strings.TrimSpace(strings.TrimPrefix(rangeHdr, "bytes="))
+	if spec == "" || strings.Contains(spec, ",") {
+		return 0, 0, false
+	}
+	dash := strings.IndexByte(spec, '-')
+	if dash < 0 {
+		return 0, 0, false
+	}
+	startStr := strings.TrimSpace(spec[:dash])
+	endStr := strings.TrimSpace(spec[dash+1:])
+	if startStr == "" {
+		suffix, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil || suffix <= 0 {
+			return 0, 0, false
+		}
+		if suffix > size {
+			suffix = size
+		}
+		return suffix, size, suffix <= maxSmallAnalyticsRangeBytes
+	}
+	start, err := strconv.ParseInt(startStr, 10, 64)
+	if err != nil || start < 0 || start >= size {
+		return 0, 0, false
+	}
+	if endStr == "" {
+		span = size - start
+		return span, size, span <= maxSmallAnalyticsRangeBytes
+	}
+	end, err := strconv.ParseInt(endStr, 10, 64)
+	if err != nil || end < start {
+		return 0, 0, false
+	}
+	if end >= size {
+		end = size - 1
+	}
+	span = end - start + 1
+	return span, end + 1, span <= maxSmallAnalyticsRangeBytes
+}
+
+// APIAnalyticsFileV1 streams one immutable Parquet data file (or an RFC 7233 byte range
+// of it) from the configured ObjectStore (local FS or S3) so browser DuckDB-WASM and
+// external DuckDB/ClickHouse clients can run HTTP Range queries directly against Dora
+// without exposing S3 credentials or requiring an S3 server on local/Kurtosis setups.
+// @Summary Stream or HTTP-Range-read a published Parquet analytics file
+// @Description Serves an immutable Parquet file from Dora's manifest allowlist (including files inside the GC grace window) with full RFC 7233 Range and HEAD support.
+// @Tags Analytics
+// @Produce application/vnd.apache.parquet
+// @Param fileID path string true "Immutable file ID from /api/v1/analytics/manifest"
+// @Success 200 {file} binary
+// @Success 206 {file} binary
+// @Failure 400 {object} map[string]string "Invalid file ID"
+// @Failure 404 {object} map[string]string "File not found"
+// @Failure 416 {object} map[string]string "Requested range not satisfiable"
+// @Failure 503 {object} map[string]string "Analytics store not enabled or busy"
+// @Router /v1/analytics/files/{fileID}.parquet [get]
+// @ID getAnalyticsFile
+func APIAnalyticsFileV1(w http.ResponseWriter, r *http.Request) {
+	store := analytics.GetGlobalStore()
+	if store == nil {
+		w.Header().Set("Content-Type", "application/json")
+		http.Error(w, `{"status": "ERROR: analytics parquet store is not enabled"}`, http.StatusServiceUnavailable)
+		return
+	}
+
+	fileID := strings.TrimSuffix(mux.Vars(r)["fileID"], ".parquet")
+	if !validAnalyticsFileIDRe.MatchString(fileID) {
+		w.Header().Set("Content-Type", "application/json")
+		http.Error(w, `{"status": "ERROR: invalid analytics file id"}`, http.StatusBadRequest)
+		return
+	}
+
+	meta, ok := store.LookupBlockMetricsFile(fileID)
+	if !ok || meta.SizeBytes <= 0 {
+		w.Header().Set("Content-Type", "application/json")
+		http.Error(w, `{"status": "ERROR: analytics file not found"}`, http.StatusNotFound)
+		return
+	}
+
+	_, endHint, isSmallRange := parseSingleRangeSpan(r.Header.Get("Range"), r.Header.Get("If-Range"), meta.SizeBytes)
+
+	// Bound concurrent large/full-file/multi-range downloads so S3 egress cannot be saturated.
+	if r.Method == http.MethodGet && !isSmallRange {
+		select {
+		case analyticsFullDownloadSem <- struct{}{}:
+			defer func() { <-analyticsFullDownloadSem }()
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			http.Error(w, `{"status": "ERROR: too many concurrent full analytics file downloads; use bounded HTTP Range requests"}`, http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	// Best-effort write deadline extension when the underlying ResponseWriter supports it.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(analyticsFileStreamWriteTimeout))
+
+	w.Header().Set("Content-Type", "application/vnd.apache.parquet")
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable, no-transform")
+	w.Header().Set("ETag", `"`+meta.FileID+`"`)
+	w.Header().Set("Accept-Ranges", "bytes")
+
+	rs := &objectStoreReadSeeker{
+		ctx:          r.Context(),
+		store:        store,
+		objectKey:    meta.ObjectKey,
+		size:         meta.SizeBytes,
+		rangeEndHint: endHint,
+	}
+	defer rs.Close()
+
+	modTime := meta.CreatedAt
+	if modTime.IsZero() {
+		modTime = time.Unix(1, 0).UTC()
+	}
+	http.ServeContent(w, r, meta.FileID+".parquet", modTime, rs)
 }

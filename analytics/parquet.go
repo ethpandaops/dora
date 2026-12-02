@@ -89,7 +89,22 @@ func isRowsSorted[T Row](rows []T) bool {
 	return true
 }
 
-// DecodeParquet decodes all rows from a complete Parquet byte slice.
+// convertRowGroup adapts a Parquet row group from an older schema (missing newly appended
+// optional columns) to T's current schema via parquet.Convert. Zero overhead when schemas match.
+func convertRowGroup[T Row](rg parquet.RowGroup, sourceSchema *parquet.Schema) (parquet.RowGroup, error) {
+	targetSchema := parquet.SchemaOf(new(T))
+	if parquet.EqualNodes(targetSchema, sourceSchema) {
+		return rg, nil
+	}
+	conv, err := parquet.Convert(targetSchema, sourceSchema)
+	if err != nil {
+		return nil, fmt.Errorf("convert parquet schema: %w", err)
+	}
+	return parquet.ConvertRowGroup(rg, conv), nil
+}
+
+// DecodeParquet decodes all rows from a complete Parquet byte slice, converting older
+// compatible schemas (e.g. missing newly appended optional columns) automatically.
 // Uses parquet.OpenFile and guards against panics on corrupt or schema-incompatible payloads.
 func DecodeParquet[T Row](data []byte) (rows []T, err error) {
 	if len(data) == 0 {
@@ -108,27 +123,33 @@ func DecodeParquet[T Row](data []byte) (rows []T, err error) {
 		return nil, fmt.Errorf("open parquet file: %w", openErr)
 	}
 
-	reader := parquet.NewGenericReader[T](pf)
-	defer reader.Close()
-
-	numRows := int(reader.NumRows())
+	numRows := int(pf.NumRows())
 	if numRows == 0 {
 		return []T{}, nil
 	}
 
 	rows = make([]T, 0, numRows)
 	batch := make([]T, min(numRows, 1024))
-	for {
-		n, readErr := reader.Read(batch)
-		if n > 0 {
-			rows = append(rows, batch[:n]...)
+	for _, rg := range pf.RowGroups() {
+		convRG, convErr := convertRowGroup[T](rg, pf.Schema())
+		if convErr != nil {
+			return nil, convErr
 		}
-		if readErr == io.EOF {
-			break
+		reader := parquet.NewGenericRowGroupReader[T](convRG)
+		for {
+			n, readErr := reader.Read(batch)
+			if n > 0 {
+				rows = append(rows, batch[:n]...)
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				_ = reader.Close()
+				return nil, fmt.Errorf("read parquet rows: %w", readErr)
+			}
 		}
-		if readErr != nil {
-			return nil, fmt.Errorf("read parquet rows: %w", readErr)
-		}
+		_ = reader.Close()
 	}
 	return rows, nil
 }
@@ -341,7 +362,10 @@ func ReadParquetRowGroup[T Row](
 		return nil, fmt.Errorf("reopen parquet footer %s: %w", key, openErr)
 	}
 
-	rg := pf.RowGroups()[rgIdx]
+	rg, convErr := convertRowGroup[T](pf.RowGroups()[rgIdx], pf.Schema())
+	if convErr != nil {
+		return nil, fmt.Errorf("convert parquet row group %d in %s: %w", rgIdx, key, convErr)
+	}
 	reader := parquet.NewGenericRowGroupReader[T](rg)
 	defer reader.Close()
 

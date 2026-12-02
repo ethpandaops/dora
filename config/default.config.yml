@@ -283,6 +283,10 @@ analytics:
   # Storage backend: "s3" (inherits blockDb.s3 settings when left empty) or "local".
   engine: "s3"
   localPath: ""
+  # Optional network name override for meta_network_name (defaults to xatu.networkName or chain specs).
+  networkName: ""
+  # Optional ESM URL for the lazy opt-in DuckDB-WASM SQL console on /analytics (defaults to pinned jsDelivr CDN).
+  duckdbAssetUrl: ""
   chunkSize: 256
   compactTargetSlots: 65536
   rowGroupSize: 1024

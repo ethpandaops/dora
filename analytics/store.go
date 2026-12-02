@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,6 +21,15 @@ var globalStore atomic.Pointer[Store]
 // Safe for concurrent reads from indexers and HTTP handlers without locking.
 func GetGlobalStore() *Store {
 	return globalStore.Load()
+}
+
+// GetGlobalMetricsReader returns the active BlockMetricsReader (or nil when disabled).
+func GetGlobalMetricsReader() BlockMetricsReader {
+	store := globalStore.Load()
+	if store == nil {
+		return nil
+	}
+	return store
 }
 
 // SetGlobalStore replaces the active global analytics store (intended for startup/shutdown and tests).
@@ -200,6 +210,21 @@ func (s *Store) ChunkSize() uint64 {
 // LatestSlot returns the highest slot currently present in either the hot buffer or manifest.
 func (s *Store) LatestSlot() uint64 {
 	return s.Blocks.LatestSlot()
+}
+
+// LatestColdSlot returns the highest slot durably committed in manifest.json.
+func (s *Store) LatestColdSlot() uint64 {
+	return s.Blocks.LatestColdSlot()
+}
+
+// LookupBlockMetricsFile resolves a FileID in O(1) across active and grace-period files.
+func (s *Store) LookupBlockMetricsFile(fileID string) (DataFileMeta, bool) {
+	return s.Blocks.LookupFile(fileID)
+}
+
+// OpenBlockMetricsFileRange streams [offset, offset+length) bytes directly from object storage.
+func (s *Store) OpenBlockMetricsFileRange(ctx context.Context, objectKey string, offset, length int64) (io.ReadCloser, error) {
+	return s.Blocks.OpenFileRange(ctx, objectKey, offset, length)
 }
 
 // Start loads the persisted table manifest in O(1) (1 GET, no bucket LIST), restores any

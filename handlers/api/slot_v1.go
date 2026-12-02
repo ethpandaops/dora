@@ -232,8 +232,8 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 	data.ExecGasUsed = dbSlot.EthGasUsed
 	data.ExecBaseFeePerGas = dbSlot.EthBaseFee
 
-	if store := analytics.GetGlobalStore(); store != nil && dbSlot.BlockUid > 0 {
-		if row, err := store.GetBlockMetrics(r.Context(), dbSlot.Slot, dbSlot.BlockUid); err != nil {
+	if reader := analytics.GetGlobalMetricsReader(); reader != nil && dbSlot.BlockUid > 0 {
+		if row, err := reader.GetBlockMetrics(r.Context(), dbSlot.Slot, dbSlot.BlockUid); err != nil {
 			logrus.WithError(err).WithField("slot", dbSlot.Slot).Warn("failed to load analytics block metrics")
 		} else if row != nil {
 			data.ExecMetrics = buildAPISlotExecMetrics(row)

@@ -52,6 +52,8 @@ type ObjectStore interface {
 	GetIfChanged(ctx context.Context, key string, knownETag string) (data []byte, etag string, changed bool, err error)
 	// GetRange fetches [offset, offset+length) bytes from key via HTTP Range / ReadAt.
 	GetRange(ctx context.Context, key string, offset, length int64) ([]byte, error)
+	// OpenRange streams [offset, offset+length) bytes from key without buffering the full range in RAM.
+	OpenRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
 	List(ctx context.Context, prefix string) ([]ObjectInfo, error)
 	Close() error
@@ -214,6 +216,35 @@ func (s *LocalStore) GetRange(_ context.Context, key string, offset, length int6
 		return nil, err
 	}
 	return buf[:n], nil
+}
+
+type sectionReadCloser struct {
+	*io.SectionReader
+	io.Closer
+}
+
+func (s *LocalStore) OpenRange(_ context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if offset < 0 || length < 0 {
+		return nil, fmt.Errorf("invalid range offset=%d length=%d", offset, length)
+	}
+	if length == 0 {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+	dst, err := s.fullPath(key)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(dst)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrObjectNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sectionReadCloser{
+		SectionReader: io.NewSectionReader(f, offset, length),
+		Closer:        f,
+	}, nil
 }
 
 func (s *LocalStore) Delete(_ context.Context, key string) error {
@@ -514,6 +545,28 @@ func (s *S3Store) GetRange(ctx context.Context, key string, offset, length int64
 	s.rangeCount.Add(1)
 	s.getBytes.Add(int64(len(data)))
 	return data, nil
+}
+
+func (s *S3Store) OpenRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	if offset < 0 || length < 0 {
+		return nil, fmt.Errorf("invalid range offset=%d length=%d", offset, length)
+	}
+	if length == 0 {
+		return io.NopCloser(bytes.NewReader(nil)), nil
+	}
+
+	opts := minio.GetObjectOptions{}
+	if err := opts.SetRange(offset, offset+length-1); err != nil {
+		return nil, err
+	}
+
+	fullKey := s.fullKey(key)
+	obj, err := s.client.GetObject(ctx, s.bucket, fullKey, opts)
+	if err != nil {
+		return nil, err
+	}
+	s.rangeCount.Add(1)
+	return obj, nil
 }
 
 func (s *S3Store) Delete(ctx context.Context, key string) error {

@@ -445,6 +445,10 @@ type AnalyticsConfig struct {
 	Engine    string            `yaml:"engine" envconfig:"ANALYTICS_ENGINE"`
 	LocalPath string            `yaml:"localPath" envconfig:"ANALYTICS_LOCAL_PATH"`
 	S3        AnalyticsS3Config `yaml:"s3"`
+	// NetworkName overrides meta_network_name stored in Parquet rows (defaults to xatu.networkName or chain specs ConfigName).
+	NetworkName string `yaml:"networkName" envconfig:"ANALYTICS_NETWORK_NAME"`
+	// DuckDBAssetURL overrides the ESM module URL used by the opt-in browser DuckDB-WASM SQL workbench on /analytics.
+	DuckDBAssetURL string `yaml:"duckdbAssetUrl" envconfig:"ANALYTICS_DUCKDB_ASSET_URL"`
 	// ChunkSize is the number of slots per flushed L0 Parquet file (default 256).
 	ChunkSize uint64 `yaml:"chunkSize" envconfig:"ANALYTICS_CHUNK_SIZE"`
 	// CompactTargetSlots is the slot window size for compacted L1 Parquet files (default 65536 = ~9 days on mainnet).

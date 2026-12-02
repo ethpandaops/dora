@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strconv"
 	"strings"
@@ -150,6 +151,7 @@ type Table[T Row] struct {
 	nextSeq      uint64
 	manifest     TableManifest
 	manifestETag string
+	fileIndex    map[string]DataFileMeta
 
 	// writeMu serializes flushes, compactions, and GC manifest commits in-process.
 	writeMu sync.Mutex
@@ -242,6 +244,7 @@ func NewTable[T Row](backend ObjectStore, opts TableOptions) (*Table[T], error) 
 			Table:         opts.TableName,
 			Files:         []DataFileMeta{},
 		},
+		fileIndex:      make(map[string]DataFileMeta),
 		footerInFlight: make(map[string]*footerLoadCall),
 		footerCache:    footerCache,
 		rgInFlight:     make(map[rgCacheKey]*rgLoadCall[T]),
@@ -283,6 +286,7 @@ func (t *Table[T]) LoadManifest(ctx context.Context) error {
 			Files:         []DataFileMeta{},
 		}
 		t.manifestETag = ""
+		t.fileIndex = make(map[string]DataFileMeta)
 		t.mu.Unlock()
 		return nil
 	}
@@ -335,8 +339,57 @@ func (t *Table[T]) applyManifestBytes(key string, data []byte, etag string) erro
 	t.mu.Lock()
 	t.manifest = parsed
 	t.manifestETag = etag
+	t.fileIndex = buildFileIndex(parsed)
 	t.mu.Unlock()
 	return nil
+}
+
+func buildFileIndex(m TableManifest) map[string]DataFileMeta {
+	idx := make(map[string]DataFileMeta, len(m.Files)+len(m.PendingDeletes))
+	// Include PendingDeletes first so active Files take precedence if ever duplicated,
+	// preserving GCGracePeriod availability for in-flight HTTP Range readers.
+	for _, pd := range m.PendingDeletes {
+		if pd.FileID != "" && pd.SizeBytes > 0 {
+			idx[pd.FileID] = DataFileMeta{
+				FileID:    pd.FileID,
+				Table:     m.Table,
+				ObjectKey: pd.ObjectKey,
+				SizeBytes: pd.SizeBytes,
+				CreatedAt: pd.CreatedAt,
+			}
+		}
+	}
+	for _, f := range m.Files {
+		idx[f.FileID] = f
+	}
+	return idx
+}
+
+// LookupFile resolves a FileID in O(1) across active manifest files and files awaiting
+// delayed GC deletion (so active browser/external HTTP Range queries never 404 on compaction).
+func (t *Table[T]) LookupFile(fileID string) (DataFileMeta, bool) {
+	t.mu.RLock()
+	meta, ok := t.fileIndex[fileID]
+	t.mu.RUnlock()
+	return meta, ok
+}
+
+// OpenFileRange streams [offset, offset+length) bytes directly from the underlying ObjectStore.
+func (t *Table[T]) OpenFileRange(ctx context.Context, objectKey string, offset, length int64) (io.ReadCloser, error) {
+	return t.backend.OpenRange(ctx, objectKey, offset, length)
+}
+
+// LatestColdSlot returns the highest slot committed to a cold Parquet file in manifest.json.
+func (t *Table[T]) LatestColdSlot() uint64 {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	var latest uint64
+	for _, f := range t.manifest.Files {
+		if f.MaxSlot > latest {
+			latest = f.MaxSlot
+		}
+	}
+	return latest
 }
 
 // SaveHotBuffer checkpoints any remaining unfinalized/unflushed hot rows to
@@ -897,7 +950,10 @@ func (t *Table[T]) compactBucketLocked(ctx context.Context, files []DataFileMeta
 	pendingDeletes := make([]PendingDelete, len(ordered))
 	for i, old := range ordered {
 		pendingDeletes[i] = PendingDelete{
+			FileID:      old.FileID,
 			ObjectKey:   old.ObjectKey,
+			SizeBytes:   old.SizeBytes,
+			CreatedAt:   old.CreatedAt,
 			DeleteAfter: deleteAfter,
 		}
 	}
@@ -954,7 +1010,9 @@ func (t *Table[T]) RunGC(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	if err := t.commitManifestLocked(ctx, nil, nil, nil, deletedKeys); err != nil {
+	commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	if err := t.commitManifestLocked(commitCtx, nil, nil, nil, deletedKeys); err != nil {
 		return len(deletedKeys), fmt.Errorf("commit manifest after GC: %w", err)
 	}
 	return len(deletedKeys), nil
@@ -1044,6 +1102,7 @@ func (t *Table[T]) commitManifestLocked(
 		t.mu.Lock()
 		t.manifest = next
 		t.manifestETag = newETag
+		t.fileIndex = buildFileIndex(next)
 		t.mu.Unlock()
 
 		if pub != nil && (len(addFiles) > 0 || len(removeFiles) > 0) {
@@ -1391,11 +1450,17 @@ func (t *Table[T]) ManifestPage(minSlot, maxSlot *uint64, cursor *ManifestCursor
 	defer t.mu.RUnlock()
 
 	var totalRows, totalBytes int64
+	var l1Files, l0Files int
 	matching := make([]DataFileMeta, 0, min(len(t.manifest.Files), limit+1))
 	hasMore := false
 	for _, f := range t.manifest.Files {
 		totalRows += int64(f.RowCount)
 		totalBytes += f.SizeBytes
+		if f.Level == 1 {
+			l1Files++
+		} else {
+			l0Files++
+		}
 		if minSlot != nil && f.MaxSlot < *minSlot {
 			continue
 		}
@@ -1442,6 +1507,8 @@ func (t *Table[T]) ManifestPage(minSlot, maxSlot *uint64, cursor *ManifestCursor
 		HotMinSlot:         hotMin,
 		HotMaxSlot:         hotMax,
 		TotalFiles:         len(t.manifest.Files),
+		L1Files:            l1Files,
+		L0Files:            l0Files,
 		TotalRows:          totalRows,
 		TotalBytes:         totalBytes,
 		ReturnedFiles:      len(matching),

@@ -179,7 +179,16 @@ func (t *TxIndexer) processElBlock(ref *BlockRef) (*blockStats, error) {
 		if t.indexerCtx != nil && t.indexerCtx.ChainState != nil {
 			epoch = uint64(t.indexerCtx.ChainState.EpochOfSlot(ref.Slot))
 		}
-		data.MetricsRow = newBlockMetricsRow(ref, epoch, data, tracesFetched)
+		row := newBlockMetricsRow(ref, epoch, data, tracesFetched)
+		if row != nil {
+			row.MetaNetworkName = resolveAnalyticsNetworkName(t.indexerCtx)
+			if t.indexerCtx != nil && t.indexerCtx.ChainState != nil {
+				if gen := t.indexerCtx.ChainState.GetGenesis(); gen != nil && !gen.GenesisTime.IsZero() {
+					row.SlotStartDateTime = t.indexerCtx.ChainState.SlotToTime(ref.Slot).UTC()
+				}
+			}
+		}
+		data.MetricsRow = row
 	}
 	procCtx := newTxProcessingContext(t.ctx, client, t, ref, data)
 

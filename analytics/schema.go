@@ -60,35 +60,37 @@ type BlockNumberRow interface {
 // EIP-8141 frame/witness metrics, and inner signature precompile counts.
 // New fields can be appended in future forks without migrating historical Parquet files.
 type BlockMetricsRow struct {
-	Slot                 uint64 `parquet:"slot,zstd" json:"slot"`
-	Epoch                uint64 `parquet:"epoch,zstd" json:"epoch"`
-	BlockUID             uint64 `parquet:"block_uid,zstd" json:"block_uid"`
-	BlockNumber          uint64 `parquet:"block_number,zstd" json:"block_number"`
-	Timestamp            uint64 `parquet:"timestamp,zstd" json:"timestamp"`
-	BlockRoot            string `parquet:"block_root,zstd" json:"block_root"`
-	BlockHash            string `parquet:"block_hash,zstd" json:"block_hash"`
-	GasUsed              uint64 `parquet:"gas_used,zstd" json:"gas_used"`
-	GasLimit             uint64 `parquet:"gas_limit,zstd" json:"gas_limit"`
-	BaseFeePerGas        uint64 `parquet:"base_fee_per_gas,zstd" json:"base_fee_per_gas"`
-	TxCount              uint32 `parquet:"tx_count,zstd" json:"tx_count"`
-	BlobCount            uint32 `parquet:"blob_count,zstd" json:"blob_count"`
-	TotalTxReceiptGas    uint64 `parquet:"total_tx_receipt_gas,zstd" json:"total_tx_receipt_gas"`
-	RLPBlockBytes        uint64 `parquet:"rlp_block_bytes,zstd" json:"rlp_block_bytes"`
-	TxBytes              uint64 `parquet:"tx_bytes,zstd" json:"tx_bytes"`
-	FrameTxCount         uint32 `parquet:"frame_tx_count,zstd" json:"frame_tx_count"`
-	FrameDataBytes       uint64 `parquet:"frame_data_bytes,zstd" json:"frame_data_bytes"`
-	WitnessBytes         uint64 `parquet:"witness_bytes,zstd" json:"witness_bytes"`
-	FloorBoundTxCount    uint32 `parquet:"floor_bound_tx_count,zstd" json:"floor_bound_tx_count"`
-	FloorBoundGas        uint64 `parquet:"floor_bound_gas,zstd" json:"floor_bound_gas"`
-	FrameFloorWasteGas   uint64 `parquet:"frame_floor_waste_gas,zstd" json:"frame_floor_waste_gas"`
-	FrameSigSecp256k1    uint32 `parquet:"frame_sig_secp256k1,zstd" json:"frame_sig_secp256k1"`
-	FrameSigP256         uint32 `parquet:"frame_sig_p256,zstd" json:"frame_sig_p256"`
-	FrameSigArbitrary    uint32 `parquet:"frame_sig_arbitrary,zstd" json:"frame_sig_arbitrary"`
-	InnerEcRecoverCalls  uint32 `parquet:"inner_ecrecover_calls,zstd" json:"inner_ecrecover_calls"`
-	InnerEcRecoverTxs    uint32 `parquet:"inner_ecrecover_txs,zstd" json:"inner_ecrecover_txs"`
-	InnerP256VerifyCalls uint32 `parquet:"inner_p256verify_calls,zstd" json:"inner_p256verify_calls"`
-	InnerP256VerifyTxs   uint32 `parquet:"inner_p256verify_txs,zstd" json:"inner_p256verify_txs"`
-	TracesAvailable      bool   `parquet:"traces_available,zstd" json:"traces_available"`
+	Slot                 uint64    `parquet:"slot,zstd" json:"slot"`
+	Epoch                uint64    `parquet:"epoch,zstd" json:"epoch"`
+	BlockUID             uint64    `parquet:"block_uid,zstd" json:"block_uid"`
+	BlockNumber          uint64    `parquet:"block_number,zstd" json:"block_number"`
+	Timestamp            uint64    `parquet:"timestamp,zstd" json:"timestamp"`
+	BlockRoot            string    `parquet:"block_root,zstd" json:"block_root"`
+	BlockHash            string    `parquet:"block_hash,zstd" json:"block_hash"`
+	GasUsed              uint64    `parquet:"gas_used,zstd" json:"gas_used"`
+	GasLimit             uint64    `parquet:"gas_limit,zstd" json:"gas_limit"`
+	BaseFeePerGas        uint64    `parquet:"base_fee_per_gas,zstd" json:"base_fee_per_gas"`
+	TxCount              uint32    `parquet:"tx_count,zstd" json:"tx_count"`
+	BlobCount            uint32    `parquet:"blob_count,zstd" json:"blob_count"`
+	TotalTxReceiptGas    uint64    `parquet:"total_tx_receipt_gas,zstd" json:"total_tx_receipt_gas"`
+	RLPBlockBytes        uint64    `parquet:"rlp_block_bytes,zstd" json:"rlp_block_bytes"`
+	TxBytes              uint64    `parquet:"tx_bytes,zstd" json:"tx_bytes"`
+	FrameTxCount         uint32    `parquet:"frame_tx_count,zstd" json:"frame_tx_count"`
+	FrameDataBytes       uint64    `parquet:"frame_data_bytes,zstd" json:"frame_data_bytes"`
+	WitnessBytes         uint64    `parquet:"witness_bytes,zstd" json:"witness_bytes"`
+	FloorBoundTxCount    uint32    `parquet:"floor_bound_tx_count,zstd" json:"floor_bound_tx_count"`
+	FloorBoundGas        uint64    `parquet:"floor_bound_gas,zstd" json:"floor_bound_gas"`
+	FrameFloorWasteGas   uint64    `parquet:"frame_floor_waste_gas,zstd" json:"frame_floor_waste_gas"`
+	FrameSigSecp256k1    uint32    `parquet:"frame_sig_secp256k1,zstd" json:"frame_sig_secp256k1"`
+	FrameSigP256         uint32    `parquet:"frame_sig_p256,zstd" json:"frame_sig_p256"`
+	FrameSigArbitrary    uint32    `parquet:"frame_sig_arbitrary,zstd" json:"frame_sig_arbitrary"`
+	InnerEcRecoverCalls  uint32    `parquet:"inner_ecrecover_calls,zstd" json:"inner_ecrecover_calls"`
+	InnerEcRecoverTxs    uint32    `parquet:"inner_ecrecover_txs,zstd" json:"inner_ecrecover_txs"`
+	InnerP256VerifyCalls uint32    `parquet:"inner_p256verify_calls,zstd" json:"inner_p256verify_calls"`
+	InnerP256VerifyTxs   uint32    `parquet:"inner_p256verify_txs,zstd" json:"inner_p256verify_txs"`
+	TracesAvailable      bool      `parquet:"traces_available,zstd" json:"traces_available"`
+	MetaNetworkName      string    `parquet:"meta_network_name,optional,zstd" json:"meta_network_name,omitempty"`
+	SlotStartDateTime    time.Time `parquet:"slot_start_date_time,timestamp(millisecond),optional,zstd" json:"slot_start_date_time,omitempty"`
 }
 
 func (r BlockMetricsRow) RowSlot() uint64        { return r.Slot }
@@ -111,9 +113,18 @@ type DataFileMeta struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+// BlockMetricsReader abstracts per-block execution analytics reads so API handlers
+// stay decoupled from the concrete storage backend (Parquet Store or Xatu ClickHouse).
+type BlockMetricsReader interface {
+	GetBlockMetrics(ctx context.Context, slot uint64, blockUID uint64) (*BlockMetricsRow, error)
+}
+
 // PendingDelete tracks a superseded immutable Parquet file waiting for its GC grace window.
 type PendingDelete struct {
+	FileID      string    `json:"file_id,omitempty"`
 	ObjectKey   string    `json:"object_key"`
+	SizeBytes   int64     `json:"size_bytes,omitempty"`
+	CreatedAt   time.Time `json:"created_at,omitempty"`
 	DeleteAfter time.Time `json:"delete_after"`
 }
 
@@ -141,6 +152,8 @@ type ManifestPage struct {
 	HotMinSlot         uint64         `json:"hot_min_slot,omitempty"`
 	HotMaxSlot         uint64         `json:"hot_max_slot,omitempty"`
 	TotalFiles         int            `json:"total_files"`
+	L1Files            int            `json:"l1_files"`
+	L0Files            int            `json:"l0_files"`
 	TotalRows          int64          `json:"total_rows"`
 	TotalBytes         int64          `json:"total_bytes"`
 	ReturnedFiles      int            `json:"returned_files"`

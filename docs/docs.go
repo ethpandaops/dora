@@ -83,6 +83,78 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/analytics/files/{fileID}.parquet": {
+            "get": {
+                "description": "Serves an immutable Parquet file from Dora's manifest allowlist (including files inside the GC grace window) with full RFC 7233 Range and HEAD support.",
+                "produces": [
+                    "application/vnd.apache.parquet"
+                ],
+                "tags": [
+                    "Analytics"
+                ],
+                "summary": "Stream or HTTP-Range-read a published Parquet analytics file",
+                "operationId": "getAnalyticsFile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Immutable file ID from /api/v1/analytics/manifest",
+                        "name": "fileID",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "206": {
+                        "description": "Partial Content",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid file ID",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "File not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "416": {
+                        "description": "Requested range not satisfiable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Analytics store not enabled or busy",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/analytics/manifest": {
             "get": {
                 "description": "Lists published immutable Parquet data files (paginated by slot range), row counts, byte sizes, and hot-buffer summary.",
@@ -3044,11 +3116,17 @@ const docTemplate = `{
                 "inner_p256verify_txs": {
                     "type": "integer"
                 },
+                "meta_network_name": {
+                    "type": "string"
+                },
                 "rlp_block_bytes": {
                     "type": "integer"
                 },
                 "slot": {
                     "type": "integer"
+                },
+                "slot_start_date_time": {
+                    "type": "string"
                 },
                 "timestamp": {
                     "type": "integer"
@@ -3140,6 +3218,12 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "hot_min_slot": {
+                    "type": "integer"
+                },
+                "l0_files": {
+                    "type": "integer"
+                },
+                "l1_files": {
                     "type": "integer"
                 },
                 "manifest_key": {
