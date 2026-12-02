@@ -8,13 +8,13 @@ type AnalyticsPageData struct {
 	Generation         uint64
 	FlushChunkSize     uint64
 	CompactTargetSlots uint64
-	RowGroupSize       int
-	HotBlocks          int
-	TotalFiles         int
-	L1Files            int
-	L0Files            int
-	TotalRows          int64
-	TotalBytes         int64
-	BytesPerRow        int64
+	RowGroupSize       uint64
+	HotBlocks          uint64
+	TotalFiles         uint64
+	L1Files            uint64
+	L0Files            uint64
+	TotalRows          uint64
+	TotalBytes         uint64
+	BytesPerRow        uint64
 	DuckDBAssetURL     string
 }

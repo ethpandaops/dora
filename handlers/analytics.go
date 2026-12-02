@@ -34,9 +34,9 @@ func Analytics(w http.ResponseWriter, r *http.Request) {
 	}
 
 	page := store.ManifestPage(nil, nil, nil, 1)
-	var bytesPerRow int64
-	if page.TotalRows > 0 {
-		bytesPerRow = page.TotalBytes / page.TotalRows
+	var bytesPerRow uint64
+	if page.TotalRows > 0 && page.TotalBytes > 0 {
+		bytesPerRow = uint64(page.TotalBytes / page.TotalRows)
 	}
 
 	duckURL := strings.TrimSpace(utils.Config.Analytics.DuckDBAssetURL)
@@ -51,13 +51,13 @@ func Analytics(w http.ResponseWriter, r *http.Request) {
 		Generation:         page.Generation,
 		FlushChunkSize:     page.FlushChunkSize,
 		CompactTargetSlots: page.CompactTargetSlots,
-		RowGroupSize:       page.RowGroupSize,
-		HotBlocks:          page.HotBlocks,
-		TotalFiles:         page.TotalFiles,
-		L1Files:            page.L1Files,
-		L0Files:            page.L0Files,
-		TotalRows:          page.TotalRows,
-		TotalBytes:         page.TotalBytes,
+		RowGroupSize:       uint64(max(page.RowGroupSize, 0)),
+		HotBlocks:          uint64(max(page.HotBlocks, 0)),
+		TotalFiles:         uint64(max(page.TotalFiles, 0)),
+		L1Files:            uint64(max(page.L1Files, 0)),
+		L0Files:            uint64(max(page.L0Files, 0)),
+		TotalRows:          uint64(max(page.TotalRows, 0)),
+		TotalBytes:         uint64(max(page.TotalBytes, 0)),
 		BytesPerRow:        bytesPerRow,
 		DuckDBAssetURL:     duckURL,
 	}
