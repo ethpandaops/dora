@@ -25,6 +25,7 @@ import (
 func Epoch(w http.ResponseWriter, r *http.Request) {
 	var epochTemplateFiles = append(layoutTemplateFiles,
 		"epoch/epoch.html",
+		"_shared/arrival_chart.html",
 	)
 	var notfoundTemplateFiles = append(layoutTemplateFiles,
 		"epoch/notfound.html",
