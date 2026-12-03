@@ -263,16 +263,7 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 }
 
 func SlotCommitteeCount(spec *consensus.ChainSpec, epoch phase0.Epoch, activeValidatorCount uint64) uint64 {
-	var committeesPerSlot = activeValidatorCount / spec.SlotsPerEpoch / spec.TargetCommitteeSize
-
-	if maxCommittees := spec.MaxCommitteesPerSlotAtEpoch(epoch); committeesPerSlot > maxCommittees {
-		return maxCommittees
-	}
-	if committeesPerSlot == 0 {
-		return 1
-	}
-
-	return committeesPerSlot
+	return spec.CommitteeCountPerSlot(epoch, activeValidatorCount)
 }
 
 func ShuffleList(spec *consensus.ChainSpec, input []ActiveIndiceIndex, seed [32]byte) ([]ActiveIndiceIndex, error) {
