@@ -125,12 +125,12 @@ github.com/ethpandaops/eth-das-guardian v0.1.1 h1:RN96h3HSAMyU4XUOCqkj/9+lB+UW7c
 github.com/ethpandaops/eth-das-guardian v0.1.1/go.mod h1:7amdK4bN9N9Zp0b9Y9FcbDm1YrpeGBm8ix8qpiX0WuY=
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c h1:m8eOVv9VFtFg2BAPO5yRBHRF/PnHMFIeshP1zEwHHP0=
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c/go.mod h1:my+mlolmidi2VzoaGhchtcxDVbp1ZNVQJtnkk3oe6+M=
-github.com/ethpandaops/go-eth2-client v0.1.12 h1:lzEFyXR3Jk9Ki5oAjOsWn0FoN0Nao8SK4df0hzw2oJs=
-github.com/ethpandaops/go-eth2-client v0.1.12/go.mod h1:sIVbaug0GsltsJS+hj8ID4dmWBIt8TXoNIesvuBCGt0=
+github.com/ethpandaops/go-eth2-client v0.1.13-0.20261201170306-0d2273d2d849 h1:4BwFyIxmctBIPpsQUDK0S38J66r4LpnapPG7EkOFrz8=
+github.com/ethpandaops/go-eth2-client v0.1.13-0.20261201170306-0d2273d2d849/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
 github.com/ethpandaops/spamoor v1.2.5-0.20261026130923-d235dd5b6995 h1:bkG1jlFMmjP5blBJQmD2tiPPcC3tl/hZgNFQHIoJHzA=
 github.com/ethpandaops/spamoor v1.2.5-0.20261026130923-d235dd5b6995/go.mod h1:ldAhl1VBLOwSDy74yT2TwmzTqRy3uGXLnlNsLXh0cNQ=
-github.com/ethpandaops/xatu v1.33.1 h1:ZPWRShVjMGE2uNh9bC2PrDhJfzqFEZyk+3zkv1Xmvew=
-github.com/ethpandaops/xatu v1.33.1/go.mod h1:N+t6hrspT5sDM73ja+t7elm6CeCGyYWBrWvveNb+7Uk=
+github.com/ethpandaops/xatu v1.37.2-0.20261203014809-e7f3c52025d8 h1:bwy/8fAX8BMvIAuXhhEncasu5qcN+uqM2bSS5Lip7Gc=
+github.com/ethpandaops/xatu v1.37.2-0.20261203014809-e7f3c52025d8/go.mod h1:csPNxhcDQTrN88TvVnyFf/4cMARvsNosqWXgEIM94Io=
 github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8 h1:YfAXAt5fQcEnzPccCfByhXY2Vy9FlGrOp+NxGLx3QNY=
 github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8/go.mod h1:arOg52bVEiL5DTA2AGrxQzBcIzKWqep6G9vgPAULMl0=
 github.com/ferranbt/fastssz v1.0.0 h1:9EXXYsracSqQRBQiHeaVsG/KQeYblPf40hsQPb9Dzk8=
