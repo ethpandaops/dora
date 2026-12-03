@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
@@ -150,6 +151,10 @@ type ChainSpecConfig struct {
 	// Heze
 	SlotDurationMsHeze  uint64 `yaml:"SLOT_DURATION_MS_HEZE"  check-if-fork:"HezeForkEpoch"`
 	InclusionListDueBPS uint64 `yaml:"INCLUSION_LIST_DUE_BPS" check-if-fork:"HezeForkEpoch"`
+
+	// PQ
+	XMaxCommitteeCountPerSlot uint64   `yaml:"X_MAX_COMMITTEE_COUNT_PER_SLOT" check-if-fork:"PqForkEpoch"`
+	XCommitteeCounts          []uint64 `yaml:"X_COMMITTEE_COUNTS"             check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -407,6 +412,13 @@ func (chain *ChainSpec) CheckMismatch(chain2 *ChainSpec) ([]SpecMismatch, error)
 						Severity: checkSeverity,
 					})
 				}
+			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem().Kind() == reflect.Uint64 {
+				if !slices.Equal(fieldV.Interface().([]uint64), field2V.Interface().([]uint64)) {
+					mismatches = append(mismatches, SpecMismatch{
+						Name:     chainT.Type().Field(i).Name,
+						Severity: checkSeverity,
+					})
+				}
 			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem() == reflect.TypeOf(BlobScheduleEntry{}) {
 				// compare blob schedule entries
 				blobScheduleA := fieldV.Interface().([]BlobScheduleEntry)
@@ -510,6 +522,10 @@ func (chain *ChainSpec) IsPqActive(epoch phase0.Epoch) bool {
 
 func (chain *ChainSpec) MaxCommitteesPerSlotAt(version spec.DataVersion) uint64 {
 	if version == spec.DataVersionPQ && chain.MaxCommitteesPerSlotPq > 0 {
+		if chain.XMaxCommitteeCountPerSlot > 0 && chain.XMaxCommitteeCountPerSlot < chain.MaxCommitteesPerSlotPq {
+			return chain.XMaxCommitteeCountPerSlot
+		}
+
 		return chain.MaxCommitteesPerSlotPq
 	}
 
@@ -522,6 +538,27 @@ func (chain *ChainSpec) MaxCommitteesPerSlotAtEpoch(epoch phase0.Epoch) uint64 {
 	}
 
 	return chain.MaxCommitteesPerSlot
+}
+
+const committeeCountStageEpochs = 8
+
+func (chain *ChainSpec) CommitteeCountPerSlot(epoch phase0.Epoch, activeValidatorCount uint64) uint64 {
+	if chain.IsPqActive(epoch) && len(chain.XCommitteeCounts) > 0 {
+		stage := (uint64(epoch) / committeeCountStageEpochs) % uint64(len(chain.XCommitteeCounts))
+		return chain.XCommitteeCounts[stage]
+	}
+
+	committeesPerSlot := activeValidatorCount / chain.SlotsPerEpoch / chain.TargetCommitteeSize
+
+	if maxCommittees := chain.MaxCommitteesPerSlotAtEpoch(epoch); committeesPerSlot > maxCommittees {
+		return maxCommittees
+	}
+
+	if committeesPerSlot == 0 {
+		return 1
+	}
+
+	return committeesPerSlot
 }
 
 // GetSlotDurationMs returns the slot duration in milliseconds in effect at the given epoch.
