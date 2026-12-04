@@ -127,8 +127,8 @@ github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c h1:m8eOVv9VFtF
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c/go.mod h1:my+mlolmidi2VzoaGhchtcxDVbp1ZNVQJtnkk3oe6+M=
 github.com/ethpandaops/go-eth2-client v0.1.12 h1:lzEFyXR3Jk9Ki5oAjOsWn0FoN0Nao8SK4df0hzw2oJs=
 github.com/ethpandaops/go-eth2-client v0.1.12/go.mod h1:sIVbaug0GsltsJS+hj8ID4dmWBIt8TXoNIesvuBCGt0=
-github.com/ethpandaops/spamoor v1.2.5-0.20261204103840-2a6e3a320d78 h1:LAmLrbSQmqj1K3aVenhbbRr8s7hTnGux/OxWSJ+tP24=
-github.com/ethpandaops/spamoor v1.2.5-0.20261204103840-2a6e3a320d78/go.mod h1:3VD8WYY+l+Zo0Q8PHhe8SLCrPsHtBM61ZwEMvDr90LM=
+github.com/ethpandaops/spamoor v1.2.5-0.20261204195132-ffcb8c16705e h1:bGkyqB004IgI5z+77Eh0tNPq11EubUF/EPYLX353m/g=
+github.com/ethpandaops/spamoor v1.2.5-0.20261204195132-ffcb8c16705e/go.mod h1:3VD8WYY+l+Zo0Q8PHhe8SLCrPsHtBM61ZwEMvDr90LM=
 github.com/ethpandaops/xatu v1.33.1 h1:ZPWRShVjMGE2uNh9bC2PrDhJfzqFEZyk+3zkv1Xmvew=
 github.com/ethpandaops/xatu v1.33.1/go.mod h1:N+t6hrspT5sDM73ja+t7elm6CeCGyYWBrWvveNb+7Uk=
 github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8 h1:YfAXAt5fQcEnzPccCfByhXY2Vy9FlGrOp+NxGLx3QNY=

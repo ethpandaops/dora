@@ -198,11 +198,11 @@ func TestFramesTemplateShowsProofClaims(t *testing.T) {
 		IsFrameTx:  true,
 		FrameCount: 2,
 		Frames: []*models.TransactionPageDataFrame{
-			{Index: 0, Mode: 4, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "SECP256K1",
+			{Index: 0, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "SECP256K1",
 				ProofKey: make([]byte, 32), ProofMsg: make([]byte, 32), ProofMsgIsSigHash: true, ProofLen: 65,
 				HasTarget: true, TargetAddr: []byte{0x81, 0xa1}, TargetLabel: "SECP256K1_VERIFIER",
 				Data: make([]byte, 129), DataLen: 129, Status: 1, StatusText: "Success", BatchSize: 1},
-			{Index: 1, Mode: 4, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "contract",
+			{Index: 1, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "contract",
 				ProofKey: make([]byte, 32), ProofMsg: []byte{0xab}, ProofLen: 3, ProofCommitted: true,
 				HasTarget: true, TargetAddr: []byte{0xc0, 0xde}, Data: make([]byte, 67), DataLen: 67,
 				Status: 1, StatusText: "Success", BatchIndex: 1, BatchSize: 1},
