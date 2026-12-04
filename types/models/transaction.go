@@ -389,6 +389,18 @@ type TransactionPageDataFrame struct {
 	DataLen  uint32  `json:"data_len"`
 	MethodID []byte  `json:"method_id"`
 
+	// A PROOF frame (EIP-8141, EIPs#12714) asserts the claim (verifier, key, msg): its
+	// target is the verifier and its data is key || msg || proof. ProofMsgIsSigHash marks
+	// a zero msg, which stands for the transaction's signature hash. ProofCommitted marks
+	// PROOF_COMMIT, under which the signature hash commits to the proof's digest.
+	IsProof           bool   `json:"is_proof"`
+	ProofVerifierName string `json:"proof_verifier_name"`
+	ProofKey          []byte `json:"proof_key"`
+	ProofMsg          []byte `json:"proof_msg"`
+	ProofMsgIsSigHash bool   `json:"proof_msg_is_sig_hash"`
+	ProofLen          uint64 `json:"proof_len"`
+	ProofCommitted    bool   `json:"proof_committed"`
+
 	// Data is the frame's calldata, which the transaction carries and the receipt does
 	// not - so it is present exactly when the transaction's block still is.
 	Data            []byte                        `json:"data"`

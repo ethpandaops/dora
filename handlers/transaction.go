@@ -2118,6 +2118,7 @@ var frameModeNames = map[uint8]string{
 	uint8(txtypes.FrameModeVerify):  "Verify",
 	uint8(txtypes.FrameModeSender):  "Sender",
 	uint8(txtypes.FrameModeAssert):  "Assert",
+	uint8(txtypes.FrameModeProof):   "Proof",
 }
 
 // frameSpeciesNames turn the mempool rules' species names into readable ones.
@@ -2128,6 +2129,11 @@ var framePredeployNames = map[common.Address]string{
 	txtypes.ExpiryVerifier:    "EXPIRY_VERIFIER",
 	txtypes.NonceManager:      "NONCE_MANAGER",
 	txtypes.RecentRootAddress: "RECENT_ROOTS",
+
+	// Protocol verifiers of PROOF frames; the addresses are provisional devnet ones.
+	txtypes.Secp256k1Verifier:   "SECP256K1_VERIFIER",
+	txtypes.P256Verifier:        "P256_VERIFIER",
+	txtypes.LeanSphincsVerifier: "LEANSPHINCS_VERIFIER",
 }
 
 var frameSpeciesNames = map[txtypes.FrameSpecies]string{
@@ -2139,6 +2145,7 @@ var frameSpeciesNames = map[txtypes.FrameSpecies]string{
 	txtypes.SpeciesUserOp:       "User operation",
 	txtypes.SpeciesPostOp:       "Settlement",
 	txtypes.SpeciesAssert:       "Assertion",
+	txtypes.SpeciesProof:        "Proof",
 	txtypes.SpeciesOther:        "Other",
 }
 
@@ -2170,6 +2177,11 @@ var frameSpeciesInfo = map[txtypes.FrameSpecies]string{
 	txtypes.SpeciesAssert: "Runs after the transaction's operations, reading what they did through TXTRACE and " +
 		"asserting something about it. If it reverts, the whole execution body is reverted with it - not just " +
 		"its own atomic batch - though the transaction still reaches the chain and its fee is still owed.",
+
+	txtypes.SpeciesProof: "Proves a claim before any other frame runs: the verifier at its target attests that the key " +
+		"authorizes the message, a signature over the transaction's signature hash when the message is zero. " +
+		"A protocol verifier is evaluated natively, a contract verifier is called in the pure context, and a claim " +
+		"that does not hold makes the transaction invalid. Other frames test for the claim with HASCLAIM.",
 
 	txtypes.SpeciesOther: "The frame's mode and approval flags match none of the shapes the mempool rules name.",
 }
@@ -2244,7 +2256,9 @@ func buildFramesFromEnvelope(pageData *models.TransactionPageData, frameTx *txty
 			frame.Amount = weiToEth(protocolFrame.Value.ToBig())
 		}
 
-		if len(protocolFrame.Data) >= 4 {
+		if key, msg, proof, ok := protocolFrame.ProofClaim(); ok {
+			applyProofClaim(frame, target, key, msg, proof, protocolFrame.IsProofCommitted())
+		} else if len(protocolFrame.Data) >= 4 && !protocolFrame.IsProof() {
 			frame.MethodID = protocolFrame.Data[:4]
 		}
 
@@ -2443,6 +2457,25 @@ func frameSpecies(frame *txtypes.Frame, sender common.Address, inValidationPrefi
 	return species
 }
 
+// applyProofClaim fills in a PROOF frame's claim. A proof frame has no caller: a protocol
+// verifier is evaluated natively and a contract verifier runs in the pure context.
+func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte, committed bool) {
+	frame.IsProof = true
+	frame.CallerAddr = nil
+	frame.CallerLabel = ""
+	frame.ProofKey = key.Bytes()
+	frame.ProofMsg = msg.Bytes()
+	frame.ProofMsgIsSigHash = msg == (common.Hash{})
+	frame.ProofLen = uint64(len(proof))
+	frame.ProofCommitted = committed
+
+	if name, ok := txtypes.ProtocolVerifierName(verifier); ok {
+		frame.ProofVerifierName = name
+	} else {
+		frame.ProofVerifierName = "contract"
+	}
+}
+
 // frameCaller is the account a frame's call comes from.
 //
 // Only a SENDER frame is entered by the sender. DEFAULT and VERIFY frames are entered by
@@ -2601,7 +2634,7 @@ func resolveFrameCalldata(ctx context.Context, pageData *models.TransactionPageD
 	sigSet := make(map[types.TxSignatureBytes]struct{}, len(pageData.Frames))
 
 	for _, frame := range pageData.Frames {
-		if len(frame.Data) < 4 || !frame.HasTarget {
+		if len(frame.Data) < 4 || !frame.HasTarget || frame.IsProof {
 			continue
 		}
 
@@ -2626,6 +2659,13 @@ func resolveFrameCalldata(ctx context.Context, pageData *models.TransactionPageD
 
 	for _, frame := range pageData.Frames {
 		if len(frame.Data) < 4 || !frame.HasTarget {
+			continue
+		}
+
+		// A proof frame's data is a claim and a proof, not calldata.
+		if frame.IsProof {
+			frame.MethodName = "proof"
+
 			continue
 		}
 
@@ -2892,8 +2932,9 @@ func frameShapeLabel(tx *txtypes.FrameTx) string {
 	for i := 0; i < prefixLen; i++ {
 		found := tx.Frames[i].Species(tx.Sender)
 
-		// An expiry check may lead any of the shapes and is not part of them.
-		if found == txtypes.SpeciesExpiryVerify {
+		// Proof frames and an expiry check may lead any of the shapes and are not part
+		// of them.
+		if found == txtypes.SpeciesExpiryVerify || found == txtypes.SpeciesProof {
 			continue
 		}
 
