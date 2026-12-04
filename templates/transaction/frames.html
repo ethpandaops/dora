@@ -214,7 +214,7 @@
           <dt class="col-sm-3 col-lg-2">Ordered calls</dt>
           <dd class="col-sm-9 col-lg-10">A frame transaction is not one call but a list of them, run in order. Each frame names its own target, value and two gas budgets, and the receipt reports a result for each. The transaction has no recipient of its own.</dd>
           <dt class="col-sm-3 col-lg-2">Who calls</dt>
-          <dd class="col-sm-9 col-lg-10"><code>SENDER</code> frames are entered by the sender. <code>DEFAULT</code> and <code>VERIFY</code> frames are entered by the <code>ENTRY_POINT</code> predeploy, which is what lets a verifier or a paymaster run without the sender calling it directly.</dd>
+          <dd class="col-sm-9 col-lg-10"><code>SENDER</code> frames are entered by the sender. <code>DEFAULT</code>, <code>VERIFY</code> and <code>PROOF</code> frames are entered by the <code>ENTRY_POINT</code> predeploy, which is what lets a verifier or a paymaster run without the sender calling it directly.</dd>
           <dt class="col-sm-3 col-lg-2">Validation first</dt>
           <dd class="col-sm-9 col-lg-10">The leading frames approve execution and payment. If one of them reverts the transaction is invalid and never reaches the chain, so every frame shown here got past that point.</dd>
           <dt class="col-sm-3 col-lg-2">Atomic batches</dt>
@@ -265,13 +265,15 @@
           {{ if $frame.Species }}
           <span class="badge text-bg-primary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if $frame.SpeciesInfo }}{{ $frame.SpeciesInfo }}{{ else }}What this frame does within the transaction, derived from its mode and approval flags.{{ end }}">{{ $frame.Species }}</span>
           {{ end }}
-          <span class="badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if eq $frame.Mode 1 }}VERIFY frames run with STATICCALL semantics and cannot change state{{ else if eq $frame.Mode 2 }}SENDER frames are the only ones that may carry value{{ else }}DEFAULT frames run general operations, such as a paymaster settling up{{ end }}">{{ $frame.ModeName }}</span>
+          <span class="badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if eq $frame.Mode 1 }}VERIFY frames run with STATICCALL semantics and cannot change state{{ else if eq $frame.Mode 2 }}SENDER frames are the only ones that may carry value{{ else if eq $frame.Mode 3 }}PROOF frames prove a claim (verifier, key, msg) before any other frame runs{{ else if eq $frame.Mode 4 }}ASSERT frames verify post-execution invariants; a failure reverts the execution body{{ else }}DEFAULT frames run general operations, such as a paymaster settling up{{ end }}">{{ $frame.ModeName }}</span>
           {{ if $frame.ApprovesPayment }}<i class="fas fa-coins text-muted" style="font-size:0.72rem" data-bs-toggle="tooltip" data-bs-placement="top" title="Approves payment: its success is what makes the fee payable"></i>{{ end }}
           {{ if $frame.ApprovesExecution }}<i class="fas fa-check-double text-muted" style="font-size:0.72rem" data-bs-toggle="tooltip" data-bs-placement="top" title="Approves execution: its success is what lets the later frames run"></i>{{ end }}
         </span>
 
         <span class="frm-flow">
-          {{ if $frame.CallerIsSender }}
+          {{ if $frame.IsProof }}
+          <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="Entered by ENTRY_POINT: a protocol verifier is evaluated natively, a contract verifier is called in the pure context">{{ $frame.ProofVerifierName }} proof</span>
+          {{ else if $frame.CallerIsSender }}
           <span data-bs-toggle="tooltip" data-bs-placement="top" title="Entered by the transaction's sender">{{ formatEthAddressShortLink $frame.CallerAddr false 4 }}</span>
           {{ else }}
           <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ formatEthAddressFull $frame.CallerAddr }} — the predeploy that enters DEFAULT and VERIFY frames. It never holds code.">{{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}{{ else }}{{ formatEthAddress $frame.CallerAddr }}{{ end }}</span>
@@ -339,12 +341,31 @@
       <div class="frm-panel" id="frm-panel-{{ $idx }}">
         <table class="table table-sm frm-meta-table mb-2">
           <tbody>
+            {{ if $frame.IsProof }}
+            <tr>
+              <th>Verifier</th>
+              <td>{{ if eq $frame.ProofVerifierName "contract" }}a contract verifier, called in the pure context{{ else }}{{ $frame.ProofVerifierName }} protocol verifier, evaluated natively <span class="text-muted">(provisional devnet address)</span>{{ end }}</td>
+            </tr>
+            <tr>
+              <th>Key</th>
+              <td class="text-monospace">{{ formatHexBytes $frame.ProofKey }}</td>
+            </tr>
+            <tr>
+              <th>Message</th>
+              <td class="text-monospace">{{ if $frame.ProofMsgIsSigHash }}<span class="text-muted">zero: the transaction's signature hash</span>{{ else }}{{ formatHexBytes $frame.ProofMsg }}{{ end }}</td>
+            </tr>
+            <tr>
+              <th>Proof</th>
+              <td>{{ formatAddCommas $frame.ProofLen }} bytes{{ if $frame.ProofCommitted }} <span class="badge text-bg-light text-dark border ms-1" data-bs-toggle="tooltip" title="PROOF_COMMIT: the signature hash commits to the proof's keccak256 digest, not just its length">committed</span>{{ else }} <span class="text-muted">(the signature hash commits to its length only)</span>{{ end }}</td>
+            </tr>
+            {{ else }}
             <tr>
               <th>Caller</th>
               <td class="text-monospace">
                 {{ if $frame.CallerIsSender }}{{ formatEthAddressFullLink $frame.CallerAddr }} <span class="text-muted">(the sender)</span>{{ else }}{{ formatEthAddressFull $frame.CallerAddr }} <span class="text-muted">({{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}, {{ end }}a predeploy with no code)</span>{{ end }}
               </td>
             </tr>
+            {{ end }}
             {{ if $frame.HasTarget }}
             <tr>
               <th>Target</th>

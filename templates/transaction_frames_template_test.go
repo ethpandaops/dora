@@ -191,3 +191,29 @@ func TestTransactionTemplateSetParses(t *testing.T) {
 		t.Error(`the details tab includes {{ template "frames" }}, which is not defined`)
 	}
 }
+
+// A proof frame shows its verifier, claim and proof length rather than a caller.
+func TestFramesTemplateShowsProofClaims(t *testing.T) {
+	data := &models.TransactionPageData{
+		IsFrameTx:  true,
+		FrameCount: 2,
+		Frames: []*models.TransactionPageDataFrame{
+			{Index: 0, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "SECP256K1",
+				ProofKey: make([]byte, 32), ProofMsg: make([]byte, 32), ProofMsgIsSigHash: true, ProofLen: 65,
+				HasTarget: true, TargetAddr: []byte{0x81, 0xa1}, TargetLabel: "SECP256K1_VERIFIER",
+				Data: make([]byte, 129), DataLen: 129, Status: 1, StatusText: "Success", BatchSize: 1},
+			{Index: 1, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "contract",
+				ProofKey: make([]byte, 32), ProofMsg: []byte{0xab}, ProofLen: 3, ProofCommitted: true,
+				HasTarget: true, TargetAddr: []byte{0xc0, 0xde}, Data: make([]byte, 67), DataLen: 67,
+				Status: 1, StatusText: "Success", BatchIndex: 1, BatchSize: 1},
+		},
+	}
+
+	got := renderFrames(t, data)
+
+	for _, want := range []string{"SECP256K1 proof", "contract proof", "zero: the transaction's signature hash", "committed", "65 bytes", "provisional devnet address"} {
+		if !bytes.Contains([]byte(got), []byte(want)) {
+			t.Errorf("rendered output missing %q", want)
+		}
+	}
+}
