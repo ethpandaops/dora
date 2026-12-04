@@ -37,8 +37,8 @@ func TestProofFramesAreDecoded(t *testing.T) {
 			t.Fatalf("frame %d: proof=%v mode=%q species=%q", frame.Index, frame.IsProof, frame.ModeName, frame.Species)
 		}
 
-		if len(frame.CallerAddr) != 0 || len(frame.MethodID) != 0 {
-			t.Fatalf("frame %d has a caller or a method id", frame.Index)
+		if !bytes.Equal(frame.CallerAddr, txtypes.EntryPoint.Bytes()) || frame.CallerLabel != "ENTRY_POINT" || len(frame.MethodID) != 0 {
+			t.Fatalf("frame %d: caller %x (%q), method id %x", frame.Index, frame.CallerAddr, frame.CallerLabel, frame.MethodID)
 		}
 	}
 

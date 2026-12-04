@@ -10,7 +10,7 @@ require (
 	github.com/ethpandaops/eth-das-guardian v0.1.1
 	github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c
 	github.com/ethpandaops/go-eth2-client v0.1.12
-	github.com/ethpandaops/spamoor v1.2.5-0.20261204094858-b6469789e249
+	github.com/ethpandaops/spamoor v1.2.5-0.20261204103840-2a6e3a320d78
 	github.com/ethpandaops/xatu v1.33.1
 	github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8
 	github.com/go-redis/redis/v8 v8.11.5

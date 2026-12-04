@@ -2457,12 +2457,11 @@ func frameSpecies(frame *txtypes.Frame, sender common.Address, inValidationPrefi
 	return species
 }
 
-// applyProofClaim fills in a PROOF frame's claim. A proof frame has no caller: a protocol
-// verifier is evaluated natively and a contract verifier runs in the pure context.
+// applyProofClaim fills in a PROOF frame's claim. Like DEFAULT and VERIFY frames, a proof
+// frame is entered by ENTRY_POINT: a protocol verifier is evaluated natively and a
+// contract verifier is called in the pure context.
 func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte, committed bool) {
 	frame.IsProof = true
-	frame.CallerAddr = nil
-	frame.CallerLabel = ""
 	frame.ProofKey = key.Bytes()
 	frame.ProofMsg = msg.Bytes()
 	frame.ProofMsgIsSigHash = msg == (common.Hash{})
@@ -2478,7 +2477,7 @@ func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Add
 
 // frameCaller is the account a frame's call comes from.
 //
-// Only a SENDER frame is entered by the sender. DEFAULT and VERIFY frames are entered by
+// Only a SENDER frame is entered by the sender. DEFAULT, VERIFY and PROOF frames are entered by
 // the ENTRY_POINT predeploy, which is what lets a paymaster or a verifier run without the
 // sender calling it - and why the sender does not appear as the caller of most frames.
 func frameCaller(frame *txtypes.Frame, sender common.Address) common.Address {
@@ -2486,7 +2485,7 @@ func frameCaller(frame *txtypes.Frame, sender common.Address) common.Address {
 		return sender
 	}
 
-	// DEFAULT, VERIFY and ASSERT frames are all entered by the predeploy.
+	// DEFAULT, VERIFY, PROOF and ASSERT frames are all entered by the predeploy.
 	return txtypes.EntryPoint
 }
 

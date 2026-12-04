@@ -214,7 +214,7 @@
           <dt class="col-sm-3 col-lg-2">Ordered calls</dt>
           <dd class="col-sm-9 col-lg-10">A frame transaction is not one call but a list of them, run in order. Each frame names its own target, value and two gas budgets, and the receipt reports a result for each. The transaction has no recipient of its own.</dd>
           <dt class="col-sm-3 col-lg-2">Who calls</dt>
-          <dd class="col-sm-9 col-lg-10"><code>SENDER</code> frames are entered by the sender. <code>DEFAULT</code> and <code>VERIFY</code> frames are entered by the <code>ENTRY_POINT</code> predeploy, which is what lets a verifier or a paymaster run without the sender calling it directly.</dd>
+          <dd class="col-sm-9 col-lg-10"><code>SENDER</code> frames are entered by the sender. <code>DEFAULT</code>, <code>VERIFY</code> and <code>PROOF</code> frames are entered by the <code>ENTRY_POINT</code> predeploy, which is what lets a verifier or a paymaster run without the sender calling it directly.</dd>
           <dt class="col-sm-3 col-lg-2">Validation first</dt>
           <dd class="col-sm-9 col-lg-10">The leading frames approve execution and payment. If one of them reverts the transaction is invalid and never reaches the chain, so every frame shown here got past that point.</dd>
           <dt class="col-sm-3 col-lg-2">Atomic batches</dt>
@@ -272,7 +272,7 @@
 
         <span class="frm-flow">
           {{ if $frame.IsProof }}
-          <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="A proof frame has no caller: a protocol verifier is evaluated natively, a contract verifier is called in the pure context">{{ $frame.ProofVerifierName }} proof</span>
+          <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="Entered by ENTRY_POINT: a protocol verifier is evaluated natively, a contract verifier is called in the pure context">{{ $frame.ProofVerifierName }} proof</span>
           {{ else if $frame.CallerIsSender }}
           <span data-bs-toggle="tooltip" data-bs-placement="top" title="Entered by the transaction's sender">{{ formatEthAddressShortLink $frame.CallerAddr false 4 }}</span>
           {{ else }}
