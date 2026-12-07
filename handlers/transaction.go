@@ -2671,13 +2671,27 @@ func attributeInternalTxsToFrames(pageData *models.TransactionPageData) {
 		if itx.Depth == 0 {
 			current++
 
-			// A proof frame's root carries its claim and proof where a call carries
-			// calldata, so the leading bytes are a key and not a method selector.
-			if frame := executed[current]; frame.IsProof {
+			frame := executed[current]
+
+			// Proof and dependency frames carry claims or dependency declarations where a
+			// call carries calldata, so their leading bytes are not a method selector. A
+			// dependency frame also enters no code and calls nobody, so any placeholder
+			// addresses the client reported on its root are discarded.
+			switch {
+			case frame.IsProof:
 				itx.MethodID = nil
 				itx.MethodName = frame.ProofVerifierName + " proof"
 				itx.MethodSignature = ""
 				itx.DecodedCalldata = nil
+			case frame.IsDependency:
+				itx.MethodID = nil
+				itx.MethodName = "dependencies"
+				itx.MethodSignature = ""
+				itx.DecodedCalldata = nil
+				itx.FromAddr = nil
+				itx.FromIsContract = false
+				itx.ToAddr = nil
+				itx.ToIsContract = false
 			}
 		}
 

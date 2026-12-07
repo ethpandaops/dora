@@ -200,8 +200,15 @@
           {{ end }}
 
           {{/* from → to */}}
+          {{ if or (gt (len $itx.FromAddr) 0) (gt (len $itx.ToAddr) 0) }}
           <span class="itx-addrs">
-            <span class="itx-addr" data-itx-addr="{{ formatEthAddressFull $itx.FromAddr }}">{{ formatEthAddressShortLink $itx.FromAddr $itx.FromIsContract 5 }}</span>
+            <span class="itx-addr"{{ if gt (len $itx.FromAddr) 0 }} data-itx-addr="{{ formatEthAddressFull $itx.FromAddr }}"{{ end }}>
+              {{ if gt (len $itx.FromAddr) 0 }}
+                {{ formatEthAddressShortLink $itx.FromAddr $itx.FromIsContract 5 }}
+              {{ else }}
+                <span class="text-muted">None</span>
+              {{ end }}
+            </span>
             <span class="itx-arrow"><i class="fas fa-long-arrow-alt-right"></i></span>
             <span class="itx-addr"{{ if gt (len $itx.ToAddr) 0 }} data-itx-addr="{{ formatEthAddressFull $itx.ToAddr }}"{{ end }}>
               {{ if gt (len $itx.ToAddr) 0 }}
@@ -211,6 +218,9 @@
               {{ end }}
             </span>
           </span>
+          {{ else if $itx.MethodName }}
+          <span class="itx-addrs text-muted">{{ $itx.MethodName }} — runs no code</span>
+          {{ end }}
 
           {{/* right-aligned group: value + gas + chevron slot */}}
           <span class="itx-right">

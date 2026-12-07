@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/spamoor/txtypes"
 	"github.com/holiman/uint256"
 )
@@ -1109,18 +1110,23 @@ func TestSingleUseNonceIsNamedRatherThanNumbered(t *testing.T) {
 	}
 }
 
-// A proof frame's root call carries a claim and a proof, so its leading bytes must not be
-// read as a method selector.
-func TestProofFrameRootCallIsNotNamedFromASelector(t *testing.T) {
+// Proof and dependency frame roots carry claims or dependency declarations rather than
+// calldata, so their leading bytes must not be read as a method selector; a dependency
+// frame also runs no code and drops any placeholder caller/callee addresses.
+func TestProofAndDependencyFrameRootCallsAreNotDecodedAsCalls(t *testing.T) {
+	placeholderAddr := common.HexToAddress("0xdead").Bytes()
+
 	pageData := &models.TransactionPageData{
 		IsFrameTx: true,
 		Frames: []*models.TransactionPageDataFrame{
 			{Index: 0, Status: uint8(txtypes.FrameStatusSuccess), IsProof: true, ProofVerifierName: "SECP256K1"},
-			{Index: 1, Status: uint8(txtypes.FrameStatusSuccess)},
+			{Index: 1, Status: uint8(txtypes.FrameStatusSuccess), IsDependency: true},
+			{Index: 2, Status: uint8(txtypes.FrameStatusSuccess)},
 		},
 		InternalTxs: []*models.TransactionPageDataInternalTx{
 			{CallIndex: 0, Depth: 0, MethodID: []byte{0, 0, 0, 0}, MethodName: "lookedUp", MethodSignature: "lookedUp()"},
-			{CallIndex: 1, Depth: 0, MethodID: []byte{1, 2, 3, 4}, MethodName: "transfer"},
+			{CallIndex: 1, Depth: 0, FromAddr: txtypes.EntryPoint.Bytes(), FromIsContract: true, ToAddr: placeholderAddr, ToIsContract: true, MethodID: []byte{0x10, 0, 0, 0}, MethodName: "fakeMethod", MethodSignature: "fakeMethod()", DecodedCalldata: []*utils.DecodedCalldataParam{{Name: "a"}}},
+			{CallIndex: 2, Depth: 0, MethodID: []byte{1, 2, 3, 4}, MethodName: "transfer"},
 		},
 	}
 
@@ -1130,7 +1136,15 @@ func TestProofFrameRootCallIsNotNamedFromASelector(t *testing.T) {
 		t.Errorf("proof root named %q with selector %x", proof.MethodName, proof.MethodID)
 	}
 
-	if call := pageData.InternalTxs[1]; call.MethodName != "transfer" {
+	dep := pageData.InternalTxs[1]
+	if dep.MethodName != "dependencies" || len(dep.MethodID) != 0 || dep.MethodSignature != "" || len(dep.DecodedCalldata) != 0 {
+		t.Errorf("dependency root decoded as %q with selector %x, sig %q, params %d", dep.MethodName, dep.MethodID, dep.MethodSignature, len(dep.DecodedCalldata))
+	}
+	if len(dep.FromAddr) != 0 || dep.FromIsContract || len(dep.ToAddr) != 0 || dep.ToIsContract {
+		t.Errorf("dependency root kept addresses from=%x to=%x", dep.FromAddr, dep.ToAddr)
+	}
+
+	if call := pageData.InternalTxs[2]; call.MethodName != "transfer" {
 		t.Errorf("an ordinary frame's root call was renamed to %q", call.MethodName)
 	}
 }

@@ -245,3 +245,48 @@ func TestFramesTemplateShowsDependencies(t *testing.T) {
 		t.Error("a dependency frame makes no call and must not show a caller")
 	}
 }
+
+// A dependency frame's placeholder trace root has no caller or target addresses and renders
+// its no-code label instead of fake address links.
+func TestInternalTxsTemplateShowsNoCodeDependencyRoot(t *testing.T) {
+	body, err := Files.ReadFile("transaction/internaltxs.html")
+	if err != nil {
+		t.Fatalf("read internaltxs.html: %v", err)
+	}
+
+	tmpl, err := template.New("internaltxs").Funcs(template.FuncMap(templateFuncs)).Parse(string(body))
+	if err != nil {
+		t.Fatalf("parse internaltxs.html: %v", err)
+	}
+
+	data := &models.TransactionPageData{
+		IsFrameTx:       true,
+		InternalTxCount: 1,
+		InternalTxs: []*models.TransactionPageDataInternalTx{
+			{
+				CallIndex:    0,
+				Depth:        0,
+				CallType:     0,
+				TypeName:     "CALL",
+				MethodName:   "dependencies",
+				HasTraceData: true,
+				HasFrame:     true,
+				FrameIndex:   0,
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "internaltxs", data); err != nil {
+		t.Fatalf("render internaltxs.html: %v", err)
+	}
+
+	got := buf.String()
+	if !bytes.Contains([]byte(got), []byte("dependencies — runs no code")) {
+		t.Errorf("rendered internaltxs missing dependency label: %s", got)
+	}
+
+	if bytes.Contains([]byte(got), []byte(`class="itx-arrow"`)) {
+		t.Error("a no-code dependency root must not render a caller -> target arrow")
+	}
+}
