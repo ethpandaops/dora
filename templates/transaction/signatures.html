@@ -20,7 +20,9 @@
         border-bottom: 1px solid var(--bs-border-color);
       }
       .sig-table tbody tr { border-bottom: 1px solid var(--bs-border-color); }
-      .sig-table tbody tr:last-child { border-bottom: none; }
+      /* Only the width is dropped: a border shorthand would reset the row's colour, which
+         its cells inherit for the border they still draw. */
+      .sig-table tbody tr:last-child, .sig-table tbody tr:last-child > * { border-bottom-width: 0; }
       .sig-row { cursor: pointer; }
       .sig-row:hover { background: var(--bs-tertiary-bg); }
       /* The panel row carries no border of its own: the entry above it owns the line. */
@@ -58,8 +60,9 @@
       it makes the transaction invalid.
       {{ else }}
       A frame transaction names its sender outright rather than recovering it, so these are not what
-      the sender is derived from. They are authorisations the protocol checks before any frame runs,
-      which is how an account other than the sender can agree to be charged.
+      the sender is derived from. They are the claims of its PROOF frames, which the protocol verifies
+      before any other frame runs and contract code tests with HASCLAIM - which is how an account
+      other than the sender can agree to be charged.
       {{ end }}
     </div>
 
@@ -67,11 +70,11 @@
       <table class="table table-nobr sig-table">
         <thead>
           <tr>
-            <th style="width: 3rem;">#</th>
+            <th style="width: 3rem;"{{ if not .SignaturesRecoverSender }} data-bs-toggle="tooltip" data-bs-placement="top" title="Index of the PROOF or DEP_VERIFY frame"{{ end }}>#</th>
             <th style="width: 7rem;">Scheme</th>
             <th>Signer</th>
             <th>Authorises</th>
-            <th class="text-end" style="width: 8rem;" data-bs-toggle="tooltip" data-bs-placement="top" title="What the protocol charges to verify this signature">Verify gas</th>
+            <th class="text-end" style="width: 8rem;" data-bs-toggle="tooltip" data-bs-placement="top" title="The execution gas a PROOF frame is charged for its verifier, or a DEP_VERIFY frame budgets per dependency. Other transaction types pay no separate charge.">Verify gas</th>
           </tr>
         </thead>
         <tbody>
@@ -93,7 +96,7 @@
               {{ end }}
             </td>
             <td class="text-end text-monospace text-muted">
-              {{ formatAddCommas $sig.VerificationGas }}
+              {{ if $sig.VerificationGas }}{{ formatAddCommas $sig.VerificationGas }}{{ else }}-{{ end }}
               <span class="sig-expand-icon ms-2" id="sig-chevron-{{ $idx }}"><i class="fas fa-chevron-right"></i></span>
             </td>
           </tr>

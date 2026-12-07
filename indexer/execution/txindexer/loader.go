@@ -11,7 +11,6 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/crypto"
 	bdbtypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/clients/execution"
 	exerpc "github.com/ethpandaops/dora/clients/execution/rpc"
@@ -478,7 +477,15 @@ func decodeBlockTransaction(rawTx json.RawMessage) (*txtypes.Transaction, common
 		return tx, common.Hash{}, nil
 	}
 
-	if derived := crypto.Keccak256Hash(encoded); derived != tx.Hash() {
+	// The hash is derived by the decoded type rather than taken over the encoding: a
+	// frame transaction is identified by its signature hash and proof digests, not by
+	// the bytes it is carried as.
+	reencoded := new(txtypes.Transaction)
+	if err := reencoded.UnmarshalBinary(encoded); err != nil {
+		return tx, common.Hash{}, nil
+	}
+
+	if derived := reencoded.Hash(); derived != tx.Hash() {
 		return tx, derived, nil
 	}
 

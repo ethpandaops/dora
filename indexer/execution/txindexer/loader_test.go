@@ -165,9 +165,6 @@ func sampleFrameTx() *txtypes.FrameTx {
 				Data:   []byte{0xde, 0xad, 0xbe, 0xef},
 			},
 		},
-		Signatures: []*txtypes.FrameSignature{
-			{Scheme: txtypes.SigSchemeSecp256k1, Signature: make([]byte, 65)},
-		},
 		Fees: txtypes.FrameFees{
 			GasTipCap:  uint256.NewInt(0x77359400),
 			GasFeeCap:  uint256.NewInt(0x4a817c800),

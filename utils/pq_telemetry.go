@@ -231,14 +231,13 @@ func EvaluateFrameTxFloor(
 }
 
 // ExtractFrameTxDataChunks returns all raw wire byte slices carried by an EIP-8141
-// frame transaction (frame.Data plus raw sig.Signer, sig.Msg, and sig.Signature),
-// along with separate totals for frame data bytes and witness/signature bytes. The
-// proofs of PROOF frames count as witness bytes.
+// frame transaction (the data of every frame), along with separate totals for frame
+// data bytes and witness bytes. The proofs of PROOF frames count as witness bytes.
 func ExtractFrameTxDataChunks(frameTx *txtypes.FrameTx) (chunks [][]byte, frameDataBytes uint64, witnessBytes uint64) {
 	if frameTx == nil {
 		return nil, 0, 0
 	}
-	chunks = make([][]byte, 0, len(frameTx.Frames)+len(frameTx.Signatures)*3)
+	chunks = make([][]byte, 0, len(frameTx.Frames))
 	for _, f := range frameTx.Frames {
 		if f == nil || len(f.Data) == 0 {
 			continue
@@ -251,23 +250,6 @@ func ExtractFrameTxDataChunks(frameTx *txtypes.FrameTx) (chunks [][]byte, frameD
 			continue
 		}
 		frameDataBytes += uint64(len(f.Data))
-	}
-	for _, sig := range frameTx.Signatures {
-		if sig == nil {
-			continue
-		}
-		if len(sig.Signer) > 0 {
-			chunks = append(chunks, sig.Signer)
-			witnessBytes += uint64(len(sig.Signer))
-		}
-		if len(sig.Msg) > 0 {
-			chunks = append(chunks, sig.Msg)
-			witnessBytes += uint64(len(sig.Msg))
-		}
-		if len(sig.Signature) > 0 {
-			chunks = append(chunks, sig.Signature)
-			witnessBytes += uint64(len(sig.Signature))
-		}
 	}
 	return chunks, frameDataBytes, witnessBytes
 }

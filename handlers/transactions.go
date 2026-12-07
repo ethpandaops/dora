@@ -355,7 +355,7 @@ func enrichElTransactionRows(ctx context.Context, dbTxs []*dbtypes.ElTransaction
 			TxHash:      tx.TxHash,
 			BlockNumber: tx.BlockNumber,
 			BlockTime:   chainState.SlotToTime(phase0.Slot(slot)),
-			Nonce:       tx.Nonce,
+			Nonce:       uint64(tx.Nonce),
 			Amount:      tx.Amount,
 			TxFee:       txFee,
 			GasUsed:     tx.GasUsed,

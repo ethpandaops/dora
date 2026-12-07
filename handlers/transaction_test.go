@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 	"time"
@@ -416,17 +417,30 @@ func TestExpiryMarginNeedsAnInclusionTime(t *testing.T) {
 	}
 }
 
-// The signature list is where an account other than the sender agrees to be charged, so
-// each entry is named for what it authorises rather than left as opaque bytes.
-func TestFrameSignaturesAreNamedForWhatTheyAuthorise(t *testing.T) {
+// The proof frames are where an account other than the sender agrees to be charged, so
+// each claim is named for what it authorises rather than left as opaque bytes.
+func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 	paymaster := common.HexToAddress("0x3333333333333333333333333333333333333333")
+	contractVerifier := common.HexToAddress("0x4444444444444444444444444444444444444444")
+	explicit := common.HexToHash("0xabcd")
+
+	p256Frame, err := txtypes.ProtocolProofFrame(txtypes.P256Verifier, common.BytesToHash(paymaster.Bytes()), explicit, true)
+	if err != nil {
+		t.Fatalf("P256 proof frame: %v", err)
+	}
+
+	sphincsFrame, err := txtypes.ProtocolProofFrame(txtypes.LeanSphincsVerifier, common.HexToHash("0x1122"), common.Hash{}, false)
+	if err != nil {
+		t.Fatalf("leanSPHINCS proof frame: %v", err)
+	}
 
 	frameTx := frameTestTx()
-	frameTx.Signatures = []*txtypes.FrameSignature{
-		txtypes.SenderSignature(),
-		txtypes.SignerSignature(paymaster),
-		txtypes.ArbitrarySignature([]byte("witness")),
-	}
+	frameTx.Frames = append([]*txtypes.Frame{
+		txtypes.Secp256k1ProofFrame(frameTestSender),
+		p256Frame,
+		sphincsFrame,
+		txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000, false),
+	}, frameTx.Frames...)
 
 	pageData := &models.TransactionPageData{
 		FromAddr:  frameTestSender.Bytes(),
@@ -436,28 +450,49 @@ func TestFrameSignaturesAreNamedForWhatTheyAuthorise(t *testing.T) {
 	buildFrameSignatures(pageData, frameTx)
 	applySignatureRoles(pageData)
 
-	if len(pageData.Signatures) != 3 {
-		t.Fatalf("built %d entries, want 3", len(pageData.Signatures))
+	// The VERIFY and SENDER frames prove no claim.
+	if len(pageData.Signatures) != 4 {
+		t.Fatalf("built %d entries, want 4", len(pageData.Signatures))
 	}
 
-	sender, payer, witness := pageData.Signatures[0], pageData.Signatures[1], pageData.Signatures[2]
+	sender, payer, sphincs, contract := pageData.Signatures[0], pageData.Signatures[1], pageData.Signatures[2], pageData.Signatures[3]
 
-	// An entry naming no signer authorises for the sender.
-	if !sender.SignerIsSender || sender.Role != "the sender, authorising the transaction" {
+	if sender.SchemeName != "secp256k1" || !sender.SignerIsSender || sender.Role != "the sender, authorising the transaction" {
 		t.Errorf("entry 0 = %+v, want the sender's", sender)
 	}
 
-	if payer.Role != "the paymaster, agreeing to be charged" {
-		t.Errorf("entry 1 role = %q, want the paymaster's", payer.Role)
+	if len(sender.Msg) != 0 || len(sender.Parts) != 3 {
+		t.Errorf("entry 0: msg %x, %d parts, want the signature hash and v/r/s", sender.Msg, len(sender.Parts))
 	}
 
-	// An arbitrary entry is witness data for contract code and has no protocol signer.
-	if witness.HasSigner {
-		t.Error("an arbitrary entry has no protocol-assigned signer")
+	if payer.SchemeName != "P256" || payer.Role != "the paymaster, agreeing to be charged" || !bytes.Equal(payer.Msg, explicit.Bytes()) {
+		t.Errorf("entry 1 = %+v, want the paymaster's over an explicit digest", payer)
 	}
 
-	if witness.VerificationGas != 100 || sender.VerificationGas != 2800 {
-		t.Errorf("verification gas = %d/%d, want 100/2800", witness.VerificationGas, sender.VerificationGas)
+	// A leanSPHINCS key is a public key and a contract verifier's key is its own
+	// business: neither names an account, so the key is shown as it is.
+	for _, entry := range []*models.TransactionPageDataSignature{sphincs, contract} {
+		if entry.HasSigner || len(entry.Parts) != 1 || entry.Parts[0].Name != "key" {
+			t.Errorf("entry %d = %+v, want the key and no signer", entry.Index, entry)
+		}
+
+		if entry.Role != "a claim for contract code to test with HASCLAIM" {
+			t.Errorf("entry %d role = %q", entry.Index, entry.Role)
+		}
+	}
+
+	if sphincs.SchemeName != "leanSPHINCS" || len(sphincs.Signature) != txtypes.LeanSphincsSignatureLength {
+		t.Errorf("entry 2 = %q with %d proof bytes", sphincs.SchemeName, len(sphincs.Signature))
+	}
+
+	if contract.SchemeName != "contract" || contract.Index != 3 {
+		t.Errorf("entry 3 = %q at frame %d, want a contract verifier's at frame 3", contract.SchemeName, contract.Index)
+	}
+
+	// A proof frame is charged its whole execution budget.
+	wantGas := uint64(txtypes.ProtocolVerifierEntryGas + txtypes.Secp256k1VerifierGas)
+	if sender.VerificationGas != wantGas || contract.VerificationGas != 50_000 {
+		t.Errorf("verification gas = %d/%d, want %d/50000", sender.VerificationGas, contract.VerificationGas, wantGas)
 	}
 }
 
@@ -517,7 +552,7 @@ func TestSenderPayingItsOwnFeeIsNotAPaymaster(t *testing.T) {
 	}
 }
 
-// EIP-8141 orders a secp256k1 entry v || r || s, with v first - the opposite of
+// EIP-8141 orders a secp256k1 proof v || r || s, with v first - the opposite of
 // go-ethereum's r || s || v - so the split has to follow the spec rather than the habit.
 func TestSecp256k1SignatureSplitsIntoVRS(t *testing.T) {
 	sig := make([]byte, 65)
@@ -525,7 +560,7 @@ func TestSecp256k1SignatureSplitsIntoVRS(t *testing.T) {
 	sig[1], sig[32] = 0xaa, 0xbb  // r, first and last byte
 	sig[33], sig[64] = 0xcc, 0xdd // s, first and last byte
 
-	parts := decodeFrameSignature(txtypes.SigSchemeSecp256k1, sig)
+	parts := decodeFrameSignature(txtypes.Secp256k1Verifier, sig)
 	if len(parts) != 3 {
 		t.Fatalf("split into %d parts, want 3", len(parts))
 	}
@@ -552,10 +587,10 @@ func TestSecp256k1SignatureSplitsIntoVRS(t *testing.T) {
 	}
 }
 
-// A P256 entry carries the public key alongside the signature, which is what the signer
+// A P256 proof carries the public key alongside the signature, which is what the signer
 // address is derived from.
 func TestP256SignatureSplitsIntoRSAndPublicKey(t *testing.T) {
-	parts := decodeFrameSignature(txtypes.SigSchemeP256, make([]byte, 128))
+	parts := decodeFrameSignature(txtypes.P256Verifier, make([]byte, 128))
 
 	names := make([]string, 0, len(parts))
 	for _, part := range parts {
@@ -574,13 +609,14 @@ func TestP256SignatureSplitsIntoRSAndPublicKey(t *testing.T) {
 // Bytes that are not the length the scheme expects are left whole: carving them up would
 // name fields that are not there.
 func TestSignatureOfTheWrongLengthIsNotSplit(t *testing.T) {
-	if parts := decodeFrameSignature(txtypes.SigSchemeSecp256k1, make([]byte, 64)); parts != nil {
-		t.Errorf("a 64-byte secp256k1 entry was split into %d parts", len(parts))
+	if parts := decodeFrameSignature(txtypes.Secp256k1Verifier, make([]byte, 64)); parts != nil {
+		t.Errorf("a 64-byte secp256k1 proof was split into %d parts", len(parts))
 	}
 
-	// An arbitrary entry is witness data with no shape the protocol knows.
-	if parts := decodeFrameSignature(txtypes.SigSchemeArbitrary, []byte("witness")); parts != nil {
-		t.Errorf("an arbitrary entry was split into %d parts", len(parts))
+	// A contract verifier's proof has no shape the protocol knows.
+	contractVerifier := common.HexToAddress("0x4444444444444444444444444444444444444444")
+	if parts := decodeFrameSignature(contractVerifier, []byte("witness")); parts != nil {
+		t.Errorf("a contract verifier's proof was split into %d parts", len(parts))
 	}
 }
 
@@ -860,31 +896,22 @@ func TestShortNonceKeysAreNotAbbreviated(t *testing.T) {
 	}
 }
 
-// The account nonce is selected by an empty key set, or by key zero alone in the per-gas
-// fee layout bogota-devnet-1 runs. Either is sequenced no differently from a transaction
-// predating keyed nonces - and the page says nothing about domains for it.
+// The account nonce is selected by an empty key set. It is sequenced no differently from
+// a transaction predating keyed nonces - and the page says nothing about domains for it.
 func TestAccountNonceKeySetNamesNoKeys(t *testing.T) {
-	empty := envelopeTx(txtypes.FrameExtKeyedNonces)
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, envelopeTx(txtypes.FrameExtKeyedNonces))
 
-	keyZero := envelopeTx(txtypes.FrameExtKeyedNonces)
-	keyZero.NonceKeys = []*uint256.Int{uint256.NewInt(0)}
-	keyZero.LegacyFees = true
+	if !pageData.NonceIsAccount {
+		t.Error("an empty key set is not read as the account nonce")
+	}
 
-	for name, frameTx := range map[string]*txtypes.FrameTx{"empty set": empty, "legacy key zero": keyZero} {
-		pageData := &models.TransactionPageData{}
-		applyFrameTxEnvelope(pageData, frameTx)
-
-		if !pageData.NonceIsAccount {
-			t.Errorf("%s: not read as the account nonce", name)
-		}
-
-		if len(pageData.NonceKeys) != 0 {
-			t.Errorf("%s: nonce keys = %v, want none to be named", name, pageData.NonceKeys)
-		}
+	if len(pageData.NonceKeys) != 0 {
+		t.Errorf("nonce keys = %v, want none to be named", pageData.NonceKeys)
 	}
 }
 
-// A max_fee budget is shown as such; the per-gas layout has none.
+// A max_fee budget is shown as such.
 func TestFrameMaxFeeIsShown(t *testing.T) {
 	budget := envelopeTx(0)
 	budget.Fees.MaxFee = uint256.NewInt(3e15)
@@ -894,16 +921,6 @@ func TestFrameMaxFeeIsShown(t *testing.T) {
 
 	if !pageData.FrameHasMaxFee || pageData.FrameMaxFee != 0.003 {
 		t.Errorf("max fee = %v (shown %v), want 0.003 ETH", pageData.FrameMaxFee, pageData.FrameHasMaxFee)
-	}
-
-	perGas := envelopeTx(0)
-	perGas.LegacyFees = true
-
-	pageData = &models.TransactionPageData{}
-	applyFrameTxEnvelope(pageData, perGas)
-
-	if pageData.FrameHasMaxFee {
-		t.Error("a per-gas fee layout shows a max fee")
 	}
 }
 
@@ -975,5 +992,145 @@ func TestProtocolAccountsAreNamedInStateChanges(t *testing.T) {
 
 	if got := pageData.StateChanges[2].PredeployName; got != "" {
 		t.Errorf("an ordinary account = %q, want no name", got)
+	}
+}
+
+// A dependency frame calls nobody: it has neither a caller nor a target, and its data is
+// read as the triples it declares rather than as calldata with a selector.
+func TestDependencyFramesListWhatTheBlockHasToProve(t *testing.T) {
+	explicit := common.HexToHash("0xabcd")
+	key := common.HexToHash("0x1122")
+
+	frameTx := frameTestTx()
+	frameTx.Frames = append([]*txtypes.Frame{
+		txtypes.DependencyFrame(
+			txtypes.FrameDependency{Scheme: txtypes.DepSchemeLeanSphincs, VerificationKey: key},
+			txtypes.FrameDependency{Scheme: txtypes.DepSchemeLeanSphincs, DataHash: explicit, VerificationKey: key},
+		),
+	}, frameTx.Frames...)
+
+	pageData := &models.TransactionPageData{}
+	buildFramesFromEnvelope(pageData, frameTx)
+
+	frame := pageData.Frames[0]
+
+	if !frame.IsDependency || frame.ModeName != "DEP_VERIFY" || frame.Species != "Dependencies" {
+		t.Fatalf("dependency frame read as mode %q, species %q", frame.ModeName, frame.Species)
+	}
+
+	if frame.HasTarget || len(frame.TargetAddr) != 0 || len(frame.CallerAddr) != 0 {
+		t.Error("a dependency frame runs no code, so it has no caller and no target")
+	}
+
+	if len(frame.MethodID) != 0 {
+		t.Error("a dependency frame's data is not calldata and has no selector")
+	}
+
+	if len(frame.Dependencies) != 2 {
+		t.Fatalf("got %d dependencies, want 2", len(frame.Dependencies))
+	}
+
+	if dep := frame.Dependencies[0]; !dep.SignsTransaction || dep.SchemeName != "leanSPHINCS" ||
+		!bytes.Equal(dep.VerificationKey, key.Bytes()) {
+		t.Errorf("first dependency read as %+v", dep)
+	}
+
+	if dep := frame.Dependencies[1]; dep.SignsTransaction || !bytes.Equal(dep.DataHash, explicit.Bytes()) {
+		t.Errorf("second dependency read as %+v", dep)
+	}
+
+	// The frames after it keep their own callers and targets.
+	if next := pageData.Frames[1]; !next.HasTarget || next.IsDependency {
+		t.Error("the frame after a dependency frame lost its target")
+	}
+}
+
+// A dependency is an authorisation whose signature never reaches the chain, so it is
+// listed with what was signed and the key, and without signature bytes.
+func TestDependenciesAreListedWithTheSignatures(t *testing.T) {
+	explicit := common.HexToHash("0xabcd")
+
+	frameTx := frameTestTx()
+	frameTx.Frames = append([]*txtypes.Frame{
+		txtypes.Secp256k1ProofFrame(frameTestSender),
+		txtypes.DependencyFrame(
+			txtypes.FrameDependency{Scheme: txtypes.DepSchemeLeanSphincs, VerificationKey: common.HexToHash("0x1122")},
+			txtypes.FrameDependency{Scheme: txtypes.DepSchemeLeanSphincs, DataHash: explicit, VerificationKey: common.HexToHash("0x1122")},
+		),
+	}, frameTx.Frames...)
+
+	pageData := &models.TransactionPageData{}
+	buildFrameSignatures(pageData, frameTx)
+
+	if len(pageData.Signatures) != 3 {
+		t.Fatalf("got %d entries, want the proof and both dependencies", len(pageData.Signatures))
+	}
+
+	dep := pageData.Signatures[1]
+	if dep.Index != 1 || dep.SchemeName != "leanSPHINCS" || dep.HasSigner || len(dep.Signature) != 0 {
+		t.Errorf("dependency listed as %+v", dep)
+	}
+
+	if len(dep.Msg) != 0 {
+		t.Error("a zero data hash stands for the signature hash and is not an explicit digest")
+	}
+
+	if !bytes.Equal(pageData.Signatures[2].Msg, explicit.Bytes()) {
+		t.Error("an explicit data hash must be shown as what the dependency signs")
+	}
+
+	// The role is the dependency's own and is not rewritten from the accounts involved.
+	applySignatureRoles(pageData)
+
+	if dep.Role != "a dependency the block proves; its signature never reaches the chain" {
+		t.Errorf("dependency role rewritten to %q", dep.Role)
+	}
+}
+
+// The single-use form of a keyed nonce carries the maximum sequence, which is a marker
+// rather than a position in a sequence.
+func TestSingleUseNonceIsNamedRatherThanNumbered(t *testing.T) {
+	frameTx := frameTestTx().WithSingleUseNonceKeys([]*uint256.Int{uint256.NewInt(7)})
+
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, frameTx)
+
+	if !pageData.NonceSingleUse || pageData.NonceIsAccount {
+		t.Errorf("single use %v, account nonce %v", pageData.NonceSingleUse, pageData.NonceIsAccount)
+	}
+
+	sequenced := frameTestTx().WithNonceKeys([]*uint256.Int{uint256.NewInt(7)}, 3)
+
+	pageData = &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, sequenced)
+
+	if pageData.NonceSingleUse {
+		t.Error("a keyed nonce at an ordinary sequence is not single use")
+	}
+}
+
+// A proof frame's root call carries a claim and a proof, so its leading bytes must not be
+// read as a method selector.
+func TestProofFrameRootCallIsNotNamedFromASelector(t *testing.T) {
+	pageData := &models.TransactionPageData{
+		IsFrameTx: true,
+		Frames: []*models.TransactionPageDataFrame{
+			{Index: 0, Status: uint8(txtypes.FrameStatusSuccess), IsProof: true, ProofVerifierName: "SECP256K1"},
+			{Index: 1, Status: uint8(txtypes.FrameStatusSuccess)},
+		},
+		InternalTxs: []*models.TransactionPageDataInternalTx{
+			{CallIndex: 0, Depth: 0, MethodID: []byte{0, 0, 0, 0}, MethodName: "lookedUp", MethodSignature: "lookedUp()"},
+			{CallIndex: 1, Depth: 0, MethodID: []byte{1, 2, 3, 4}, MethodName: "transfer"},
+		},
+	}
+
+	attributeInternalTxsToFrames(pageData)
+
+	if proof := pageData.InternalTxs[0]; proof.MethodName != "SECP256K1 proof" || len(proof.MethodID) != 0 || proof.MethodSignature != "" {
+		t.Errorf("proof root named %q with selector %x", proof.MethodName, proof.MethodID)
+	}
+
+	if call := pageData.InternalTxs[1]; call.MethodName != "transfer" {
+		t.Errorf("an ordinary frame's root call was renamed to %q", call.MethodName)
 	}
 }

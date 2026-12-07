@@ -10,8 +10,7 @@ import (
 func TestProofFrameBytesCountAsWitness(t *testing.T) {
 	sender := common.HexToAddress("0x1000")
 	tx := &txtypes.FrameTx{
-		Sender:      sender,
-		ProofFrames: true,
+		Sender: sender,
 		Frames: []*txtypes.Frame{
 			txtypes.Secp256k1ProofFrame(sender),
 			{Mode: txtypes.FrameModeSender, Data: []byte{1, 2, 3}},

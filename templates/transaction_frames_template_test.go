@@ -217,3 +217,31 @@ func TestFramesTemplateShowsProofClaims(t *testing.T) {
 		}
 	}
 }
+
+// A dependency frame shows what it declares in place of a call it never makes.
+func TestFramesTemplateShowsDependencies(t *testing.T) {
+	data := &models.TransactionPageData{
+		IsFrameTx:  true,
+		FrameCount: 1,
+		Frames: []*models.TransactionPageDataFrame{
+			{Index: 0, Mode: 5, ModeName: "DEP_VERIFY", Species: "Dependencies", IsDependency: true,
+				Dependencies: []*models.TransactionPageDataFrameDependency{
+					{Index: 0, Scheme: 0x10, SchemeName: "leanSPHINCS", DataHash: make([]byte, 32),
+						VerificationKey: []byte{0x11, 0x22}, SignsTransaction: true, VerificationGas: 3000},
+				},
+				Data: make([]byte, 96), DataLen: 96, Status: 1, StatusText: "Success", BatchSize: 1},
+		},
+	}
+
+	got := renderFrames(t, data)
+
+	for _, want := range []string{"1 dependency", "leanSPHINCS", "0x1122", "zero: the transaction's signature hash", "runs no code"} {
+		if !bytes.Contains([]byte(got), []byte(want)) {
+			t.Errorf("rendered output missing %q", want)
+		}
+	}
+
+	if bytes.Contains([]byte(got), []byte(`class="frm-caller"`)) {
+		t.Error("a dependency frame makes no call and must not show a caller")
+	}
+}
