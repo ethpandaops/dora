@@ -477,9 +477,16 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 			t.Errorf("entry %d = %+v, want the key and no signer", entry.Index, entry)
 		}
 
-		if entry.Role != "a claim for contract code to test with HASCLAIM" {
-			t.Errorf("entry %d role = %q", entry.Index, entry.Role)
-		}
+	}
+
+	// The protocol checks a leanSPHINCS proof itself; only a contract verifier's claim is
+	// left to what contract code makes of it.
+	if sphincs.Role != "a public key's signature, checked by the protocol; names no account" {
+		t.Errorf("leanSPHINCS role = %q", sphincs.Role)
+	}
+
+	if contract.Role != "a claim for contract code to test with HASCLAIM" {
+		t.Errorf("contract role = %q", contract.Role)
 	}
 
 	if sphincs.SchemeName != "leanSPHINCS" || len(sphincs.Signature) != txtypes.LeanSphincsSignatureLength {

@@ -310,9 +310,10 @@ type TransactionPageDataSignature struct {
 	// canonical signature hash.
 	Msg []byte `json:"msg"`
 
+	Signature []byte `json:"signature"`
+
 	// VerificationGas is the execution gas a PROOF frame is charged, which is its whole
 	// budget. It is zero for other transaction types, which pay no separate charge.
-	Signature       []byte `json:"signature"`
 	VerificationGas uint64 `json:"verification_gas"`
 
 	// Parts are the signature's raw bytes split into the fields its scheme defines, led

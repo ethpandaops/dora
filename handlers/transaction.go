@@ -3186,6 +3186,12 @@ func buildFrameSignatures(pageData *models.TransactionPageData, frameTx *txtypes
 				keyPart.Note = "public key, PK.seed || PK.root"
 			}
 
+			// A protocol verifier evaluates the proof itself, so the claim is a checked
+			// signature under a public key rather than whatever a contract makes of it.
+			if _, known := frameProofSchemeNames[verifier]; known {
+				sig.Role = "a public key's signature, checked by the protocol; names no account"
+			}
+
 			sig.Parts = append([]*models.TransactionPageDataSignaturePart{keyPart}, sig.Parts...)
 		}
 
