@@ -253,7 +253,7 @@ func coveredBefore(received []receivedAggregate, committee []phase0.ValidatorInd
 func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xatuAggregate, observers map[string]*aggregateObservers, committees [][]phase0.ValidatorIndex, arrivals map[phase0.ValidatorIndex]uint32) *slotAggregates {
 	elected := electedAggregators(ctx, slot)
 	chainState := services.GlobalBeaconService.GetChainState()
-	result := &slotAggregates{}
+	result := &slotAggregates{elected: elected != nil}
 	seenAggregators := map[uint64]map[phase0.ValidatorIndex]bool{}
 	coverage := map[uint64]map[int]bool{}
 	received := map[uint64][]receivedAggregate{}
