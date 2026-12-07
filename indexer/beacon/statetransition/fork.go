@@ -147,8 +147,7 @@ func maybeUpgradeToHeze(s *stateAccessor) {
 }
 
 // upgradeToHeze implements upgrade_to_heze: it mutates the embedded state in place from Gloas to
-// Heze, dropping the Eth1 bridge fields (EIP-8015) and extending the latest bid with the empty
-// inclusion list bits (EIP-7805).
+// Heze, dropping the Eth1 bridge fields (EIP-8015).
 //
 // The spec asserts eth1_deposit_index == deposit_requests_start_index here, i.e. that the Eth1
 // bridge has been drained before the fork; like every other spec assert it is left to the node.
@@ -174,11 +173,9 @@ func upgradeToHeze(s *stateAccessor) {
 	s.ETH1DepositIndex = 0
 	s.DepositRequestsStartIndex = 0
 
-	// [Modified in Heze:EIP7805] the bid gains inclusion_list_bits, empty at the fork. The HTR
-	// dispatches on the bid's own version, so it has to follow the state's.
+	// The bid uses its own fork version when computing its hash tree root.
 	if s.LatestExecutionPayloadBid != nil {
 		s.LatestExecutionPayloadBid.Version = spec.DataVersionHeze
-		s.LatestExecutionPayloadBid.InclusionListBits = make([]byte, (s.specs.InclusionListCommitteeSize+7)/8)
 	}
 }
 

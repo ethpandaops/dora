@@ -125,8 +125,6 @@ github.com/ethpandaops/eth-das-guardian v0.1.1 h1:RN96h3HSAMyU4XUOCqkj/9+lB+UW7c
 github.com/ethpandaops/eth-das-guardian v0.1.1/go.mod h1:7amdK4bN9N9Zp0b9Y9FcbDm1YrpeGBm8ix8qpiX0WuY=
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c h1:m8eOVv9VFtFg2BAPO5yRBHRF/PnHMFIeshP1zEwHHP0=
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c/go.mod h1:my+mlolmidi2VzoaGhchtcxDVbp1ZNVQJtnkk3oe6+M=
-github.com/ethpandaops/go-eth2-client v0.1.12 h1:lzEFyXR3Jk9Ki5oAjOsWn0FoN0Nao8SK4df0hzw2oJs=
-github.com/ethpandaops/go-eth2-client v0.1.12/go.mod h1:sIVbaug0GsltsJS+hj8ID4dmWBIt8TXoNIesvuBCGt0=
 github.com/ethpandaops/spamoor v1.2.5-0.20261026130923-d235dd5b6995 h1:bkG1jlFMmjP5blBJQmD2tiPPcC3tl/hZgNFQHIoJHzA=
 github.com/ethpandaops/spamoor v1.2.5-0.20261026130923-d235dd5b6995/go.mod h1:ldAhl1VBLOwSDy74yT2TwmzTqRy3uGXLnlNsLXh0cNQ=
 github.com/ethpandaops/xatu v1.33.1 h1:ZPWRShVjMGE2uNh9bC2PrDhJfzqFEZyk+3zkv1Xmvew=
@@ -474,6 +472,8 @@ github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 h1:C3w9PqII01/Oq
 github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822/go.mod h1:+n7T8mK8HuQTcFwEeznm/DIxMOiR9yIdICNftLE1DvQ=
 github.com/ncruces/go-strftime v1.1.0 h1:vtPmPWMkb539RGV9WpWT9EwJGvrOCKvMNI4obWL47Hk=
 github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2KmZ9Fj7xeG/g=
+github.com/nflaig/go-eth2-client-ethpandaops v0.1.13-0.20261207163928-4b6e46bc67c5 h1:DR4hY2q/gUuSFisca+hHagpqTzRxI3o17OhT5YMxDyc=
+github.com/nflaig/go-eth2-client-ethpandaops v0.1.13-0.20261207163928-4b6e46bc67c5/go.mod h1:sIVbaug0GsltsJS+hj8ID4dmWBIt8TXoNIesvuBCGt0=
 github.com/nxadm/tail v1.4.4/go.mod h1:kenIhsEOeOJmVchQTgglprH7qJGnHDVpk1VPCcaMI8A=
 github.com/nxadm/tail v1.4.8 h1:nPr65rt6Y5JFSKQO7qToXr7pePgD6Gwiw05lkbyAQTE=
 github.com/nxadm/tail v1.4.8/go.mod h1:+ncqLTQzXmGhMZNUePPaPqPvBxHAIsmXswZKocGu+AU=

@@ -90,3 +90,27 @@ func TestComputeMajoritySpecsPrefersScheduledFork(t *testing.T) {
 		})
 	}
 }
+
+func TestIsEip7805Enabled(t *testing.T) {
+	hezeEpoch := uint64(10)
+	for _, tc := range []struct {
+		name          string
+		committeeSize uint64
+		epoch         phase0.Epoch
+		want          bool
+	}{
+		{name: "Heze without FOCIL", epoch: 10},
+		{name: "before FOCIL", committeeSize: 16, epoch: 9},
+		{name: "at FOCIL", committeeSize: 16, epoch: 10, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			specs := &ChainSpec{}
+			specs.HezeForkEpoch = &hezeEpoch
+			specs.InclusionListCommitteeSize = tc.committeeSize
+			cs := &ChainState{specs: specs}
+			if got := cs.IsEip7805Enabled(tc.epoch); got != tc.want {
+				t.Fatalf("IsEip7805Enabled(%d) = %t, want %t", tc.epoch, got, tc.want)
+			}
+		})
+	}
+}
