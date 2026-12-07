@@ -166,12 +166,10 @@ type TransactionPageData struct {
 	FrameHasKeyedNonces bool   `json:"frame_has_keyed_nonces"`
 
 	// FrameMaxFee is EIP-8141's max_fee in ETH: one budget for execution, state and blob
-	// gas in place of per-gas caps. FrameHasMaxFee is false for the earlier per-gas layout,
-	// which FrameLegacyFees marks. A frame transaction with neither has no envelope, so
-	// its per-gas cap is unknown.
-	FrameMaxFee     float64 `json:"frame_max_fee"`
-	FrameHasMaxFee  bool    `json:"frame_has_max_fee"`
-	FrameLegacyFees bool    `json:"frame_legacy_fees"`
+	// gas in place of per-gas caps. FrameHasMaxFee is false for a frame transaction whose
+	// envelope is not available, so its budget is unknown.
+	FrameMaxFee    float64 `json:"frame_max_fee"`
+	FrameHasMaxFee bool    `json:"frame_has_max_fee"`
 
 	// FrameBodyReverted marks a transaction whose ASSERT frame failed, which reverts
 	// everything after the validation prefix rather than only its own atomic batch.
@@ -227,13 +225,18 @@ type TransactionPageData struct {
 	// NonceIsAccount reports whether NonceSeq is the sender's ordinary account nonce,
 	// which is only so when the transaction names the zero nonce key alone. Otherwise it
 	// is sequenced in a domain of its own and NonceKeys names which.
+	//
+	// NonceSingleUse marks the single-use form of a keyed nonce: the sequence is the
+	// maximum one, which exhausts every key the transaction names, so there is no
+	// sequence number worth showing.
 	NonceIsAccount bool                           `json:"nonce_is_account"`
+	NonceSingleUse bool                           `json:"nonce_single_use"`
 	NonceKeys      []*TransactionPageDataNonceKey `json:"nonce_keys"`
 
 	Frames []*TransactionPageDataFrame `json:"frames"`
 
 	// Signatures is what authenticated the transaction: the one ECDSA signature an
-	// ordinary transaction is signed with, or the list a frame transaction carries. It
+	// ordinary transaction is signed with, or the claims a frame transaction proves. It
 	// lives in the envelope, so it is present exactly while the block is.
 	Signatures []*TransactionPageDataSignature `json:"signatures"`
 
@@ -281,18 +284,20 @@ type TransactionPageData struct {
 // TransactionPageDataSignature is a signature that authenticated the transaction.
 //
 // Every type but a frame transaction carries exactly one, and the sender is recovered
-// from it. A frame transaction names its sender outright and carries a list instead: a
-// set of authorisations the protocol checks before any frame runs, which is how an
+// from it. A frame transaction names its sender outright and carries PROOF frames
+// instead: claims the protocol verifies before any other frame runs, which is how an
 // account other than the sender agrees to pay.
 type TransactionPageDataSignature struct {
+	// Index is the PROOF or DEP_VERIFY frame the entry comes from, or zero for the one signature of
+	// any other transaction type.
 	Index uint32 `json:"index"`
 
-	Scheme     uint8  `json:"scheme"`
+	// SchemeName names the signature scheme: the one a protocol verifier checks, or
+	// "contract" for a claim a contract verifier checks.
 	SchemeName string `json:"scheme_name"`
 
-	// SignerAddr is the account the entry authorises for. An entry that names none
-	// authorises for the sender; an arbitrary witness authorises for nobody and carries
-	// no signer at all.
+	// SignerAddr is the account the entry authorises for, where the claim's key is an
+	// address. A leanSPHINCS public key or a contract verifier's key names no account.
 	SignerAddr     []byte `json:"signer_addr"`
 	HasSigner      bool   `json:"has_signer"`
 	SignerIsSender bool   `json:"signer_is_sender"`
@@ -305,11 +310,14 @@ type TransactionPageDataSignature struct {
 	// canonical signature hash.
 	Msg []byte `json:"msg"`
 
+	// VerificationGas is the execution gas a PROOF frame is charged, which is its whole
+	// budget. It is zero for other transaction types, which pay no separate charge.
 	Signature       []byte `json:"signature"`
 	VerificationGas uint64 `json:"verification_gas"`
 
-	// Parts are the signature's raw bytes split into the fields its scheme defines, or
-	// nil when the bytes are not the length that scheme expects.
+	// Parts are the signature's raw bytes split into the fields its scheme defines, led
+	// by the claim's key when that is not an address. It is nil when the bytes are not
+	// the length the scheme expects.
 	Parts []*TransactionPageDataSignaturePart `json:"parts"`
 }
 
@@ -345,8 +353,10 @@ type TransactionPageDataFrameRecentRoot struct {
 type TransactionPageDataFrame struct {
 	Index uint32 `json:"index"`
 
+	// ModeInfo says what the mode means for how the frame runs.
 	Mode     uint8  `json:"mode"`
 	ModeName string `json:"mode_name"`
+	ModeInfo string `json:"mode_info"`
 
 	// Species names what the frame does within the transaction - a deadline check, a
 	// paymaster approving payment, the user's own operation - and SpeciesInfo says what
@@ -401,6 +411,11 @@ type TransactionPageDataFrame struct {
 	ProofLen          uint64 `json:"proof_len"`
 	ProofCommitted    bool   `json:"proof_committed"`
 
+	// A DEP_VERIFY frame (EIP-8288) runs no code and calls nobody: its data declares the
+	// dependencies the block has to prove, so it has neither a caller nor a target.
+	IsDependency bool                                  `json:"is_dependency"`
+	Dependencies []*TransactionPageDataFrameDependency `json:"dependencies"`
+
 	// Data is the frame's calldata, which the transaction carries and the receipt does
 	// not - so it is present exactly when the transaction's block still is.
 	Data            []byte                        `json:"data"`
@@ -432,6 +447,19 @@ type TransactionPageDataFrame struct {
 	// ExpiryTime is set on an expiry verifier frame, whose calldata is the deadline.
 	HasExpiry  bool      `json:"has_expiry"`
 	ExpiryTime time.Time `json:"expiry_time"`
+}
+
+// TransactionPageDataFrameDependency is one (scheme, data_hash, verification_key_hash)
+// triple an EIP-8288 dependency frame declares. SignsTransaction marks a zero data hash,
+// which stands for the transaction's signature hash.
+type TransactionPageDataFrameDependency struct {
+	Index            uint32 `json:"index"`
+	Scheme           uint8  `json:"scheme"`
+	SchemeName       string `json:"scheme_name"`
+	DataHash         []byte `json:"data_hash"`
+	VerificationKey  []byte `json:"verification_key"`
+	SignsTransaction bool   `json:"signs_transaction"`
+	VerificationGas  uint64 `json:"verification_gas"`
 }
 
 // TransactionAccessListEntry is one address+storage-keys pair from an EIP-2930 access list.

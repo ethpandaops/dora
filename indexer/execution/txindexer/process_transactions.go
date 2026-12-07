@@ -429,7 +429,7 @@ func (ctx *txProcessingContext) processTransaction(
 		BlockUid:    ctx.block.BlockUID,
 		TxHash:      txHash[:],
 		FromID:      fromAccount.id,
-		Nonce:       txNonce,
+		Nonce:       dbtypes.ElNonce(txNonce),
 		Amount:      weiToFloat(txValue, 18), // ETH uses 18 decimals
 		AmountRaw:   txValue.Bytes(),
 		MethodID:    methodID,
@@ -461,7 +461,7 @@ func (ctx *txProcessingContext) processTransaction(
 	// carried value and durably succeeded contributes its own transfer.
 	if isFrameTx {
 		for _, frame := range result.frames {
-			if !frame.succeeded() || frame.value.Sign() == 0 {
+			if !frame.succeeded() || frame.value.Sign() == 0 || frame.toAccount == nil {
 				continue
 			}
 
