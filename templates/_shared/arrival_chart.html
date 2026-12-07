@@ -209,9 +209,9 @@
       function applyTableSort(table) {
         var key = table.getAttribute('data-sort-key');
         var state = tableSorts[key];
-        var headCells = table.querySelectorAll('thead tr:last-child th');
+        var headerCells = table.querySelectorAll('thead tr:last-child th');
 
-        headCells.forEach(function(th, i) {
+        headerCells.forEach(function(th, i) {
           th.setAttribute('data-colsort', i);
           var arrow = th.querySelector('.sort-arrow');
           if (arrow) arrow.remove();
@@ -879,10 +879,10 @@
         return svg + '</svg>';
       }
 
-      function aggregatorCells(c) {
+      function aggregatorCells(c, elected) {
         return '<td class="text-end num">' + c.aggregates.toLocaleString() + '</td>' +
-          '<td class="text-end num">' + (c.missing ? '<span style="color:#f46a6a">' + c.missing + '</span>' : '0') + '</td>' +
-          '<td class="text-end num">' + (c.redundant ? '<span style="color:#f1b44c">' + c.redundant + '</span>' : '0') + '</td>' +
+          (elected ? '<td class="text-end num">' + (c.missing ? '<span style="color:#f46a6a">' + c.missing + '</span>' : '0') + '</td>' +
+          '<td class="text-end num">' + (c.redundant ? '<span style="color:#f1b44c">' + c.redundant + '</span>' : '0') + '</td>' : '') +
           '<td class="text-end num">' + (c.aggregates ? fmtDelta(c.p50_delay_ms) : '&mdash;') + '</td>' +
           '<td class="text-end num">' + (c.aggregates ? fmtDelta(c.p90_delay_ms) : '&mdash;') + '</td>' +
           '<td class="text-end num">' + (c.late ? '<span style="color:#f1b44c">' + c.late + '</span>' : '0') + '</td>' +
@@ -966,13 +966,13 @@
 
           agg.clients.forEach(function(c) {
             rows += '<tr data-agg-client="' + esc(c.name) + '">' +
-              '<td><span class="arrival-heat-key" style="background:' + clientColor(c.name) + '"></span> ' + esc(c.name) + '</td>' + aggregatorCells(c) + '</tr>';
+              '<td><span class="arrival-heat-key" style="background:' + clientColor(c.name) + '"></span> ' + esc(c.name) + '</td>' + aggregatorCells(c, agg.elected) + '</tr>';
 
             if (solo !== c.name) return;
 
             (c.nodes || []).forEach(function(n) {
               rows += '<tr data-agg-node="' + esc(n.name) + '">' +
-                '<td class="ps-4 text-muted">' + esc(n.name) + nodeLocation(n) + '</td>' + aggregatorCells(n) + '</tr>';
+                '<td class="ps-4 text-muted">' + esc(n.name) + nodeLocation(n) + '</td>' + aggregatorCells(n, agg.elected) + '</tr>';
             });
           });
 
@@ -980,8 +980,8 @@
             epochAggregateScatter(data, focus) +
             '<div class="text-muted small mb-1">Hover an aggregator client to highlight its aggregates, click it for its nodes, click a node for its aggregation duties.</div>' +
             '<div><table data-sort-key="epoch-aggregators" class="table table-sm agg-table text-left mb-1"><thead><tr class="text-muted">' +
-            th('client', aggregateTips.client) + th('aggregates', aggregateTips.aggregates, 'text-end') + th('missed', aggregateTips.notSeen, 'text-end') +
-            th('missed, covered', aggregateTips.redundant, 'text-end') + th('p50', aggregateTips.p50, 'text-end') + th('p90', aggregateTips.p90, 'text-end') +
+            th('client', aggregateTips.client) + th('aggregates', aggregateTips.aggregates, 'text-end') +
+            (agg.elected ? th('missed', aggregateTips.notSeen, 'text-end') + th('missed, covered', aggregateTips.redundant, 'text-end') : '') + th('p50', aggregateTips.p50, 'text-end') + th('p90', aggregateTips.p90, 'text-end') +
             th('late', aggregateTips.late, 'text-end') + th('attesters', aggregateTips.attesters, 'text-end') +
             '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (soloNode ? nodeList() : '');
           row.style.display = '';

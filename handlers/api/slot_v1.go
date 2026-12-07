@@ -154,7 +154,7 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 	}
 
 	chainState := services.GlobalBeaconService.GetChainState()
-	assignedSlots := services.GlobalBeaconService.GetDbBlocksByFilter(r.Context(), filter, 0, 1, 0)
+	assignedSlots := services.GlobalBeaconService.GetDbBlocksByFilter(r.Context(), filter, 0, 10, 0)
 
 	if len(assignedSlots) == 0 {
 		http.Error(w, `{"status": "ERROR: slot not found"}`, http.StatusNotFound)
