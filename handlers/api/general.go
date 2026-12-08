@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
 
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
@@ -71,12 +72,11 @@ func parseValidatorParamsToPubkeys(ctx context.Context, origParam string, limit 
 
 	for _, param := range params {
 		if strings.Contains(param, "0x") || len(param) == 96 {
-			pubkey, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
-			if err != nil {
+			if _, err := hex.DecodeString(strings.Replace(param, "0x", "", -1)); err != nil {
 				return nil, fmt.Errorf("invalid validator-parameter")
 			}
 
-			pubkeys = append(pubkeys, pubkey)
+			pubkeys = append(pubkeys, utils.ParsePubKeyFilter(param))
 		} else {
 			index, err := strconv.ParseUint(param, 10, 64)
 			if err != nil {

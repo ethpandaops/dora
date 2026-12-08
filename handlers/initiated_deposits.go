@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
@@ -163,7 +164,7 @@ func buildFilteredInitiatedDepositsPageData(ctx context.Context, pageIdx uint64,
 	// load initiated deposits
 	depositFilter := &dbtypes.DepositTxFilter{
 		Address:       common.FromHex(address),
-		PublicKey:     common.FromHex(publickey),
+		PublicKey:     utils.ParsePubKeyFilter(publickey),
 		ValidatorName: vname,
 		MinAmount:     minAmount,
 		MaxAmount:     maxAmount,

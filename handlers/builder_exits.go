@@ -12,6 +12,7 @@ import (
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -140,7 +141,7 @@ func buildBuilderExitsPageData(ctx context.Context, pageIdx uint64, pageSize uin
 	filter := &dbtypes.BuilderExitFilter{
 		MinSlot:       minSlot,
 		MaxSlot:       maxSlot,
-		PublicKey:     common.FromHex(pubkey),
+		PublicKey:     utils.ParsePubKeyFilter(pubkey),
 		SourceAddress: common.FromHex(sourceAddr),
 		MinIndex:      minIndex,
 		MaxIndex:      maxIndex,

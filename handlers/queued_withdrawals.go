@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
 
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
@@ -136,7 +136,7 @@ func buildFilteredQueuedWithdrawalsPageData(ctx context.Context, pageIdx uint64,
 	// Build queue filter
 	queueFilter := &services.WithdrawalQueueFilter{
 		ValidatorName: validatorName,
-		PublicKey:     common.FromHex(pubkey),
+		PublicKey:     utils.ParsePubKeyFilter(pubkey),
 	}
 	if minIndex > 0 {
 		queueFilter.MinValidatorIndex = &minIndex

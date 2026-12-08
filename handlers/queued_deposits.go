@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
@@ -134,7 +135,7 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 	filteredQueue := services.GlobalBeaconService.GetFilteredQueuedDeposits(ctx, &services.QueuedDepositFilter{
 		MinIndex:  minIndex,
 		MaxIndex:  maxIndex,
-		PublicKey: common.FromHex(publickey),
+		PublicKey: utils.ParsePubKeyFilter(publickey),
 		MinAmount: minAmount,
 		MaxAmount: maxAmount,
 	})

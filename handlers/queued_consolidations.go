@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
 
-	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
@@ -153,7 +153,7 @@ func buildFilteredQueuedConsolidationsPageData(ctx context.Context, pageIdx uint
 	// Build queue filter
 	queueFilter := &services.ConsolidationQueueFilter{
 		ValidatorName: validatorName,
-		PublicKey:     common.FromHex(pubkey),
+		PublicKey:     utils.ParsePubKeyFilter(pubkey),
 	}
 	if minSrcIndex > 0 {
 		queueFilter.MinSrcIndex = &minSrcIndex

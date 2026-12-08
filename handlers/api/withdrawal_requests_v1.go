@@ -10,6 +10,7 @@ import (
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -170,7 +171,7 @@ func APIWithdrawalRequestsV1(w http.ResponseWriter, r *http.Request) {
 			MaxIndex:      maxIndex,
 			ValidatorName: validatorName,
 			WithOrphaned:  withOrphaned,
-			PublicKey:     common.FromHex(pubkey),
+			PublicKey:     utils.ParsePubKeyFilter(pubkey),
 		},
 	}
 

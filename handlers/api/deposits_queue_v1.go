@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
@@ -134,7 +135,7 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 
 	if pubkeyStr := query.Get("public_key"); pubkeyStr != "" {
 		pubkeyStr = strings.TrimPrefix(pubkeyStr, "0x")
-		if bytes := common.FromHex(pubkeyStr); len(bytes) == 48 {
+		if bytes := utils.ParsePubKeyFilter(pubkeyStr); len(bytes) == 48 {
 			pubkeyBytes = bytes
 		}
 	}

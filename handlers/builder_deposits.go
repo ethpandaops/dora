@@ -16,6 +16,7 @@ import (
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -160,7 +161,7 @@ func buildBuilderDepositsPageData(ctx context.Context, pageIdx uint64, pageSize 
 	filter := &dbtypes.BuilderDepositFilter{
 		MinSlot:      minSlot,
 		MaxSlot:      maxSlot,
-		PublicKey:    common.FromHex(pubkey),
+		PublicKey:    utils.ParsePubKeyFilter(pubkey),
 		MinIndex:     minIndex,
 		MaxIndex:     maxIndex,
 		WithOrphaned: 1,
@@ -376,7 +377,7 @@ func buildBuilderDepositsProjectionPageData(ctx context.Context, pageIdx uint64,
 	// so these continue the builder index sequence behind them - which is also why they are
 	// listed after the onboarding group.
 	queuedFilter := &dbtypes.BuilderDepositTxFilter{
-		PublicKey: common.FromHex(pubkey),
+		PublicKey: utils.ParsePubKeyFilter(pubkey),
 	}
 	if minAmount != 0 {
 		queuedFilter.MinAmount = &minAmount
@@ -439,7 +440,7 @@ func buildBuilderDepositsProjectionPageData(ctx context.Context, pageIdx uint64,
 	slices.Reverse(queuedRows)
 
 	// Map and filter the projected deposits (slot / pubkey / amount; builder-index filter ignored).
-	pubkeyFilter := common.FromHex(pubkey)
+	pubkeyFilter := utils.ParsePubKeyFilter(pubkey)
 	matched := make([]*models.BuilderDepositsPageDataDeposit, 0)
 	if projection != nil {
 		for _, pd := range projection.Deposits {
