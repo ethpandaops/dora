@@ -164,9 +164,19 @@ func buildEpochAttestersData(ctx context.Context, epoch phase0.Epoch) (*models.E
 		lateMs:           response.LateMs,
 	}
 
+	arrivals := map[phase0.Slot]map[phase0.ValidatorIndex]uint32{}
+
 	if err := epochAttesterArrivals(queryCtx, firstSlot, endSlot, settled, nil, func(index phase0.ValidatorIndex, slot phase0.Slot, seenMs uint32) {
 		groups.addArrival(index, slot, seenMs)
 		response.Seen++
+
+		if arrivals[slot] == nil {
+			arrivals[slot] = map[phase0.ValidatorIndex]uint32{}
+		}
+
+		if first, seen := arrivals[slot][index]; !seen || seenMs < first {
+			arrivals[slot][index] = seenMs
+		}
 	}); err != nil {
 		return nil, -1, err
 	}
@@ -175,7 +185,7 @@ func buildEpochAttestersData(ctx context.Context, epoch phase0.Epoch) (*models.E
 
 	geo := epochNodeGeo(queryCtx, chainState, epoch, settled)
 
-	aggregates, err := loadEpochAggregates(queryCtx, epoch, firstSlot, endSlot, settled)
+	aggregates, err := loadEpochAggregates(queryCtx, epoch, firstSlot, endSlot, settled, arrivals)
 	if err != nil {
 		logrus.WithError(err).Warn("error loading epoch aggregates from xatu")
 	} else if aggregates != nil {

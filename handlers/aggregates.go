@@ -489,7 +489,7 @@ func (a *aggregatorStats) fill(aggregates, missing, redundant, late, attesters, 
 	*p50, *p90 = a.delayMs[len(a.delayMs)/2], a.delayMs[len(a.delayMs)*9/10]
 }
 
-func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, endSlot phase0.Slot, settled bool) (*models.EpochAggregates, error) {
+func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, endSlot phase0.Slot, settled bool, arrivals map[phase0.Slot]map[phase0.ValidatorIndex]uint32) (*models.EpochAggregates, error) {
 	client := xatu.GlobalClient
 	if client == nil {
 		return nil, nil
@@ -532,7 +532,7 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 			committees = epochCommittees[index]
 		}
 
-		built := buildAggregateRows(ctx, slot, bySlot[slot], observers[slot], committees, nil)
+		built := buildAggregateRows(ctx, slot, bySlot[slot], observers[slot], committees, arrivals[slot])
 
 		summary := &models.EpochAggregateSlot{
 			Slot:       uint64(slot),
