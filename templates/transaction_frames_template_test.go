@@ -192,7 +192,7 @@ func TestTransactionTemplateSetParses(t *testing.T) {
 	}
 }
 
-// A proof frame shows its verifier, claim and proof length rather than a caller.
+// A proof frame shows the predeploy that enters it, its verifier, claim and proof length.
 func TestFramesTemplateShowsProofClaims(t *testing.T) {
 	data := &models.TransactionPageData{
 		IsFrameTx:  true,
@@ -200,6 +200,7 @@ func TestFramesTemplateShowsProofClaims(t *testing.T) {
 		Frames: []*models.TransactionPageDataFrame{
 			{Index: 0, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "SECP256K1",
 				ProofKey: make([]byte, 32), ProofMsg: make([]byte, 32), ProofMsgIsSigHash: true, ProofLen: 65,
+				CallerAddr: []byte{0xaa}, CallerLabel: "ENTRY_POINT",
 				HasTarget: true, TargetAddr: []byte{0x81, 0xa1}, TargetLabel: "SECP256K1_VERIFIER",
 				Data: make([]byte, 129), DataLen: 129, Status: 1, StatusText: "Success", BatchSize: 1},
 			{Index: 1, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "contract",
@@ -211,7 +212,7 @@ func TestFramesTemplateShowsProofClaims(t *testing.T) {
 
 	got := renderFrames(t, data)
 
-	for _, want := range []string{"SECP256K1 proof", "contract proof", "zero: the transaction's signature hash", "committed", "65 bytes", "provisional devnet address"} {
+	for _, want := range []string{"SECP256K1 proof", "contract proof", "zero: the transaction's signature hash", "committed", "65 bytes", "provisional devnet address", "ENTRY_POINT, a predeploy with no code"} {
 		if !bytes.Contains([]byte(got), []byte(want)) {
 			t.Errorf("rendered output missing %q", want)
 		}

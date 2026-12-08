@@ -390,6 +390,11 @@
           <dd>{{ $frame.ModeName }}{{ if $frame.ModeInfo }} <span class="text-muted">— {{ $frame.ModeInfo }}</span>{{ end }}</dd>
 
           {{ if $frame.IsProof }}
+          <dt>Caller</dt>
+          <dd>
+            <span class="text-monospace">{{ formatEthAddressFull $frame.CallerAddr }}</span>
+            <span class="text-muted">— {{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}, {{ end }}a predeploy with no code</span>
+          </dd>
           <dt>Verifier</dt>
           <dd>
             <span class="text-monospace">{{ if eq $frame.ProofVerifierName "contract" }}{{ formatEthAddressFullLink $frame.TargetAddr }}{{ else }}{{ formatEthAddressFull $frame.TargetAddr }}{{ end }}</span>
