@@ -409,3 +409,181 @@ func TestHezeApplyBlockProcessesParentPQRegistrations(t *testing.T) {
 		t.Fatalf("parent builder PQ registration not applied: %+v", state.BuilderPQRegistrations)
 	}
 }
+
+func TestHezePQRegistrationEdgeCases(t *testing.T) {
+	specs := testHezeSpecs(1)
+	ds := dynssz.GetGlobalDynSsz()
+	st := NewStateTransition(specs, ds)
+
+	state := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+	state.Fork.CurrentVersion = specs.HezeForkVersion
+	state.Fork.Epoch = 1
+
+	// Add a 0x00 validator whose trailing 20 bytes match a source address (must still be rejected).
+	blsCreds := make([]byte, 32)
+	blsCreds[0] = 0x00
+	blsAddr := bellatrix.ExecutionAddress{0xee}
+	copy(blsCreds[12:], blsAddr[:])
+	state.Validators = append(state.Validators, &all.Validator{
+		Version:               spec.DataVersionHeze,
+		PublicKey:             all.PubKey{0x05},
+		WithdrawalCredentials: blsCreds,
+		EffectiveBalance:      32_000_000_000,
+		ActivationEpoch:       0,
+		ExitEpoch:             FarFutureEpoch,
+		WithdrawableEpoch:     FarFutureEpoch,
+	})
+	state.Balances = append(state.Balances, 32_000_000_000)
+
+	// Add an exited validator and a slashed (exiting) validator with 0x02 credentials.
+	exitedCreds := make([]byte, 32)
+	exitedCreds[0] = 0x02
+	exitedAddr := bellatrix.ExecutionAddress{0xef}
+	copy(exitedCreds[12:], exitedAddr[:])
+	state.Validators = append(state.Validators,
+		&all.Validator{
+			Version:               spec.DataVersionHeze,
+			PublicKey:             all.PubKey{0x06},
+			WithdrawalCredentials: exitedCreds,
+			EffectiveBalance:      32_000_000_000,
+			ActivationEpoch:       0,
+			ExitEpoch:             5,
+			WithdrawableEpoch:     261,
+		},
+		&all.Validator{
+			Version:               spec.DataVersionHeze,
+			PublicKey:             all.PubKey{0x07},
+			WithdrawalCredentials: exitedCreds,
+			EffectiveBalance:      32_000_000_000,
+			Slashed:               true,
+			ActivationEpoch:       0,
+			ExitEpoch:             5,
+			WithdrawableEpoch:     261,
+		},
+	)
+	state.Balances = append(state.Balances, 32_000_000_000, 32_000_000_000)
+
+	// Add an exited builder.
+	state.Builders = append(state.Builders, &all.Builder{
+		Version:           spec.DataVersionHeze,
+		PublicKey:         all.PubKey{0xb3},
+		ExecutionAddress:  bellatrix.ExecutionAddress{0xd3},
+		Balance:           64_000_000_000,
+		DepositEpoch:      0,
+		WithdrawableEpoch: 5,
+	})
+
+	s, err := st.newAccessor(state)
+	if err != nil {
+		t.Fatalf("newAccessor: %v", err)
+	}
+
+	// 0x00 validator with matching trailing bytes, exited validator, and slashed validator are all rejected.
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   blsAddr,
+		ValidatorPubkey: phase0.BLSPubKey{0x05},
+		PQData:          [64]byte{0x51},
+	})
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   exitedAddr,
+		ValidatorPubkey: phase0.BLSPubKey{0x06},
+		PQData:          [64]byte{0x61},
+	})
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   exitedAddr,
+		ValidatorPubkey: phase0.BLSPubKey{0x07},
+		PQData:          [64]byte{0x71},
+	})
+	if len(state.ValidatorPQRegistrations) != 0 {
+		t.Fatalf("expected 0 validator PQ registrations for invalid/exited/slashed/0x00 validators, got %d", len(state.ValidatorPQRegistrations))
+	}
+
+	// Exited builder is rejected.
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xd3},
+		BuilderPubkey: phase0.BLSPubKey{0xb3},
+		PQData:        [32]byte{0x31},
+	})
+	if len(state.BuilderPQRegistrations) != 0 {
+		t.Fatalf("expected 0 builder PQ registrations for exited builder, got %d", len(state.BuilderPQRegistrations))
+	}
+
+	// Builder resubmitting identical PQData is a no-op (no self-skip in spec).
+	sameBldPQ := [32]byte{0x42}
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xd1},
+		BuilderPubkey: phase0.BLSPubKey{0xb1},
+		PQData:        sameBldPQ,
+	})
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xd1},
+		BuilderPubkey: phase0.BLSPubKey{0xb1},
+		PQData:        sameBldPQ,
+	})
+	if len(state.BuilderPQRegistrations) != 1 || state.BuilderPQRegistrations[0].PQData != sameBldPQ {
+		t.Fatalf("unexpected builder PQ registrations after identical resubmit: %+v", state.BuilderPQRegistrations)
+	}
+
+	// Validator 0 registers key1, rotates to key2 (first 32 bytes changed), freeing key1 for validator 1.
+	key1 := [64]byte{0x91}
+	key2 := [64]byte{0x92}
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
+		ValidatorPubkey: phase0.BLSPubKey{0x01},
+		PQData:          key1,
+	})
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
+		ValidatorPubkey: phase0.BLSPubKey{0x01},
+		PQData:          key2,
+	})
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xbb},
+		ValidatorPubkey: phase0.BLSPubKey{0x02},
+		PQData:          key1,
+	})
+	if len(state.ValidatorPQRegistrations) != 2 ||
+		state.ValidatorPQRegistrations[0].PQData != key2 ||
+		state.ValidatorPQRegistrations[1].ValidatorIndex != 1 ||
+		state.ValidatorPQRegistrations[1].PQData != key1 {
+		t.Fatalf("freed key1 was not claimable by validator 1: %+v", state.ValidatorPQRegistrations)
+	}
+
+	// Self-consolidation (source == target) must not remove a validator's PQ registration.
+	processConsolidationRequest(s, &electra.ConsolidationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xaa},
+		SourcePubkey:  phase0.BLSPubKey{0x01},
+		TargetPubkey:  phase0.BLSPubKey{0x01},
+	})
+	if len(state.ValidatorPQRegistrations) != 2 {
+		t.Fatalf("self-consolidation unexpectedly removed PQ registration: %+v", state.ValidatorPQRegistrations)
+	}
+
+	// Pre-Heze (Gloas) state ignores PQ requests in applyExecutionRequests and skips PQ removals.
+	gloasState := testHezeState(spec.DataVersionGloas, phase0.Slot(8), specs)
+	gloasState.ValidatorPQRegistrations = []*heze.ValidatorPQRegistration{{ValidatorIndex: 0, PQData: key1}}
+	gloasState.BuilderPQRegistrations = []*heze.BuilderPQRegistration{{BuilderPubkey: phase0.BLSPubKey{0xb1}, PQData: sameBldPQ}}
+	gs, err := st.newAccessor(gloasState)
+	if err != nil {
+		t.Fatalf("newAccessor gloas: %v", err)
+	}
+	applyExecutionRequests(gs, &all.ExecutionRequests{
+		Version: spec.DataVersionGloas,
+		ValidatorPQRegistrations: []*heze.ValidatorPQRegistrationRequest{{
+			SourceAddress:   bellatrix.ExecutionAddress{0xbb},
+			ValidatorPubkey: phase0.BLSPubKey{0x02},
+			PQData:          key2,
+		}},
+		BuilderPQRegistrations: []*heze.BuilderPQRegistrationRequest{{
+			SourceAddress: bellatrix.ExecutionAddress{0xd2},
+			BuilderPubkey: phase0.BLSPubKey{0xb2},
+			PQData:        [32]byte{0x43},
+		}},
+	})
+	initiateValidatorExit(gs, 0)
+	initiateBuilderExit(gs, 0)
+	if len(gloasState.ValidatorPQRegistrations) != 1 || len(gloasState.BuilderPQRegistrations) != 1 {
+		t.Fatalf("Gloas state should ignore PQ registration requests and removals: val=%d bld=%d",
+			len(gloasState.ValidatorPQRegistrations), len(gloasState.BuilderPQRegistrations))
+	}
+}

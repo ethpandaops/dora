@@ -97,8 +97,17 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 	}
 
 	if s.Version >= spec.DataVersionHeze {
-		for _, reg := range requests.ValidatorPQRegistrations {
-			processValidatorPQRegistrationRequest(s, reg)
+		if len(requests.ValidatorPQRegistrations) > 0 {
+			pubkeyToIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
+			for i, validator := range s.Validators {
+				pk := phase0.BLSPubKey(validator.PublicKey)
+				if _, exists := pubkeyToIndex[pk]; !exists {
+					pubkeyToIndex[pk] = phase0.ValidatorIndex(i)
+				}
+			}
+			for _, reg := range requests.ValidatorPQRegistrations {
+				processValidatorPQRegistrationRequestWithMap(s, reg, pubkeyToIndex)
+			}
 		}
 		for _, reg := range requests.BuilderPQRegistrations {
 			processBuilderPQRegistrationRequest(s, reg)
@@ -348,11 +357,22 @@ func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKe
 // (Heze/EIP-8483, consensus-specs@5b3e7875).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
 func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
+	processValidatorPQRegistrationRequestWithMap(s, request, nil)
+}
+
+func processValidatorPQRegistrationRequestWithMap(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest, pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex) {
 	if request == nil {
 		return
 	}
 
-	validatorIndex := findValidatorByPubkeyInRegistry(s, request.ValidatorPubkey)
+	var validatorIndex *phase0.ValidatorIndex
+	if pubkeyToIndex != nil {
+		if idx, ok := pubkeyToIndex[request.ValidatorPubkey]; ok {
+			validatorIndex = &idx
+		}
+	} else {
+		validatorIndex = findValidatorByPubkeyInRegistry(s, request.ValidatorPubkey)
+	}
 	if validatorIndex == nil {
 		return
 	}

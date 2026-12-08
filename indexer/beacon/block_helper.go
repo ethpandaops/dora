@@ -85,16 +85,21 @@ func UnmarshalSignedBeaconBlockSSZ(dynSsz *dynssz.DynSsz, versionWord uint64, ss
 
 // MarshalVersionedSignedExecutionPayloadEnvelopeSSZ marshals a signed execution payload envelope using SSZ encoding.
 func MarshalVersionedSignedExecutionPayloadEnvelopeSSZ(dynSsz *dynssz.DynSsz, payload *all.SignedExecutionPayloadEnvelope, compress bool) (version uint64, ssz []byte, err error) {
+	if payload == nil {
+		return 0, nil, errors.New("nil signed execution payload envelope")
+	}
+
 	if utils.Config != nil && utils.Config.KillSwitch.DisableSSZEncoding {
 		// SSZ encoding disabled, use json instead
 		version, ssz, err = marshalVersionedSignedExecutionPayloadEnvelopeJson(payload)
 	} else {
 		// SSZ encoding
 		version = uint64(payload.Version)
-		if version == 0 {
-			version = uint64(spec.DataVersionGloas)
-		}
 		ssz, err = dynSsz.MarshalSSZ(payload)
+	}
+
+	if err != nil {
+		return 0, nil, err
 	}
 
 	if compress {
