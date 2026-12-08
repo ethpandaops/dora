@@ -270,6 +270,7 @@ func (bs *ChainService) GetBuildersByPubkeys(ctx context.Context, pubkeys [][]by
 	result := make(map[string]BuilderWithIndex, len(pubkeys))
 	missing := make([][]byte, 0)
 	seenMissing := make(map[string]bool)
+	inputKeys := make(map[types.PubKey]string, len(pubkeys))
 	for _, pk := range pubkeys {
 		pubkey, isPubKey := types.PubKeyFromBytes(pk)
 		if !isPubKey {
@@ -287,13 +288,14 @@ func (bs *ChainService) GetBuildersByPubkeys(ctx context.Context, pubkeys [][]by
 		}
 		if !seenMissing[string(pk)] {
 			seenMissing[string(pk)] = true
-			missing = append(missing, pk)
+			missing = append(missing, pubkey.Bytes())
+			inputKeys[pubkey] = string(pk)
 		}
 	}
 
 	if len(missing) > 0 {
 		_ = db.StreamBuildersByPubkeys(ctx, missing, func(dbBuilder *dbtypes.Builder) bool {
-			result[string(dbBuilder.Pubkey)] = BuilderWithIndex{
+			result[inputKeys[types.PubKey(dbBuilder.Pubkey)]] = BuilderWithIndex{
 				Index:      gloas.BuilderIndex(dbBuilder.BuilderIndex),
 				Builder:    beacon.UnwrapDbBuilder(dbBuilder),
 				Superseded: dbBuilder.Superseded,

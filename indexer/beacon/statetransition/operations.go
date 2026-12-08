@@ -179,8 +179,8 @@ func findValidatorByPubkeyInRegistry(s *stateAccessor, pubkey phase0.BLSPubKey) 
 //
 // https://github.com/ethereum/consensus-specs/pull/5359
 func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
-	// The first deposit request marks where the Eth1 bridge deposits end.
-	if s.DepositRequestsStartIndex == unsetDepositRequestsStartIndex {
+	// The first deposit request marks where the Eth1 bridge deposits end (Electra only).
+	if s.Version < spec.DataVersionFulu && s.DepositRequestsStartIndex == unsetDepositRequestsStartIndex {
 		s.DepositRequestsStartIndex = deposit.Index
 	}
 
@@ -301,7 +301,13 @@ func processBuilderExitRequest(s *stateAccessor, request *gloas.BuilderExitReque
 	if request == nil {
 		return
 	}
-	builderIndex, isBuilder := findBuilderByPubkey(s, request.Pubkey)
+	// pq: only the XMSS key part of the public key is read
+	pubkey := request.Pubkey
+	if s.isPQ() {
+		pubkey = xmssKey(request.Pubkey).DepositPubKey()
+	}
+
+	builderIndex, isBuilder := findBuilderByPubkey(s, pubkey)
 	if !isBuilder {
 		return
 	}
@@ -789,7 +795,7 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 	targetValidator := s.Validators[*targetIndex]
 
 	// Validate source credentials
-	if len(sourceValidator.WithdrawalCredentials) == 0 || sourceValidator.WithdrawalCredentials[0] == 0x00 {
+	if !hasExecutionWithdrawalCredential(sourceValidator) {
 		return
 	}
 	if !bytes.Equal(sourceValidator.WithdrawalCredentials[12:], request.SourceAddress[:]) {

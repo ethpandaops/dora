@@ -246,7 +246,7 @@ const pqAggregatorsPerCommittee = duties.AggregatorsPerCommittee
 func aggregatorCutoffMs(chainState *consensus.ChainState, slot phase0.Slot, position int) uint32 {
 	specs := chainState.GetSpecs()
 
-	if staggeredAggregation(chainState) {
+	if staggeredAggregation(chainState, slot) {
 		return bpsOfSlot(chainState, specs.AggregationCutoffBps+uint64(position)*specs.AggregatorDelayBps, 4000)
 	}
 
@@ -255,7 +255,7 @@ func aggregatorCutoffMs(chainState *consensus.ChainState, slot phase0.Slot, posi
 
 // lateAttestationMs is when a single attestation is too late for any aggregate.
 func lateAttestationMs(chainState *consensus.ChainState, slot phase0.Slot) uint32 {
-	if staggeredAggregation(chainState) {
+	if staggeredAggregation(chainState, slot) {
 		return aggregatorCutoffMs(chainState, slot, pqAggregatorsPerCommittee-1)
 	}
 
@@ -263,7 +263,7 @@ func lateAttestationMs(chainState *consensus.ChainState, slot phase0.Slot) uint3
 }
 
 func aggregatorSchedule(chainState *consensus.ChainState, slot phase0.Slot) (sendMs, cutoffMs []uint32) {
-	if !staggeredAggregation(chainState) {
+	if !staggeredAggregation(chainState, slot) {
 		return nil, nil
 	}
 
@@ -275,14 +275,16 @@ func aggregatorSchedule(chainState *consensus.ChainState, slot phase0.Slot) (sen
 	return sendMs, cutoffMs
 }
 
-func staggeredAggregation(chainState *consensus.ChainState) bool {
-	return chainState.GetSpecs().AggregatorDelayBps > 0
+// staggeredAggregation reports whether aggregators send at staggered times at the slot.
+func staggeredAggregation(chainState *consensus.ChainState, slot phase0.Slot) bool {
+	specs := chainState.GetSpecs()
+	return specs.AggregatorDelayBps > 0 && specs.IsPqActive(chainState.EpochOfSlot(slot))
 }
 
 func aggregatorDueMs(chainState *consensus.ChainState, slot phase0.Slot, position int) uint32 {
 	specs := chainState.GetSpecs()
 
-	if staggeredAggregation(chainState) {
+	if staggeredAggregation(chainState, slot) {
 		return bpsOfSlot(chainState, specs.AggregateDueBpsPq+uint64(position)*specs.AggregatorDelayBps, 6000)
 	}
 
@@ -488,7 +490,7 @@ const aggregateWaveQuery = `SELECT toUInt32(intDiv(first_ms, 50) * 50) AS chunk,
 FROM (
     SELECT meta_client_name, aggregation_bits, min(propagation_slot_start_diff) AS first_ms
     FROM beacon_api_eth_v1_events_attestation
-    WHERE meta_network_name = ? AND slot_start_date_time = toDateTime(?) AND slot = ? AND aggregation_bits != ''%s
+    WHERE meta_network_name = ? AND slot_start_date_time = toDateTime(?) AND slot = ? AND attesting_validator_index IS NULL%s
     GROUP BY meta_client_name, aggregation_bits
     HAVING first_ms < ?
 )

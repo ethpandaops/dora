@@ -16,6 +16,7 @@ import (
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 
@@ -530,13 +531,29 @@ func (bs *BeaconStream) processExecutionPayloadAvailableEvent(evt eventstream.St
 // parseExecutionPayloadBidEvent decodes an execution_payload_bid stream event, with or
 // without the versioned envelope.
 func parseExecutionPayloadBidEvent(data []byte) (*all.SignedExecutionPayloadBid, error) {
+	parsed := &all.SignedExecutionPayloadBid{}
+
 	versioned := &spec.VersionedSignedExecutionPayloadBid{}
-	if err := json.Unmarshal(data, versioned); err != nil {
+	if err := json.Unmarshal(data, versioned); err == nil {
+		if err := parsed.FromVersioned(versioned); err == nil {
+			return parsed, nil
+		}
+	}
+
+	// envelope without a usable version: read the bid as a Gloas one
+	var envelope struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(data, &envelope); err == nil && len(envelope.Data) > 0 && string(envelope.Data) != "null" {
+		data = envelope.Data
+	}
+
+	bid := &gloas.SignedExecutionPayloadBid{}
+	if err := json.Unmarshal(data, bid); err != nil {
 		return nil, err
 	}
 
-	parsed := &all.SignedExecutionPayloadBid{}
-	if err := parsed.FromVersioned(versioned); err != nil {
+	if err := parsed.FromView(bid); err != nil {
 		return nil, err
 	}
 

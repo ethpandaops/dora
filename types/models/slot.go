@@ -326,12 +326,12 @@ type SlotPageProposerSlashing struct {
 	Header1ParentRoot []byte `json:"header1_parentroot" ssz-size:"32"`
 	Header1StateRoot  []byte `json:"header1_stateroot" ssz-size:"32"`
 	Header1BodyRoot   []byte `json:"header1_bodyroot" ssz-size:"32"`
-	Header1Signature  []byte `json:"header1_signature" ssz-size:"96"`
+	Header1Signature  []byte `json:"header1_signature"`
 	Header2Slot       uint64 `json:"header2_slot"`
 	Header2ParentRoot []byte `json:"header2_parentroot" ssz-size:"32"`
 	Header2StateRoot  []byte `json:"header2_stateroot" ssz-size:"32"`
 	Header2BodyRoot   []byte `json:"header2_bodyroot" ssz-size:"32"`
-	Header2Signature  []byte `json:"header2_signature" ssz-size:"96"`
+	Header2Signature  []byte `json:"header2_signature"`
 }
 
 type SlotPageBLSChange struct {

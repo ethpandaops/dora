@@ -175,11 +175,20 @@ func TestProcessAttesterSlashingSkipsUnslashable(t *testing.T) {
 	}
 }
 
-// TestProcessDepositRequestStartIndex checks that the first deposit request sets
-// deposit_requests_start_index and later ones leave it alone.
+// TestProcessDepositRequestStartIndex checks that in Electra the first deposit request
+// sets deposit_requests_start_index and later ones leave it alone, and that Fulu and
+// later never set it.
 func TestProcessDepositRequestStartIndex(t *testing.T) {
 	specs := testSpecs()
+
+	later := newTestState(specs, 10, 3)
+	processDepositRequest(later, &electra.DepositRequest{Index: 42, WithdrawalCredentials: make([]byte, 32)})
+	if later.DepositRequestsStartIndex != unsetDepositRequestsStartIndex || len(later.PendingDeposits) != 1 {
+		t.Fatalf("gloas: start index = %d, %d pending deposits", later.DepositRequestsStartIndex, len(later.PendingDeposits))
+	}
+
 	s := newTestState(specs, 10, 3)
+	s.Version = spec.DataVersionElectra
 
 	processDepositRequest(s, &electra.DepositRequest{Index: 42, WithdrawalCredentials: make([]byte, 32)})
 	if s.DepositRequestsStartIndex != 42 {

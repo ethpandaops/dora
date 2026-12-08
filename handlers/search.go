@@ -563,7 +563,12 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 				}
 			}
 		} else if len(search) >= 2 && len(search) <= 96 {
-			// Search by pubkey prefix
+			// Search by pubkey prefix. On a pq chain stored keys start with 16 zero bytes.
+			pubkeyPattern := search
+			if chainState := services.GlobalBeaconService.GetChainState(); len(search) <= 64 && chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+				pubkeyPattern = strings.Repeat("0", 32) + search
+			}
+
 			validators := &dbtypes.SearchAheadValidatorResult{}
 			err = db.ReaderDb.SelectContext(ctx, validators, db.EngineQuery(map[dbtypes.DBEngineType]string{
 				dbtypes.DBEnginePgsql: `
@@ -578,7 +583,7 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 					WHERE HEX(v.pubkey) LIKE UPPER($1)
 					ORDER BY v.validator_index
 					LIMIT 10`,
-			}), search+"%")
+			}), pubkeyPattern+"%")
 			if err == nil {
 				model := make([]models.SearchAheadValidatorResult, len(*validators))
 				for i, entry := range *validators {

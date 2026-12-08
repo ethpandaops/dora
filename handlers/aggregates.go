@@ -288,7 +288,7 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 			p := uint32(position)
 			row.Position = &p
 
-			if staggeredAggregation(chainState) {
+			if staggeredAggregation(chainState, slot) {
 				row.CutoffMs = cutoffMs(committee, aggregator)
 			}
 		}
@@ -376,7 +376,7 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 				if committee < len(committees) {
 					members = committees[committee]
 				}
-				row.Redundant = coveredBefore(received[uint64(committee)], members, arrivals, cutoffMs(uint64(committee), aggregator), row.DueMs, staggeredAggregation(chainState))
+				row.Redundant = coveredBefore(received[uint64(committee)], members, arrivals, cutoffMs(uint64(committee), aggregator), row.DueMs, staggeredAggregation(chainState, slot))
 				result.rows = append(result.rows, row)
 
 				if row.Redundant {

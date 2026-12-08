@@ -1489,8 +1489,10 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 	resolvedIdx := make([]gloas.BuilderIndex, len(builderExits))
 	resolvedOk := make([]bool, len(builderExits))
 	indexes := make([]gloas.BuilderIndex, 0, len(builderExits))
+	exitKey := services.GlobalBeaconService.GetBeaconIndexer().BuilderExitPubkey
+
 	for i, builderExit := range builderExits {
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(types.PubKey(builderExit.Pubkey)); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(exitKey(types.PubKey(builderExit.Pubkey))); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)
@@ -1505,7 +1507,7 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 		}
 
 		if resolvedOk[i] {
-			if b := builders[resolvedIdx[i]]; b != nil && types.BuilderKey(b) == types.PubKey(builderExit.Pubkey) {
+			if b := builders[resolvedIdx[i]]; b != nil && types.BuilderKey(b) == exitKey(types.PubKey(builderExit.Pubkey)) {
 				requestData.HasBuilderIndex = true
 				requestData.BuilderIndex = uint64(resolvedIdx[i])
 			} else {

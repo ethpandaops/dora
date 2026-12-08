@@ -147,7 +147,7 @@ func buildSubmitBuilderExitLoadBuilders(ctx context.Context, address string) []m
 		}
 		result = append(result, models.SubmitBuilderExitPageDataBuilder{
 			Index:            uint64(b.Index),
-			Pubkey:           types.BuilderKey(b.Builder).String(),
+			Pubkey:           fmt.Sprintf("0x%x", types.BuilderKey(b.Builder).Bytes()),
 			ExecutionAddress: fmt.Sprintf("0x%x", b.Builder.ExecutionAddress[:]),
 			Status:           "active",
 		})

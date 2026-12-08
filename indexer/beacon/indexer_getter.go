@@ -22,6 +22,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
 
@@ -411,6 +412,19 @@ func (indexer *Indexer) DepositPubkey(pubkey types.PubKey) types.PubKey {
 	}
 
 	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey)))
+}
+
+// BuilderExitPubkey returns the key a builder exit request naming pubkey is for: on a pq
+// chain only the XMSS key part is read.
+func (indexer *Indexer) BuilderExitPubkey(pubkey types.PubKey) types.PubKey {
+	chainState := indexer.consensusPool.GetChainState()
+	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+		return pubkey
+	}
+
+	exitKey, _ := types.PubKeyFromBytes(pubkey[pq.DepositPrefixSize:])
+
+	return exitKey
 }
 
 // GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.

@@ -35,8 +35,8 @@ func processPendingDeposits(s *stateAccessor) error {
 	// only on the genesis fork version.
 	depositDomain := depositsig.Domain(s.specs.GenesisForkVersion)
 
-	// Gloas dropped the Eth1 bridge gate: by then all bridge deposits are applied.
-	hasEth1BridgeGate := s.Version < spec.DataVersionGloas
+	// Fulu dropped the Eth1 bridge gate.
+	hasEth1BridgeGate := s.Version < spec.DataVersionFulu
 
 	for _, deposit := range s.PendingDeposits {
 		// Do not process deposit requests if Eth1 bridge deposits are not yet applied.
@@ -143,7 +143,7 @@ func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubk
 
 		index := phase0.ValidatorIndex(len(s.Validators) - 1)
 		validator := s.Validators[index]
-		validator.VRFRoot = computeDepositVRFRoot(deposit)
+		validator.VRFRoot = ComputeDepositVRFRoot(deposit)
 
 		if isLegacyPubkey(deposit.Pubkey) {
 			validator.ExitEpoch = s.currentEpoch()

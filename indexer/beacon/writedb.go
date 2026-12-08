@@ -1195,7 +1195,7 @@ func (dbw *dbWriter) buildDbBuilderExits(block *Block, orphaned bool, overrideFo
 			PublicKey:     exit.Pubkey[:],
 			BlockNumber:   blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(exit.Pubkey)); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.BuilderExitPubkey(types.PubKey(exit.Pubkey))); found {
 			resolvedIdx := uint64(builderIdx)
 			dbExit.BuilderIndex = &resolvedIdx
 		}

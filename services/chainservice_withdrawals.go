@@ -350,8 +350,8 @@ func (bs *ChainService) GetWithdrawalQueueByFilter(ctx context.Context, filter *
 	}
 
 	var filterIndex *phase0.ValidatorIndex
-	if len(filter.PublicKey) > 0 {
-		if index, found := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(filter.PublicKey)); found {
+	if pubkey, ok := types.PubKeyFromBytes(filter.PublicKey); ok {
+		if index, found := bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey); found {
 			filterIndex = &index
 		}
 	}

@@ -484,8 +484,8 @@ func ComputeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
 	return pq.XMSSPubKey(crypto.Keccak256(pubkey[:], []byte{legacyXMSSPubkeyDomain})).DepositPubKey()
 }
 
-// computeDepositVRFRoot implements compute_deposit_vrf_root.
-func computeDepositVRFRoot(deposit *electra.PendingDeposit) phase0.Root {
+// ComputeDepositVRFRoot implements compute_deposit_vrf_root (pq).
+func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) phase0.Root {
 	if isLegacyPubkey(deposit.Pubkey) {
 		return phase0.Root(crypto.Keccak256(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
 	}

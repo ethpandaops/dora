@@ -16,6 +16,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 type stateSimulator struct {
@@ -923,7 +924,37 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 
 	sim.applyBuilderDeposits(requests.BuilderDeposits, results[2])
 
+	for _, exit := range requests.VoluntaryExits {
+		sim.applyVoluntaryExitRequest(exit)
+	}
+
 	return results
+}
+
+// applyVoluntaryExitRequest mirrors process_voluntary_exit_request (pq) as far as later
+// requests depend on it: an accepted exit marks the validator as exiting.
+func (sim *stateSimulator) applyVoluntaryExitRequest(exit *pq.VoluntaryExitRequest) {
+	index, found := sim.indexer.pubkeyCache.Get(types.PubKey(exit.PublicKey.DepositPubKey()))
+	if !found {
+		return
+	}
+
+	validator := sim.getValidator(index)
+	if validator == nil || validator.ExitEpoch != FarFutureEpoch {
+		return
+	}
+
+	epoch := sim.epochStats.epoch
+	if validator.ActivationEpoch > epoch {
+		return
+	}
+
+	chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
+	if epoch < validator.ActivationEpoch+phase0.Epoch(chainSpec.ShardCommitteePeriod) {
+		return
+	}
+
+	validator.ExitEpoch = FarFutureEpoch - 1 // exiting, epoch unknown
 }
 
 // applyBuilderDeposits classifies the builder deposit requests of a block, mirroring

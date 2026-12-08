@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	btypes "github.com/ethpandaops/dora/blockdb/types"
@@ -599,6 +600,10 @@ func (cache *executionProofCache) checkSignatures(entry *proofEntry, proofs []*b
 		validator := cache.indexer.validatorCache.getValidatorByIndexAndRoot(phase0.ValidatorIndex(proof.ValidatorIndex), entry.root)
 		if validator == nil {
 			cache.indexer.logger.Warnf("execution proof for block 0x%x signed by unknown validator %d", entry.root[:], proof.ValidatorIndex)
+			continue
+		}
+
+		if validator.Version == spec.DataVersionPQ {
 			continue
 		}
 

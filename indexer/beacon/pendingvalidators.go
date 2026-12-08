@@ -8,6 +8,7 @@ import (
 	"github.com/ethpandaops/dora/types"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
@@ -70,6 +71,15 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	// independent of queue order, so the whole set can be resolved as one batch.
 	sigValid := p.resolveSignatures(deposits, known, domain, in.pq)
 
+	// depositKey is the key a deposit is for: on pq a legacy BLS key maps to a derived key.
+	depositKey := func(deposit *electra.PendingDeposit) types.PubKey {
+		if in.pq {
+			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey))
+		}
+
+		return types.PubKey(deposit.Pubkey)
+	}
+
 	// Estimate the epoch at which each deposit will be processed. The estimate models
 	// the Gloas fork removing still-queued builder deposits, so it both (a) drives the
 	// builder filter and (b) yields a realistic processing epoch for the normal
@@ -86,12 +96,18 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	for i, deposit := range deposits {
 		// The estimate must advance for every queued deposit (each consumes churn),
 		// so step it before any skip.
-		processingEpoch, onboardedAsBuilder := estimator.next(deposit.Amount, isBuilderWithdrawalCredential(deposit.WithdrawalCredentials))
+		amount := deposit.Amount
+		if in.pq && !types.PubKey(deposit.Pubkey).IsXMSS() {
+			amount = 0 // a legacy pq deposit is applied without consuming churn
+		}
 
-		if _, ok := known[types.PubKey(deposit.Pubkey)]; ok {
+		processingEpoch, onboardedAsBuilder := estimator.next(amount, isBuilderWithdrawalCredential(deposit.WithdrawalCredentials))
+		pubkey := depositKey(deposit)
+
+		if _, ok := known[pubkey]; ok {
 			continue // top-up to an existing on-chain validator
 		}
-		if _, ok := created[types.PubKey(deposit.Pubkey)]; ok {
+		if _, ok := created[pubkey]; ok {
 			continue // top-up to an already-projected validator
 		}
 		if !sigValid[i] {
@@ -101,7 +117,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 			continue // builder deposit onboarded as a builder at the Gloas fork; never a validator
 		}
 
-		created[types.PubKey(deposit.Pubkey)] = struct{}{}
+		created[pubkey] = struct{}{}
 		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch, in.pq))
 		projectedBalances = append(projectedBalances, 0)
 	}
@@ -223,7 +239,7 @@ func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.Pendin
 			continue // top-up, signature irrelevant
 		}
 		if isPQ {
-			sigValid[i] = types.PubKey(deposit.Pubkey).IsXMSS()
+			sigValid[i] = true
 			continue
 		}
 		isCandidate[i] = true
@@ -313,8 +329,8 @@ func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase
 
 	if isPQ {
 		validator.Version = spec.DataVersionPQ
-		validator.PublicKey = types.PubKey(deposit.Pubkey).StateKey()
-		copy(validator.VRFRoot[:], deposit.Signature[:32])
+		validator.PublicKey = types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey)).StateKey()
+		validator.VRFRoot = statetransition.ComputeDepositVRFRoot(deposit)
 	}
 
 	return validator

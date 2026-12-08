@@ -402,7 +402,8 @@ func (chain *ChainSpec) CheckMismatch(chain2 *ChainSpec) ([]SpecMismatch, error)
 					})
 				}
 			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem().Kind() == reflect.Uint64 {
-				if !slices.Equal(fieldV.Interface().([]uint64), field2V.Interface().([]uint64)) {
+				// an unset list on chain side is allowed
+				if len(fieldV.Interface().([]uint64)) > 0 && !slices.Equal(fieldV.Interface().([]uint64), field2V.Interface().([]uint64)) {
 					mismatches = append(mismatches, SpecMismatch{
 						Name:     chainT.Type().Field(i).Name,
 						Severity: checkSeverity,
@@ -523,7 +524,11 @@ func (chain *ChainSpec) CommitteeCountPerSlot(epoch phase0.Epoch, activeValidato
 			return chain.XCommitteeCounts[stage]
 		}
 
-		maxCommittees = chain.XMaxCommitteeCountPerSlot
+		if chain.XMaxCommitteeCountPerSlot > 0 {
+			maxCommittees = chain.XMaxCommitteeCountPerSlot
+		} else if chain.MaxCommitteesPerSlotPq > 0 {
+			maxCommittees = chain.MaxCommitteesPerSlotPq
+		}
 	}
 
 	committeesPerSlot := activeValidatorCount / chain.SlotsPerEpoch / chain.TargetCommitteeSize

@@ -307,9 +307,9 @@ func (mev *MevIndexer) loadMevBlocksFromRelay(relay *types.MevRelayConfig) error
 			blockValueBytes := blockValue.Bytes()
 			blockValueGwei := big.NewInt(0).Div(blockValue, utils.GWEI)
 
-			validatorPubkey := types.PubKey(common.FromHex(blockData.ProposerPubkey))
+			validatorPubkey, isPubKey := types.PubKeyFromBytes(common.FromHex(blockData.ProposerPubkey))
 			validatorIndex, found := mev.beaconIndexer.GetValidatorIndexByPubkey(validatorPubkey)
-			if !found {
+			if !isPubKey || !found {
 				mev.logger.Warnf("failed parsing mev block %v: ProposerPubkey (%v) not found in validator set", idx, validatorPubkey.String())
 				continue
 			}
