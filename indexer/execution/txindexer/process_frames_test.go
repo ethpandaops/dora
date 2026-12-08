@@ -680,3 +680,80 @@ func TestFrameFailureSummaryCountsFailedFrames(t *testing.T) {
 		t.Errorf("summary = %q, want %q", got, want)
 	}
 }
+
+// A dependency frame runs no code and a proof frame naming a protocol verifier is
+// evaluated natively, so neither has a callee: no account is entered for them and they
+// add nothing to the sender's call aggregates. A proof frame naming a contract verifier
+// does call it.
+func TestFramesThatEnterNoCodeHaveNoCallee(t *testing.T) {
+	ctx := newFrameTestContext()
+	sender := ctx.ensureAccount(frameSender, nil, false)
+
+	contractVerifier := framePaymaster
+
+	frameTx := &txtypes.FrameTx{
+		Sender: frameSender,
+		Frames: []*txtypes.Frame{
+			txtypes.Secp256k1ProofFrame(frameSender),
+			txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000, false),
+			txtypes.DependencyFrame(txtypes.FrameDependency{
+				Scheme:          txtypes.DepSchemeLeanSphincs,
+				VerificationKey: common.HexToHash("0x1122"),
+			}),
+		},
+	}
+
+	receipt := frameReceipt(common.Address{},
+		&txtypes.FrameReceipt{Status: txtypes.FrameStatusSuccess, ExecutionGas: 3_100},
+		&txtypes.FrameReceipt{Status: txtypes.FrameStatusSuccess, ExecutionGas: 50_000},
+		&txtypes.FrameReceipt{Status: txtypes.FrameStatusSuccess, ExecutionGas: 3_000},
+	)
+
+	frames := ctx.resolveFrames(frameTx, receipt, sender)
+
+	if frames[0].toAccount != nil || frames[2].toAccount != nil {
+		t.Error("a frame that enters no code must not register a callee")
+	}
+
+	if _, tracked := ctx.accounts[txtypes.Secp256k1Verifier]; tracked {
+		t.Error("the protocol verifier's address was entered into the block's accounts")
+	}
+
+	if frames[1].toAccount == nil {
+		t.Fatal("a contract verifier is called, so its account is needed")
+	}
+
+	aggregates := ctx.aggregateFrames(frames, sender)
+
+	if len(aggregates) != 2 {
+		t.Fatalf("got %d aggregates, want the sender and the contract verifier", len(aggregates))
+	}
+
+	if got := aggregates[sender].outCount; got != 1 {
+		t.Errorf("sender made %d calls, want only the one to the contract verifier", got)
+	}
+}
+
+// A frame that enters no code still has its place among the trace roots, and whatever
+// callee the client reports for it does not decide whether the trace is the frames.
+func TestCorrelateFrameTraceAcceptsAnyCalleeForFramesThatEnterNoCode(t *testing.T) {
+	frames := []*pendingFrame{
+		{index: 0, target: txtypes.Secp256k1Verifier, noCall: true, value: new(big.Int), hasResult: true, status: txtypes.FrameStatusSuccess},
+		{index: 1, target: frameCallee, value: new(big.Int), hasResult: true, status: txtypes.FrameStatusSuccess},
+	}
+
+	roots := []*exerpc.CallTraceCall{
+		{Type: "CALL", From: txtypes.EntryPoint},
+		{Type: "CALL", From: frameSender, To: frameCallee},
+	}
+
+	if !correlateFrameTrace(frames, roots) {
+		t.Error("the placeholder root of a natively evaluated frame must not break the mapping")
+	}
+
+	roots[1].To = framePaymaster
+
+	if correlateFrameTrace(frames, roots) {
+		t.Error("a frame that does call still has to be addressed by its root")
+	}
+}

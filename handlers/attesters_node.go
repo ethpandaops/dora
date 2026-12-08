@@ -16,6 +16,7 @@ import (
 	"github.com/ethpandaops/dora/clients/xatu"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 )
 
 const attesterNodeLimit = 2000
@@ -54,8 +55,8 @@ func EpochAttestersNode(w http.ResponseWriter, r *http.Request) {
 func serveAttestersNode(w http.ResponseWriter, r *http.Request, cacheKey string, firstSlot, endSlot phase0.Slot, endTime time.Time, blockRoot string) {
 	w.Header().Set("Content-Type", "application/json")
 
-	if xatu.GlobalClient == nil {
-		http.Error(w, "Xatu is not configured", http.StatusNotFound)
+	if xatu.GlobalClient == nil && !utils.Config.Indexer.AttestationArrivals.Enabled {
+		http.Error(w, "Attester arrivals are not available", http.StatusNotFound)
 		return
 	}
 
@@ -138,7 +139,7 @@ func buildAttestersNodeData(ctx context.Context, node string, firstSlot, endSlot
 	}
 
 	if endSlot == firstSlot+1 {
-		arrivals, _, err := loadAttesterArrivals(queryCtx, xatu.GlobalClient, firstSlot, chainState.SlotToTime(firstSlot), settled, blockRoot, indexes)
+		arrivals, _, _, err := slotAttesterArrivals(queryCtx, firstSlot, chainState.SlotToTime(firstSlot), settled, blockRoot, indexes)
 		if err != nil {
 			return nil, -1, err
 		}

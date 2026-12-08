@@ -318,7 +318,7 @@
               <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8141 max_fee: the most the payer can be charged, one budget covering execution, state and blob gas">Max Fee:</span></div>
               <div class="col-md-9">{{ printf "%.9f" .FrameMaxFee }} ETH</div>
             </div>
-            {{ else if or (not .IsFrameTx) .FrameLegacyFees }}
+            {{ else if not .IsFrameTx }}
             <div class="row border-bottom p-2 mx-0">
               <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Maximum fee per gas the sender is willing to pay (maxFeePerGas)">Max Fee per Gas:</span></div>
               <div class="col-md-9">{{ printf "%.9f" .GasPrice }} Gwei</div>
@@ -335,7 +335,7 @@
               <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Actual gas price paid per unit of gas">Effective Gas Price:</span></div>
               <div class="col-md-9">
                 {{ printf "%.9f" .EffGasPrice }} Gwei
-                {{ if and (gt .FeeSavingsPct 0.0) (or (not .IsFrameTx) .FrameLegacyFees) }}
+                {{ if and (gt .FeeSavingsPct 0.0) (not .IsFrameTx) }}
                 <span class="badge rounded-pill text-bg-success ms-2" data-bs-toggle="tooltip" title="Savings compared to max fee">{{ printf "%.2f" .FeeSavingsPct }}% saved</span>
                 {{ end }}
               </div>
@@ -355,7 +355,7 @@
             <div class="row border-bottom p-2 mx-0">
               <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Transaction nonce">Nonce:</span></div>
               <div class="col-md-9">
-                {{ formatAddCommas .Nonce }}
+                {{ if .NonceSingleUse }}<span data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8250 single-use nonce: the transaction carries the maximum sequence, which exhausts every key it names. None of them can sequence another transaction.">single use</span>{{ else }}{{ formatAddCommas .Nonce }}{{ end }}
                 {{ if and .IsFrameTx (not .NonceIsAccount) }}
                 <span class="text-muted ms-1" data-bs-toggle="tooltip" data-bs-placement="top" title="This transaction is sequenced in its own nonce domain rather than against the sender's account nonce">
                   in nonce key{{ if ne (len .NonceKeys) 1 }}s{{ end }} {{ range $i, $key := .NonceKeys }}{{ if lt $i 4 }}{{ if $i }}, {{ end }}<span class="text-monospace">{{ $key.Short }}</span>{{ end }}{{ end }}{{ if gt (len .NonceKeys) 4 }} and {{ sub (len .NonceKeys) 4 }} more{{ end }}

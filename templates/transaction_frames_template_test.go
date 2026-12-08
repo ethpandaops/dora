@@ -191,3 +191,103 @@ func TestTransactionTemplateSetParses(t *testing.T) {
 		t.Error(`the details tab includes {{ template "frames" }}, which is not defined`)
 	}
 }
+
+// A proof frame shows the predeploy that enters it, its verifier, claim and proof length.
+func TestFramesTemplateShowsProofClaims(t *testing.T) {
+	data := &models.TransactionPageData{
+		IsFrameTx:  true,
+		FrameCount: 2,
+		Frames: []*models.TransactionPageDataFrame{
+			{Index: 0, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "SECP256K1",
+				ProofKey: make([]byte, 32), ProofMsg: make([]byte, 32), ProofMsgIsSigHash: true, ProofLen: 65,
+				CallerAddr: []byte{0xaa}, CallerLabel: "ENTRY_POINT",
+				HasTarget: true, TargetAddr: []byte{0x81, 0xa1}, TargetLabel: "SECP256K1_VERIFIER",
+				Data: make([]byte, 129), DataLen: 129, Status: 1, StatusText: "Success", BatchSize: 1},
+			{Index: 1, Mode: 3, ModeName: "Proof", Species: "Proof", IsProof: true, ProofVerifierName: "contract",
+				ProofKey: make([]byte, 32), ProofMsg: []byte{0xab}, ProofLen: 3, ProofCommitted: true,
+				HasTarget: true, TargetAddr: []byte{0xc0, 0xde}, Data: make([]byte, 67), DataLen: 67,
+				Status: 1, StatusText: "Success", BatchIndex: 1, BatchSize: 1},
+		},
+	}
+
+	got := renderFrames(t, data)
+
+	for _, want := range []string{"SECP256K1 proof", "contract proof", "zero: the transaction's signature hash", "committed", "65 bytes", "provisional devnet address", "ENTRY_POINT, a predeploy with no code"} {
+		if !bytes.Contains([]byte(got), []byte(want)) {
+			t.Errorf("rendered output missing %q", want)
+		}
+	}
+}
+
+// A dependency frame shows what it declares in place of a call it never makes.
+func TestFramesTemplateShowsDependencies(t *testing.T) {
+	data := &models.TransactionPageData{
+		IsFrameTx:  true,
+		FrameCount: 1,
+		Frames: []*models.TransactionPageDataFrame{
+			{Index: 0, Mode: 5, ModeName: "DEP_VERIFY", Species: "Dependencies", IsDependency: true,
+				Dependencies: []*models.TransactionPageDataFrameDependency{
+					{Index: 0, Scheme: 0x10, SchemeName: "leanSPHINCS", DataHash: make([]byte, 32),
+						VerificationKey: []byte{0x11, 0x22}, SignsTransaction: true, VerificationGas: 3000},
+				},
+				Data: make([]byte, 96), DataLen: 96, Status: 1, StatusText: "Success", BatchSize: 1},
+		},
+	}
+
+	got := renderFrames(t, data)
+
+	for _, want := range []string{"1 dependency", "leanSPHINCS", "0x1122", "zero: the transaction's signature hash", "runs no code"} {
+		if !bytes.Contains([]byte(got), []byte(want)) {
+			t.Errorf("rendered output missing %q", want)
+		}
+	}
+
+	if bytes.Contains([]byte(got), []byte(`class="frm-caller"`)) {
+		t.Error("a dependency frame makes no call and must not show a caller")
+	}
+}
+
+// A dependency frame's placeholder trace root has no caller or target addresses and renders
+// its no-code label instead of fake address links.
+func TestInternalTxsTemplateShowsNoCodeDependencyRoot(t *testing.T) {
+	body, err := Files.ReadFile("transaction/internaltxs.html")
+	if err != nil {
+		t.Fatalf("read internaltxs.html: %v", err)
+	}
+
+	tmpl, err := template.New("internaltxs").Funcs(template.FuncMap(templateFuncs)).Parse(string(body))
+	if err != nil {
+		t.Fatalf("parse internaltxs.html: %v", err)
+	}
+
+	data := &models.TransactionPageData{
+		IsFrameTx:       true,
+		InternalTxCount: 1,
+		InternalTxs: []*models.TransactionPageDataInternalTx{
+			{
+				CallIndex:    0,
+				Depth:        0,
+				CallType:     0,
+				TypeName:     "CALL",
+				MethodName:   "dependencies",
+				HasTraceData: true,
+				HasFrame:     true,
+				FrameIndex:   0,
+			},
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "internaltxs", data); err != nil {
+		t.Fatalf("render internaltxs.html: %v", err)
+	}
+
+	got := buf.String()
+	if !bytes.Contains([]byte(got), []byte("dependencies — runs no code")) {
+		t.Errorf("rendered internaltxs missing dependency label: %s", got)
+	}
+
+	if bytes.Contains([]byte(got), []byte(`class="itx-arrow"`)) {
+		t.Error("a no-code dependency root must not render a caller -> target arrow")
+	}
+}

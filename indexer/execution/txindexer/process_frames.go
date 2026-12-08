@@ -27,6 +27,11 @@ type pendingFrame struct {
 	target    common.Address
 	toAccount *pendingAccount
 
+	// noCall marks a frame that enters no account's code: an EIP-8288 dependency frame
+	// runs none, and a proof frame naming a protocol verifier is evaluated natively at an
+	// address that is only an identifier. Such a frame has no callee to record.
+	noCall bool
+
 	value    *big.Int
 	dataLen  uint32
 	methodID []byte
@@ -166,6 +171,7 @@ func (ctx *txProcessingContext) resolveFrames(
 			dataLen:       uint32(len(frame.Data)),
 			execGasLimit:  frame.Limits.Execution,
 			stateGasLimit: frame.Limits.State,
+			noCall:        frameMakesNoCall(frame, target),
 		}
 
 		if frame.Value != nil {
@@ -191,7 +197,8 @@ func (ctx *txProcessingContext) resolveFrames(
 		// account whose first sighting is a call that never happened - funded, by this
 		// block, from a transfer that did not occur. Nothing downstream needs it either:
 		// both the aggregates and the value transfers require the frame to have run.
-		if pending.executed() {
+		// A frame that enters no code has no callee at all, for the same reason.
+		if pending.executed() && !pending.noCall {
 			pending.toAccount = ctx.ensureAccount(target, fromAccount, false)
 		}
 
@@ -201,6 +208,21 @@ func (ctx *txProcessingContext) resolveFrames(
 	markUndoneFrames(frames, extra, frameTx)
 
 	return frames
+}
+
+// frameMakesNoCall reports whether a frame enters no account's code.
+func frameMakesNoCall(frame *txtypes.Frame, target common.Address) bool {
+	if frame.IsDependency() {
+		return true
+	}
+
+	if frame.IsProof() {
+		_, native := txtypes.ProtocolVerifierName(target)
+
+		return native
+	}
+
+	return false
 }
 
 // markUndoneFrames flags the frames whose effects did not survive.
@@ -255,8 +277,8 @@ func (ctx *txProcessingContext) aggregateFrames(
 	}
 
 	for _, frame := range frames {
-		// A frame that never ran touched nothing.
-		if !frame.executed() {
+		// A frame that never ran touched nothing, and neither did one that entered no code.
+		if !frame.executed() || frame.toAccount == nil {
 			continue
 		}
 
@@ -304,6 +326,9 @@ func (ctx *txProcessingContext) aggregateFrames(
 // this: the callTracer is not part of execution-apis and EIP-8141 says nothing about
 // debug tracing. The mapping is therefore only claimed once it verifies - one root per
 // executed frame, each addressing that frame's resolved target - and refused otherwise.
+// A frame that enters no code still has its place among the roots, but what a client
+// reports as the callee of a call that was never made is its own choice and is not held
+// against it.
 //
 // ethrex, the first client to ship the type, reports one self-addressed childless
 // placeholder for the whole transaction instead. It carries no frame information and does
@@ -323,6 +348,10 @@ func correlateFrameTrace(frames []*pendingFrame, roots []*exerpc.CallTraceCall) 
 	}
 
 	for i, root := range roots {
+		if executed[i].noCall {
+			continue
+		}
+
 		if root.To != executed[i].target {
 			return false
 		}
@@ -358,6 +387,11 @@ func mergeInternalAggregates(dst, src map[*pendingAccount]*pendingInternalAggreg
 	return dst
 }
 
+// frameTraceRoots returns the per-frame roots of a frame transaction's call trace.
+//
+// Clients that decompose a frame transaction wrap the frames in one synthetic call from
+// the sender to ENTRY_POINT, with one child per frame. That wrapper is unwrapped and the
+// children of frames that never ran are dropped; any other trace is returned as it is.
 func frameTraceRoots(frames []*pendingFrame, sender common.Address, roots []*exerpc.CallTraceCall) []*exerpc.CallTraceCall {
 	if len(roots) != 1 || roots[0].To != txtypes.EntryPoint || roots[0].From != sender || len(roots[0].Calls) != len(frames) {
 		return roots
