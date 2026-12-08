@@ -1357,7 +1357,7 @@ func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, depositReque
 			Index:           depositRequest.Index,
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(depositRequest.Pubkey)); found {
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(depositRequest.Pubkey)); found {
 			receiptData.Exists = true
 			rawIndex := uint64(validatorIdx)
 			if rawIndex&services.BuilderIndexFlag != 0 {
@@ -1452,7 +1452,7 @@ func getSlotPageBuilderDeposits(ctx context.Context, pageData *models.SlotPageBl
 	resolvedOk := make([]bool, len(builderDeposits))
 	indexes := make([]gloas.BuilderIndex, 0, len(builderDeposits))
 	for i, builderDeposit := range builderDeposits {
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(types.PubKey(builderDeposit.Pubkey)); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByDepositPubkey(types.PubKey(builderDeposit.Pubkey)); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)
@@ -1469,7 +1469,7 @@ func getSlotPageBuilderDeposits(ctx context.Context, pageData *models.SlotPageBl
 		}
 
 		if resolvedOk[i] {
-			if b := builders[resolvedIdx[i]]; b != nil && types.BuilderKey(b) == types.PubKey(builderDeposit.Pubkey) {
+			if b := builders[resolvedIdx[i]]; b != nil && types.BuilderKey(b) == services.GlobalBeaconService.GetBeaconIndexer().DepositPubkey(types.PubKey(builderDeposit.Pubkey)) {
 				requestData.HasBuilderIndex = true
 				requestData.BuilderIndex = uint64(resolvedIdx[i])
 			} else {

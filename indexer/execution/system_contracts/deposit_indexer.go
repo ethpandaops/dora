@@ -213,7 +213,7 @@ func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, par
 	}
 
 	if !isTopUp {
-		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(depositTx.PublicKey))
+		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByDepositPubkey(dtypes.PubKey(depositTx.PublicKey))
 		if isFound {
 			validator := ds.indexerCtx.BeaconIndexer.GetValidatorByIndex(validator, nil)
 			if validator != nil && validator.ActivationEpoch == 0 {

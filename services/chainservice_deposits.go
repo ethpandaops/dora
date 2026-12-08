@@ -256,7 +256,7 @@ func (bs *ChainService) GetDepositOperationsByFilter(ctx context.Context, filter
 						}
 					}
 					if filter.ValidatorName != "" {
-						validatorIndex, validatorFound := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey))
+						validatorIndex, validatorFound := bs.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey))
 						if !validatorFound {
 							continue
 						}
@@ -604,7 +604,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 				// on-chain validator. A projected validator (derived from this very
 				// queue) resolves via GetValidatorIndexByPubkey too, so it must still
 				// be counted as new — otherwise TotalNew undercounts.
-				idx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(work.entry.PendingDeposit.Pubkey))
+				idx, found := bs.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(work.entry.PendingDeposit.Pubkey))
 				if !found || bs.IsProjectedValidatorIndex(idx) {
 					newValidatorsMutex.Lock()
 					_, isNew := newValidators[types.PubKey(work.entry.PendingDeposit.Pubkey)]
@@ -708,7 +708,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 // validator becomes withdrawable. Returns 0 (unknown) if the validator can't be resolved or
 // has no concrete withdrawable epoch yet.
 func (bs *ChainService) postponedDepositEpoch(pubkey types.PubKey) phase0.Epoch {
-	validatorIdx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
+	validatorIdx, found := bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey)
 	if !found {
 		return 0
 	}

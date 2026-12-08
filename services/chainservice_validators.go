@@ -31,6 +31,11 @@ func (bs *ChainService) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
 }
 
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
+func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
+	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey)
+}
+
 // IsProjectedValidatorIndex reports whether the given index currently resolves to a
 // validator projected from the pending_deposits queue (not yet on chain), i.e. its
 // index is an estimate. Returns false for real validators and unknown indexes.

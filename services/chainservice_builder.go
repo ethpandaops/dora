@@ -222,6 +222,11 @@ func (bs *ChainService) GetBuilderIndexByPubkey(pubkey types.PubKey) (gloas.Buil
 	return bs.beaconIndexer.GetBuilderIndexByPubkey(pubkey)
 }
 
+// GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
+func (bs *ChainService) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
+	return bs.beaconIndexer.GetBuilderIndexByDepositPubkey(pubkey)
+}
+
 // GetActiveBuildersByIndexes batch-resolves the builder currently occupying each of the given
 // indexes (cache first, then a single batched DB query for misses). Builder indexes can be
 // reused (EIP-8282), so callers compare the returned builder's pubkey against the pubkey they

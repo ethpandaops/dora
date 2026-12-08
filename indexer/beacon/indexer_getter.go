@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/ethpandaops/dora/types"
 	"math/rand/v2"
 	"slices"
 	"sort"
+
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
+	"github.com/ethpandaops/dora/types"
 
 	btypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -394,6 +396,31 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	}
 
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
+}
+
+// DepositPubkey returns the key a deposit naming pubkey is for: on a pq chain a legacy BLS
+// key maps to the XMSS key derived from it.
+func (indexer *Indexer) DepositPubkey(pubkey types.PubKey) types.PubKey {
+	if pubkey.IsXMSS() {
+		return pubkey
+	}
+
+	chainState := indexer.consensusPool.GetChainState()
+	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+		return pubkey
+	}
+
+	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey)))
+}
+
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
+func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
+	return indexer.GetValidatorIndexByPubkey(indexer.DepositPubkey(pubkey))
+}
+
+// GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
+func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
+	return indexer.GetBuilderIndexByPubkey(indexer.DepositPubkey(pubkey))
 }
 
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
@@ -851,7 +878,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(types.PubKey(deposit.Pubkey)); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

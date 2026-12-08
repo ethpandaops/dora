@@ -250,7 +250,7 @@ func getWithdrawalDashboardQueuedDepositCount(withdrawalAddress []byte, withdraw
 			continue
 		}
 
-		if _, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(deposit.Pubkey)); found {
+		if _, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.Pubkey)); found {
 			continue
 		}
 		newValidators[string(deposit.Pubkey[:])] = true

@@ -260,7 +260,7 @@ func (vn *ValidatorNames) resolveNames() (bool, error) {
 				Address: address[:],
 			})
 			for _, deposit := range deposits {
-				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey))
+				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey))
 				if found {
 					addResolved(uint64(validatorIndex), namesByDepositOriginCopy[address])
 				}
@@ -283,7 +283,7 @@ func (vn *ValidatorNames) resolveNames() (bool, error) {
 				TargetAddress: address[:],
 			})
 			for _, deposit := range deposits {
-				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey))
+				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey))
 				if found {
 					addResolved(uint64(validatorIndex), namesByDepositTargetCopy[address])
 				}

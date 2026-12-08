@@ -78,7 +78,7 @@ func ApiValidatorByEth1AddressV1(w http.ResponseWriter, r *http.Request) {
 
 	data := []*ApiValidatorEth1ResponseV1{}
 	for _, deposit := range deposits {
-		index, _ := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey))
+		index, _ := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey))
 		data = append(data, &ApiValidatorEth1ResponseV1{
 			PublicKey:      fmt.Sprintf("0x%x", deposit.PublicKey),
 			ValidSignature: deposit.ValidSignature == 1 || deposit.ValidSignature == 2,

@@ -267,7 +267,7 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 					// points at can actually be loaded — GetValidatorIndexByPubkey also resolves
 					// validators that are merely projected from this very queue, and an index
 					// whose projection has gone away must not be reported as a real validator.
-					validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(queueEntry.PendingDeposit.Pubkey[:]))
+					validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(queueEntry.PendingDeposit.Pubkey[:]))
 					validator := (*v1all.Validator)(nil)
 					if found {
 						validator = services.GlobalBeaconService.GetValidatorByIndex(validatorIndex, false)
