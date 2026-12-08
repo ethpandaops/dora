@@ -3,11 +3,13 @@ package statetransition
 import (
 	"math"
 
+	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -471,6 +473,31 @@ func (s *stateAccessor) stateKey(pubkey phase0.BLSPubKey) all.PubKey {
 func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
 	return !types.PubKey(pubkey).IsXMSS()
 }
+
+// computeDepositPubkey implements compute_deposit_pubkey, in the form requests name keys:
+// a legacy BLS key maps to the XMSS key derived from it.
+func computeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
+	if !isLegacyPubkey(pubkey) {
+		return pubkey
+	}
+
+	return pq.XMSSPubKey(crypto.Keccak256(pubkey[:], []byte{legacyXMSSPubkeyDomain})).DepositPubKey()
+}
+
+// computeDepositVRFRoot implements compute_deposit_vrf_root.
+func computeDepositVRFRoot(deposit *electra.PendingDeposit) phase0.Root {
+	if isLegacyPubkey(deposit.Pubkey) {
+		return phase0.Root(crypto.Keccak256(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
+	}
+
+	return phase0.Root(deposit.Signature[:32])
+}
+
+// LEGACY_XMSS_PUBKEY_DOMAIN and LEGACY_VRF_ROOT_DOMAIN.
+const (
+	legacyXMSSPubkeyDomain byte = 0x00
+	legacyVRFRootDomain    byte = 0x01
+)
 
 // xmssKey returns the XMSS key a request public key carries.
 func xmssKey(pubkey phase0.BLSPubKey) pq.XMSSPubKey {

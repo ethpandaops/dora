@@ -31,7 +31,7 @@ func parseValidatorParamsToIndices(origParam string, limit int) (indices []phase
 		return nil, fmt.Errorf("only a maximum of %d query parameters are allowed", limit)
 	}
 	for _, param := range params {
-		if strings.Contains(param, "0x") || len(param) == 96 {
+		if strings.Contains(param, "0x") || len(param) == 96 || len(param) == 64 {
 			keyBytes, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
 			if err != nil {
 				return nil, fmt.Errorf("invalid validator-parameter")
@@ -71,7 +71,7 @@ func parseValidatorParamsToPubkeys(ctx context.Context, origParam string, limit 
 	indicePubkeyPos := map[int]phase0.ValidatorIndex{}
 
 	for _, param := range params {
-		if strings.Contains(param, "0x") || len(param) == 96 {
+		if strings.Contains(param, "0x") || len(param) == 96 || len(param) == 64 {
 			if _, err := hex.DecodeString(strings.Replace(param, "0x", "", -1)); err != nil {
 				return nil, fmt.Errorf("invalid validator-parameter")
 			}

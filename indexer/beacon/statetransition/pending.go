@@ -57,7 +57,12 @@ func processPendingDeposits(s *stateAccessor) error {
 		// Read validator state.
 		isValidatorExited := false
 		isValidatorWithdrawn := false
-		if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
+		lookupKey := deposit.Pubkey
+		if s.isPQ() {
+			lookupKey = computeDepositPubkey(deposit.Pubkey)
+		}
+
+		if existingIdx, ok := pubkeyIndex[lookupKey]; ok {
 			v := s.Validators[existingIdx]
 			isValidatorExited = v.ExitEpoch < FarFutureEpoch
 			isValidatorWithdrawn = v.WithdrawableEpoch < nextEpoch
@@ -125,24 +130,33 @@ func processPendingDeposits(s *stateAccessor) error {
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-apply_pending_deposit
 func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubkeyIndex map[phase0.BLSPubKey]phase0.ValidatorIndex, depositDomain zrnt_common.BLSDomain) {
-	// pq: legacy deposits naming a BLS key are not supported and dropped
-	if s.isPQ() && isLegacyPubkey(deposit.Pubkey) {
+	// pq: deposits carry no signature. The validator of a legacy deposit, which names a
+	// BLS key, is exited at once.
+	if s.isPQ() {
+		pubkey := computeDepositPubkey(deposit.Pubkey)
+		if existingIdx, ok := pubkeyIndex[pubkey]; ok {
+			s.increaseBalance(existingIdx, deposit.Amount)
+			return
+		}
+
+		addValidatorToRegistry(s, pubkey, deposit.WithdrawalCredentials, deposit.Amount)
+
+		index := phase0.ValidatorIndex(len(s.Validators) - 1)
+		validator := s.Validators[index]
+		validator.VRFRoot = computeDepositVRFRoot(deposit)
+
+		if isLegacyPubkey(deposit.Pubkey) {
+			validator.ExitEpoch = s.currentEpoch()
+			validator.WithdrawableEpoch = validator.ExitEpoch + phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay)
+		}
+
+		pubkeyIndex[pubkey] = index
+
 		return
 	}
 
 	if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
 		s.increaseBalance(existingIdx, phase0.Gwei(deposit.Amount))
-		return
-	}
-
-	// pq: deposits carry no signature, the VRF root takes its place
-	if s.isPQ() {
-		addValidatorToRegistry(s, deposit.Pubkey, deposit.WithdrawalCredentials, deposit.Amount)
-
-		index := phase0.ValidatorIndex(len(s.Validators) - 1)
-		copy(s.Validators[index].VRFRoot[:], deposit.Signature[:32])
-		pubkeyIndex[deposit.Pubkey] = index
-
 		return
 	}
 

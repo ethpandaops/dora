@@ -115,10 +115,13 @@ func (bs *ChainService) GetEpochCommittees(ctx context.Context, epoch phase0.Epo
 	return out
 }
 
-// GetSlotPtc returns the PTC members for a slot (global validator indices),
-// from the in-memory epoch cache or the blockdb duties store. Returns nil if unavailable.
+// GetSlotAggregators returns the aggregation committees of a pq slot, nil if unavailable.
 func (bs *ChainService) GetSlotAggregators(ctx context.Context, slot phase0.Slot) [][]phase0.ValidatorIndex {
 	chainState := bs.consensusPool.GetChainState()
+	if !chainState.GetSpecs().IsPqActive(chainState.EpochOfSlot(slot)) {
+		return nil
+	}
+
 	slotIndex := int(chainState.SlotToSlotIndex(slot))
 
 	epochStats := bs.beaconIndexer.GetEpochStats(chainState.EpochOfSlot(slot), nil)
@@ -168,6 +171,8 @@ func (bs *ChainService) getSlotAggregatorsFromBlockDb(ctx context.Context, slot 
 	return committees
 }
 
+// GetSlotPtc returns the PTC members for a slot (global validator indices),
+// from the in-memory epoch cache or the blockdb duties store. Returns nil if unavailable.
 func (bs *ChainService) GetSlotPtc(ctx context.Context, slot phase0.Slot) []phase0.ValidatorIndex {
 	chainState := bs.consensusPool.GetChainState()
 	epoch := chainState.EpochOfSlot(slot)

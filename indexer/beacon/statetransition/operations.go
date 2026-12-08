@@ -185,8 +185,8 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 	}
 
 	// pq: a preregistered key only accepts the deposit it was bound to
-	if s.isPQ() && !isLegacyPubkey(deposit.Pubkey) {
-		if i := validatorPreregistrationIndex(s, xmssKey(deposit.Pubkey)); i >= 0 {
+	if s.isPQ() {
+		if i := validatorPreregistrationIndex(s, xmssKey(computeDepositPubkey(deposit.Pubkey))); i >= 0 {
 			preregistration := s.ValidatorPreregistrations[i]
 			if !bytes.Equal(deposit.WithdrawalCredentials, preregistration.WithdrawalCredentials) {
 				return
@@ -235,14 +235,13 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 		return
 	}
 
+	pubkey := request.Pubkey
+
 	if s.isPQ() {
-		// legacy deposits naming a BLS key are not supported and dropped
-		if isLegacyPubkey(request.Pubkey) {
-			return
-		}
+		pubkey = computeDepositPubkey(request.Pubkey)
 
 		// a preregistered key only accepts the deposit it was bound to
-		if i := builderPreregistrationIndex(s, xmssKey(request.Pubkey)); i >= 0 {
+		if i := builderPreregistrationIndex(s, xmssKey(pubkey)); i >= 0 {
 			if !bytes.Equal(request.WithdrawalCredentials, s.BuilderPreregistrations[i].WithdrawalCredentials) {
 				return
 			}
@@ -251,7 +250,7 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 		}
 	}
 
-	if builderIndex, isBuilder := findBuilderByPubkey(s, request.Pubkey); isBuilder {
+	if builderIndex, isBuilder := findBuilderByPubkey(s, pubkey); isBuilder {
 		builder := s.Builders[builderIndex]
 
 		// The builder exited and its balance has been swept: put it back into the
@@ -270,9 +269,16 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 		return
 	}
 
+	builderIndex := getIndexForNewBuilder(s)
+
 	var execAddr bellatrix.ExecutionAddress
 	copy(execAddr[:], request.WithdrawalCredentials[12:])
-	addBuilderToRegistry(s, request.Pubkey, payloadBuilderVersion, execAddr, request.Amount, s.Slot)
+	addBuilderToRegistry(s, pubkey, payloadBuilderVersion, execAddr, request.Amount, s.Slot)
+
+	// pq: the builder of a legacy deposit, which names a BLS key, exits at once
+	if s.isPQ() && isLegacyPubkey(request.Pubkey) {
+		initiateBuilderExit(s, builderIndex)
+	}
 }
 
 // isValidBuilderDepositSignature implements is_valid_builder_deposit_signature
@@ -1118,7 +1124,7 @@ func builderPreregistrationIndex(s *stateAccessor, pubkey pq.XMSSPubKey) int {
 // isPendingValidator implements is_pending_validator (pq).
 func isPendingValidator(s *stateAccessor, pubkey pq.XMSSPubKey) bool {
 	for _, deposit := range s.PendingDeposits {
-		if !isLegacyPubkey(deposit.Pubkey) && xmssKey(deposit.Pubkey) == pubkey {
+		if xmssKey(computeDepositPubkey(deposit.Pubkey)) == pubkey {
 			return true
 		}
 	}

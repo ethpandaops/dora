@@ -60,3 +60,39 @@ func TestPQPreregistrationExpiry(t *testing.T) {
 		t.Errorf("after expiry: %+v, %+v", s.ValidatorPreregistrations, s.BuilderPreregistrations)
 	}
 }
+
+func TestPQLegacyDepositCreatesExitedValidator(t *testing.T) {
+	s := newPQTestState(10, 1)
+	s.specs.MaxPendingDepositsPerEpoch = 16
+	s.FinalizedCheckpoint = &phase0.Checkpoint{Epoch: 9}
+
+	legacy := phase0.BLSPubKey{0x8f, 0x01}
+	s.PendingDeposits = []*electra.PendingDeposit{{
+		Pubkey:                legacy,
+		WithdrawalCredentials: append([]byte{0x01}, make([]byte, 31)...),
+		Amount:                32 * gwei,
+		Slot:                  1,
+	}}
+
+	if err := processPendingDeposits(s); err != nil {
+		t.Fatalf("process_pending_deposits: %v", err)
+	}
+
+	if len(s.Validators) != 2 || len(s.PendingDeposits) != 0 {
+		t.Fatalf("%d validators, %d pending deposits", len(s.Validators), len(s.PendingDeposits))
+	}
+
+	created := s.Validators[1]
+	if validatorKey(created) != computeDepositPubkey(legacy) || isLegacyPubkey(validatorKey(created)) {
+		t.Errorf("created key = %x", validatorKey(created))
+	}
+
+	if created.ExitEpoch != 10 || created.WithdrawableEpoch != 10+phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay) {
+		t.Errorf("exit %d, withdrawable %d", created.ExitEpoch, created.WithdrawableEpoch)
+	}
+
+	// applied without consuming churn
+	if s.DepositBalanceToConsume != 0 {
+		t.Errorf("deposit balance to consume = %d", s.DepositBalanceToConsume)
+	}
+}
