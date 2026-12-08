@@ -125,13 +125,24 @@ func processPendingDeposits(s *stateAccessor) error {
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-apply_pending_deposit
 func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubkeyIndex map[phase0.BLSPubKey]phase0.ValidatorIndex, depositDomain zrnt_common.BLSDomain) {
-	if s.isPQ() {
-		applyPendingDepositPQ(s, deposit, pubkeyIndex)
+	// pq: legacy deposits naming a BLS key are not supported and dropped
+	if s.isPQ() && isLegacyPubkey(deposit.Pubkey) {
 		return
 	}
 
 	if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
 		s.increaseBalance(existingIdx, phase0.Gwei(deposit.Amount))
+		return
+	}
+
+	// pq: deposits carry no signature, the VRF root takes its place
+	if s.isPQ() {
+		addValidatorToRegistry(s, deposit.Pubkey, deposit.WithdrawalCredentials, deposit.Amount)
+
+		index := phase0.ValidatorIndex(len(s.Validators) - 1)
+		copy(s.Validators[index].VRFRoot[:], deposit.Signature[:32])
+		pubkeyIndex[deposit.Pubkey] = index
+
 		return
 	}
 
@@ -225,4 +236,26 @@ func processPendingConsolidations(s *stateAccessor) {
 	}
 
 	s.PendingConsolidations = s.PendingConsolidations[nextPendingConsolidation:]
+}
+
+// processPreregistrationExpiry implements process_preregistration_expiry.
+func processPreregistrationExpiry(s *stateAccessor) {
+	latestPayloadEpoch := phase0.Epoch(uint64(s.LatestExecutionPayloadBid.Slot) / s.specs.SlotsPerEpoch)
+
+	validators := s.ValidatorPreregistrations[:0:0]
+	for _, preregistration := range s.ValidatorPreregistrations {
+		if latestPayloadEpoch < preregistration.ExpiryEpoch {
+			validators = append(validators, preregistration)
+		}
+	}
+
+	builders := s.BuilderPreregistrations[:0:0]
+	for _, preregistration := range s.BuilderPreregistrations {
+		if latestPayloadEpoch < preregistration.ExpiryEpoch {
+			builders = append(builders, preregistration)
+		}
+	}
+
+	s.ValidatorPreregistrations = validators
+	s.BuilderPreregistrations = builders
 }

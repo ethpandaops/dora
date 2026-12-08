@@ -13,6 +13,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 // processOperations implements process_operations.
@@ -183,8 +184,19 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 		s.DepositRequestsStartIndex = deposit.Index
 	}
 
-	if s.isPQ() && !acceptDepositRequestPQ(s, deposit) {
-		return
+	// pq: a preregistered key only accepts the deposit it was bound to
+	if s.isPQ() && !isLegacyPubkey(deposit.Pubkey) {
+		if i := validatorPreregistrationIndex(s, xmssKey(deposit.Pubkey)); i >= 0 {
+			preregistration := s.ValidatorPreregistrations[i]
+			if !bytes.Equal(deposit.WithdrawalCredentials, preregistration.WithdrawalCredentials) {
+				return
+			}
+			if !bytes.Equal(deposit.Signature[:32], preregistration.VRFRoot[:]) {
+				return
+			}
+
+			s.ValidatorPreregistrations = append(s.ValidatorPreregistrations[:i:i], s.ValidatorPreregistrations[i+1:]...)
+		}
 	}
 
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
@@ -223,8 +235,20 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 		return
 	}
 
-	if s.isPQ() && !acceptBuilderDepositRequestPQ(s, request.Pubkey, request.WithdrawalCredentials) {
-		return
+	if s.isPQ() {
+		// legacy deposits naming a BLS key are not supported and dropped
+		if isLegacyPubkey(request.Pubkey) {
+			return
+		}
+
+		// a preregistered key only accepts the deposit it was bound to
+		if i := builderPreregistrationIndex(s, xmssKey(request.Pubkey)); i >= 0 {
+			if !bytes.Equal(request.WithdrawalCredentials, s.BuilderPreregistrations[i].WithdrawalCredentials) {
+				return
+			}
+
+			s.BuilderPreregistrations = append(s.BuilderPreregistrations[:i:i], s.BuilderPreregistrations[i+1:]...)
+		}
 	}
 
 	if builderIndex, isBuilder := findBuilderByPubkey(s, request.Pubkey); isBuilder {
@@ -1054,3 +1078,126 @@ var (
 	_ = (*electra.ConsolidationRequest)(nil)
 	_ = slices.Contains[[]int]
 )
+
+// getLatestBlockSlot implements get_latest_block_slot.
+func getLatestBlockSlot(s *stateAccessor, slot, parentSlot phase0.Slot) phase0.Slot {
+	if parentSlot <= slot {
+		return parentSlot
+	}
+
+	blockRoot := getBlockRootAtSlot(s, slot)
+	for slot > 0 && uint64(slot)+s.specs.SlotsPerHistoricalRoot > uint64(s.Slot) && getBlockRootAtSlot(s, slot-1) == blockRoot {
+		slot--
+	}
+
+	return slot
+}
+
+// validatorPreregistrationIndex implements get_validator_preregistration.
+func validatorPreregistrationIndex(s *stateAccessor, pubkey pq.XMSSPubKey) int {
+	for i, preregistration := range s.ValidatorPreregistrations {
+		if preregistration.PublicKey == pubkey {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// builderPreregistrationIndex implements get_builder_preregistration.
+func builderPreregistrationIndex(s *stateAccessor, pubkey pq.XMSSPubKey) int {
+	for i, preregistration := range s.BuilderPreregistrations {
+		if preregistration.PublicKey == pubkey {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// isPendingValidator implements is_pending_validator (pq).
+func isPendingValidator(s *stateAccessor, pubkey pq.XMSSPubKey) bool {
+	for _, deposit := range s.PendingDeposits {
+		if !isLegacyPubkey(deposit.Pubkey) && xmssKey(deposit.Pubkey) == pubkey {
+			return true
+		}
+	}
+
+	return false
+}
+
+// processValidatorPreregistrationRequest implements process_validator_preregistration_request.
+func processValidatorPreregistrationRequest(s *stateAccessor, request *pq.ValidatorPreregistrationRequest) {
+	if uint64(len(s.ValidatorPreregistrations)) >= s.specs.PreregistrationsLimit {
+		return
+	}
+
+	if validatorPreregistrationIndex(s, request.PublicKey) >= 0 {
+		return
+	}
+
+	if findValidatorByPubkeyInRegistry(s, request.PublicKey.DepositPubKey()) != nil {
+		return
+	}
+
+	if isPendingValidator(s, request.PublicKey) {
+		return
+	}
+
+	s.ValidatorPreregistrations = append(s.ValidatorPreregistrations, &pq.ValidatorPreregistration{
+		PublicKey:             request.PublicKey,
+		WithdrawalCredentials: append([]byte(nil), request.WithdrawalCredentials...),
+		VRFRoot:               request.VRFRoot,
+		ExpiryEpoch:           s.currentEpoch() + phase0.Epoch(s.specs.PreregistrationExpiryEpochs),
+	})
+}
+
+// processBuilderPreregistrationRequest implements process_builder_preregistration_request.
+func processBuilderPreregistrationRequest(s *stateAccessor, request *pq.BuilderPreregistrationRequest) {
+	if uint64(len(s.BuilderPreregistrations)) >= s.specs.PreregistrationsLimit {
+		return
+	}
+
+	if builderPreregistrationIndex(s, request.PublicKey) >= 0 {
+		return
+	}
+
+	if _, isBuilder := findBuilderByPubkey(s, request.PublicKey.DepositPubKey()); isBuilder {
+		return
+	}
+
+	s.BuilderPreregistrations = append(s.BuilderPreregistrations, &pq.BuilderPreregistration{
+		PublicKey:             request.PublicKey,
+		WithdrawalCredentials: append([]byte(nil), request.WithdrawalCredentials...),
+		ExpiryEpoch:           s.currentEpoch() + phase0.Epoch(s.specs.PreregistrationExpiryEpochs),
+	})
+}
+
+// processVoluntaryExitRequest implements process_voluntary_exit_request.
+func processVoluntaryExitRequest(s *stateAccessor, request *pq.VoluntaryExitRequest) {
+	index := findValidatorByPubkeyInRegistry(s, request.PublicKey.DepositPubKey())
+	if index == nil {
+		return
+	}
+
+	validator := s.Validators[*index]
+	currentEpoch := s.currentEpoch()
+
+	if !isActiveValidator(validator, currentEpoch) {
+		return
+	}
+
+	if validator.ExitEpoch != FarFutureEpoch {
+		return
+	}
+
+	if currentEpoch < validator.ActivationEpoch+phase0.Epoch(s.specs.ShardCommitteePeriod) {
+		return
+	}
+
+	if getPendingBalanceToWithdraw(s, *index) != 0 {
+		return
+	}
+
+	initiateValidatorExit(s, *index)
+}

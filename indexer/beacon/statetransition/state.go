@@ -4,10 +4,12 @@ import (
 	"math"
 
 	"github.com/ethpandaops/dora/clients/consensus"
+	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
 
@@ -435,4 +437,42 @@ func (s *stateAccessor) getExitChurnLimit() phase0.Gwei {
 	}
 
 	return s.getGloasChurnLimit()
+}
+
+// isHeze reports whether the Heze rules apply. The pq fork builds on Gloas.
+func isHeze(version spec.DataVersion) bool {
+	return version >= spec.DataVersionHeze && version != spec.DataVersionPQ
+}
+
+func (s *stateAccessor) isPQ() bool {
+	return s.Version == spec.DataVersionPQ
+}
+
+// validatorKey returns a validator's public key as requests name it.
+func validatorKey(v *all.Validator) phase0.BLSPubKey {
+	return phase0.BLSPubKey(types.ValidatorKey(v))
+}
+
+// builderKey returns a builder's public key as requests name it.
+func builderKey(b *all.Builder) phase0.BLSPubKey {
+	return phase0.BLSPubKey(types.BuilderKey(b))
+}
+
+// stateKey converts a request public key into the form the state holds.
+func (s *stateAccessor) stateKey(pubkey phase0.BLSPubKey) all.PubKey {
+	if s.isPQ() {
+		return types.PubKey(pubkey).StateKey()
+	}
+
+	return all.PubKey(pubkey)
+}
+
+// isLegacyPubkey implements is_legacy_pubkey.
+func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
+	return !types.PubKey(pubkey).IsXMSS()
+}
+
+// xmssKey returns the XMSS key a request public key carries.
+func xmssKey(pubkey phase0.BLSPubKey) pq.XMSSPubKey {
+	return pq.XMSSPubKey(pubkey[pq.DepositPrefixSize:])
 }

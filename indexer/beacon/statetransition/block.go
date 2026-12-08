@@ -191,15 +191,24 @@ func processRandao(s *stateAccessor, block *all.SignedBeaconBlock) {
 		return
 	}
 
+	epoch := s.currentEpoch()
+	idx := uint64(epoch) % s.specs.EpochsPerHistoricalVector
+
+	// pq: the revealed VRF leaf is mixed in
 	if s.isPQ() {
-		processRandaoPQ(s, block)
+		leaf := block.Message.Body.VRFReveal[0]
+
+		data := make([]byte, 0, 32+32+len(s.specs.DomainRandao))
+		data = append(data, s.RANDAOMixes[idx][:]...)
+		data = append(data, leaf[:]...)
+		data = append(data, s.specs.DomainRandao[:]...)
+
+		s.RANDAOMixes[idx] = sha256.Sum256(data)
+
 		return
 	}
 
 	randaoReveal := block.Message.Body.RANDAOReveal
-
-	epoch := s.currentEpoch()
-	idx := uint64(epoch) % s.specs.EpochsPerHistoricalVector
 
 	// Mix in: XOR current mix with hash of the reveal
 	revealHash := sha256.Sum256(randaoReveal[:])

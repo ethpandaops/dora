@@ -8,6 +8,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 const gwei = phase0.Gwei(1_000_000_000)
@@ -235,4 +236,26 @@ func TestChurnLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// newPQTestState builds a pq state whose validator i holds the XMSS key {i+1}.
+func newPQTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
+	specs := testSpecs()
+	specs.PreregistrationsLimit = 16
+	specs.PreregistrationExpiryEpochs = 4
+
+	s := newTestState(specs, epoch, validatorCount)
+	s.Version = spec.DataVersionPQ
+	s.LatestExecutionPayloadBid = &all.ExecutionPayloadBid{Version: spec.DataVersionPQ}
+
+	for i, validator := range s.Validators {
+		validator.Version = spec.DataVersionPQ
+		validator.PublicKey = all.PubKey{byte(i + 1)}
+	}
+
+	return s
+}
+
+func xmssTestKey(id byte) pq.XMSSPubKey {
+	return pq.XMSSPubKey{id}
 }
