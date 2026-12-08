@@ -208,12 +208,67 @@ type slotAggregates struct {
 	sizeBytes uint64
 }
 
+type receivedAggregate struct {
+	seenMs  uint32
+	members []bool
+}
+
+// coveredBefore reports whether an aggregate received before sendMs already includes
+// every committee member seen before cutoffMs (should_broadcast_aggregate).
+func coveredBefore(received []receivedAggregate, committee []phase0.ValidatorIndex, arrivals map[phase0.ValidatorIndex]uint32, cutoffMs, sendMs uint32, staggered bool) bool {
+	for _, aggregate := range received {
+		if staggered && aggregate.seenMs > sendMs {
+			continue
+		}
+
+		covers := true
+
+		for position, index := range committee {
+			if position < len(aggregate.members) && aggregate.members[position] {
+				continue
+			}
+
+			if arrivals == nil {
+				covers = false
+				break
+			}
+
+			if seenMs, seen := arrivals[index]; seen && seenMs < cutoffMs {
+				covers = false
+				break
+			}
+		}
+
+		if covers {
+			return true
+		}
+	}
+
+	return false
+}
+
 func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xatuAggregate, observers map[string]*aggregateObservers, committees [][]phase0.ValidatorIndex, arrivals map[phase0.ValidatorIndex]uint32) *slotAggregates {
 	elected := electedAggregators(ctx, slot)
+	chainState := services.GlobalBeaconService.GetChainState()
 	result := &slotAggregates{elected: elected != nil}
 	seenAggregators := map[uint64]map[phase0.ValidatorIndex]bool{}
 	coverage := map[uint64]map[int]bool{}
-	saturated := map[uint64]bool{}
+	received := map[uint64][]receivedAggregate{}
+	positions := map[uint64]map[phase0.ValidatorIndex]int{}
+
+	for committee, aggregators := range elected {
+		positions[uint64(committee)] = map[phase0.ValidatorIndex]int{}
+		for position, aggregator := range aggregators {
+			positions[uint64(committee)][aggregator] = position
+		}
+	}
+
+	dueMs := func(committee uint64, aggregator phase0.ValidatorIndex) uint32 {
+		return aggregatorDueMs(chainState, slot, positions[committee][aggregator])
+	}
+	cutoffMs := func(committee uint64, aggregator phase0.ValidatorIndex) uint32 {
+		return aggregatorCutoffMs(chainState, slot, positions[committee][aggregator])
+	}
 	matched := map[*aggregateObservers][]*models.SlotAggregate{}
 
 	newRow := func(committee uint64, aggregator phase0.ValidatorIndex) *models.SlotAggregate {
@@ -229,6 +284,15 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 			row.CommitteeSize = uint64(len(committees[committee]))
 		}
 
+		if position, ok := positions[committee][aggregator]; ok {
+			p := uint32(position)
+			row.Position = &p
+
+			if staggeredAggregation(chainState) {
+				row.CutoffMs = cutoffMs(committee, aggregator)
+			}
+		}
+
 		return row
 	}
 
@@ -236,6 +300,7 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 		row := newRow(aggregate.committee, aggregate.aggregator)
 		row.Seen = true
 		row.SeenMs = aggregate.seenMs
+		row.DueMs = dueMs(aggregate.committee, aggregate.aggregator)
 		row.SizeBytes = aggregate.sizeBytes
 		row.Observers = 1
 		members := rawBitsMembers(aggregate.bits, int(row.CommitteeSize))
@@ -262,15 +327,11 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 		result.sizeBytes += uint64(aggregate.sizeBytes)
 
 		if aggregate.committee < uint64(len(committees)) {
-			coversSeen := true
+			received[aggregate.committee] = append(received[aggregate.committee], receivedAggregate{seenMs: aggregate.seenMs, members: members})
 
 			for position, index := range committees[aggregate.committee] {
 				included := position < len(members) && members[position]
 				seenMs, seen := arrivals[index]
-
-				if !included && (arrivals == nil || seen) {
-					coversSeen = false
-				}
 
 				switch {
 				case included:
@@ -287,9 +348,6 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 				}
 			}
 
-			if coversSeen {
-				saturated[aggregate.committee] = true
-			}
 		}
 
 		result.rows = append(result.rows, row)
@@ -313,7 +371,12 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 		for _, aggregator := range aggregators {
 			if !seenAggregators[uint64(committee)][aggregator] {
 				row := newRow(uint64(committee), aggregator)
-				row.Redundant = saturated[uint64(committee)]
+				row.DueMs = dueMs(uint64(committee), aggregator)
+				var members []phase0.ValidatorIndex
+				if committee < len(committees) {
+					members = committees[committee]
+				}
+				row.Redundant = coveredBefore(received[uint64(committee)], members, arrivals, cutoffMs(uint64(committee), aggregator), row.DueMs, staggeredAggregation(chainState))
 				result.rows = append(result.rows, row)
 
 				if row.Redundant {
@@ -338,6 +401,14 @@ func buildAggregateRows(ctx context.Context, slot phase0.Slot, aggregates []*xat
 
 		if ra.CommitteeIndex != rb.CommitteeIndex {
 			return ra.CommitteeIndex < rb.CommitteeIndex
+		}
+
+		if (ra.Position == nil) != (rb.Position == nil) {
+			return ra.Position != nil
+		}
+
+		if ra.Position != nil && *ra.Position != *rb.Position {
+			return *ra.Position < *rb.Position
 		}
 
 		if ra.Seen != rb.Seen {
@@ -382,11 +453,11 @@ func loadSlotAggregates(ctx context.Context, slot phase0.Slot, settled bool, blo
 
 type aggregatorStats struct {
 	aggregates, missing, redundant, late, attesters, members uint64
-	seenMs                                                   []uint32
+	delayMs                                                  []int32
 	nodes                                                    map[string]*aggregatorStats
 }
 
-func (a *aggregatorStats) add(row *models.SlotAggregate, aggregateDueMs uint32) {
+func (a *aggregatorStats) add(row *models.SlotAggregate) {
 	switch {
 	case !row.Seen && row.Redundant:
 		a.redundant++
@@ -396,20 +467,26 @@ func (a *aggregatorStats) add(row *models.SlotAggregate, aggregateDueMs uint32) 
 		a.aggregates++
 		a.attesters += row.Attesters
 		a.members += row.CommitteeSize
-		a.seenMs = append(a.seenMs, row.SeenMs)
+		a.delayMs = append(a.delayMs, int32(row.SeenMs)-int32(row.DueMs))
 
-		if row.SeenMs >= aggregateDueMs+1000 {
+		if row.SeenMs >= row.DueMs+1000 {
 			a.late++
 		}
 	}
 }
 
-func (a *aggregatorStats) fill(aggregates, missing, redundant, late, attesters, members *uint64, p50, p90 *uint32) {
+func (a *aggregatorStats) fill(aggregates, missing, redundant, late, attesters, members *uint64, p50, p90 *int32) {
 	*aggregates, *missing, *redundant, *late, *attesters, *members = a.aggregates, a.missing, a.redundant, a.late, a.attesters, a.members
-	*p50, *p90 = attesterPercentiles(a.seenMs)
+
+	if len(a.delayMs) == 0 {
+		return
+	}
+
+	sort.Slice(a.delayMs, func(i, j int) bool { return a.delayMs[i] < a.delayMs[j] })
+	*p50, *p90 = a.delayMs[len(a.delayMs)/2], a.delayMs[len(a.delayMs)*9/10]
 }
 
-func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, endSlot phase0.Slot, settled bool, aggregateDueMs uint32) (*models.EpochAggregates, error) {
+func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, endSlot phase0.Slot, settled bool) (*models.EpochAggregates, error) {
 	client := xatu.GlobalClient
 	if client == nil {
 		return nil, nil
@@ -487,6 +564,7 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 				Seen:          row.Seen,
 				Redundant:     row.Redundant,
 				Ms:            row.SeenMs,
+				DueMs:         row.DueMs,
 				Attesters:     row.Attesters,
 				CommitteeSize: row.CommitteeSize,
 			})
@@ -497,7 +575,7 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 				stats[row.Client] = client
 			}
 
-			client.add(row, aggregateDueMs)
+			client.add(row)
 
 			if row.AggregatorName != "" {
 				node := client.nodes[row.AggregatorName]
@@ -506,18 +584,18 @@ func loadEpochAggregates(ctx context.Context, epoch phase0.Epoch, firstSlot, end
 					client.nodes[row.AggregatorName] = node
 				}
 
-				node.add(row, aggregateDueMs)
+				node.add(row)
 			}
 		}
 	}
 
 	for name, client := range stats {
 		group := &models.EpochAggregatorClient{Name: name}
-		client.fill(&group.Aggregates, &group.Missing, &group.Redundant, &group.Late, &group.Attesters, &group.CommitteeMembers, &group.P50Ms, &group.P90Ms)
+		client.fill(&group.Aggregates, &group.Missing, &group.Redundant, &group.Late, &group.Attesters, &group.CommitteeMembers, &group.P50DelayMs, &group.P90DelayMs)
 
 		for nodeName, node := range client.nodes {
 			entry := &models.EpochAggregatorNode{Name: nodeName}
-			node.fill(&entry.Aggregates, &entry.Missing, &entry.Redundant, &entry.Late, &entry.Attesters, &entry.CommitteeMembers, &entry.P50Ms, &entry.P90Ms)
+			node.fill(&entry.Aggregates, &entry.Missing, &entry.Redundant, &entry.Late, &entry.Attesters, &entry.CommitteeMembers, &entry.P50DelayMs, &entry.P90DelayMs)
 			group.Nodes = append(group.Nodes, entry)
 		}
 

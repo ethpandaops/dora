@@ -403,3 +403,49 @@ func GetPtcDuties(
 
 	return selected, nil
 }
+
+// AggregatorsPerCommittee is AGGREGATORS_PER_COMMITTEE.
+const AggregatorsPerCommittee = 4
+
+// GetAggregatorDuties implements compute_aggregation_committee.
+func GetAggregatorDuties(
+	spec *consensus.ChainSpec,
+	state *BeaconState,
+	committee []ActiveIndiceIndex,
+	slot phase0.Slot,
+	committeeIndex uint64,
+) []ActiveIndiceIndex {
+	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
+	epochSeed := GetSeed(spec, state, epoch, spec.DomainSelectionProof)
+
+	seedData := append([]byte{}, epochSeed[:]...)
+	seedData = append(seedData, UintToBytes(uint64(slot))...)
+	seedData = append(seedData, UintToBytes(committeeIndex)...)
+	seed := Hash(seedData)
+
+	candidates := append([]ActiveIndiceIndex(nil), committee...)
+	aggregators := make([]ActiveIndiceIndex, 0, AggregatorsPerCommittee)
+	maxRandomValue := uint64(1<<16 - 1)
+
+	for len(aggregators) < AggregatorsPerCommittee && len(candidates) > 0 {
+		roundSeed := Hash(append(append([]byte{}, seed[:]...), UintToBytes(uint64(len(aggregators)))...))
+		total := uint64(len(candidates))
+		selected := -1
+
+		for i := uint64(0); selected < 0; i++ {
+			hash := Hash(append(append([]byte{}, roundSeed[:]...), UintToBytes(i/16)...))
+			offset := (i % 16) * 2
+			randomValue := BytesToUint(hash[offset : offset+2])
+			next := i % total
+
+			if uint64(state.GetEffectiveBalance(candidates[next]))*maxRandomValue >= spec.MaxEffectiveBalanceElectra*randomValue {
+				selected = int(next)
+			}
+		}
+
+		aggregators = append(aggregators, candidates[selected])
+		candidates = append(candidates[:selected], candidates[selected+1:]...)
+	}
+
+	return aggregators
+}
