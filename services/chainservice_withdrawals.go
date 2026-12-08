@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -349,7 +351,7 @@ func (bs *ChainService) GetWithdrawalQueueByFilter(ctx context.Context, filter *
 
 	var filterIndex *phase0.ValidatorIndex
 	if len(filter.PublicKey) > 0 {
-		if index, found := bs.beaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(filter.PublicKey)); found {
+		if index, found := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(filter.PublicKey)); found {
 			filterIndex = &index
 		}
 	}

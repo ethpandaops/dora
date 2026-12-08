@@ -3,6 +3,7 @@ package beacon
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"github.com/ethpandaops/dora/types"
 	"sync"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
@@ -53,10 +54,10 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	// Pubkeys already in the on-chain registry never create a validator (top-ups).
 	// Sum the active balance in the same pass — it feeds the churn-based processing
 	// epoch estimate below.
-	known := make(map[phase0.BLSPubKey]struct{}, len(realValidators))
+	known := make(map[types.PubKey]struct{}, len(realValidators))
 	totalActiveBalance := phase0.Gwei(0)
 	for _, v := range realValidators {
-		known[phase0.BLSPubKey(v.PublicKey)] = struct{}{}
+		known[types.ValidatorKey(v)] = struct{}{}
 		if isActiveAtEpoch(v, in.currentEpoch) {
 			totalActiveBalance += v.EffectiveBalance
 		}
@@ -76,7 +77,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 
 	// Walk the queue in order, creating a validator at the first valid-signature
 	// occurrence of each new pubkey.
-	created := make(map[phase0.BLSPubKey]struct{})
+	created := make(map[types.PubKey]struct{})
 	projectedValidators := make([]*all.Validator, 0)
 	projectedBalances := make([]phase0.Gwei, 0)
 
@@ -85,10 +86,10 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		// so step it before any skip.
 		processingEpoch, onboardedAsBuilder := estimator.next(deposit.Amount, isBuilderWithdrawalCredential(deposit.WithdrawalCredentials))
 
-		if _, ok := known[deposit.Pubkey]; ok {
+		if _, ok := known[types.PubKey(deposit.Pubkey)]; ok {
 			continue // top-up to an existing on-chain validator
 		}
-		if _, ok := created[deposit.Pubkey]; ok {
+		if _, ok := created[types.PubKey(deposit.Pubkey)]; ok {
 			continue // top-up to an already-projected validator
 		}
 		if !sigValid[i] {
@@ -98,7 +99,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 			continue // builder deposit onboarded as a builder at the Gloas fork; never a validator
 		}
 
-		created[deposit.Pubkey] = struct{}{}
+		created[types.PubKey(deposit.Pubkey)] = struct{}{}
 		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch))
 		projectedBalances = append(projectedBalances, 0)
 	}
@@ -203,7 +204,7 @@ func (e *depositProcessingEstimator) next(amount phase0.Gwei, isBuilder bool) (e
 // resolveSignatures returns per-deposit signature validity (indexed like deposits),
 // consulting the cache and batch-verifying any uncached creation candidates. Top-up
 // deposits (pubkey already on chain) are skipped — their signature is irrelevant.
-func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.PendingDeposit, known map[phase0.BLSPubKey]struct{}, domain zrnt_common.BLSDomain) []bool {
+func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.PendingDeposit, known map[types.PubKey]struct{}, domain zrnt_common.BLSDomain) []bool {
 	sigValid := make([]bool, len(deposits))
 	keys := make([][32]byte, len(deposits))
 	isCandidate := make([]bool, len(deposits))
@@ -215,7 +216,7 @@ func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.Pendin
 	p.cacheMutex.RLock()
 	for i := range deposits {
 		deposit := deposits[i]
-		if _, ok := known[deposit.Pubkey]; ok {
+		if _, ok := known[types.PubKey(deposit.Pubkey)]; ok {
 			continue // top-up, signature irrelevant
 		}
 		isCandidate[i] = true

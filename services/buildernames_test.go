@@ -4,13 +4,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
 func TestParseNameKey(t *testing.T) {
 	pubkeyHex := "0x" + strings.Repeat("ab", 48)
-	var pubkey phase0.BLSPubKey
+	var pubkey types.PubKey
 	for i := range pubkey {
 		pubkey[i] = 0xab
 	}
@@ -68,7 +69,7 @@ func TestValidatorNamesPubkeyKey(t *testing.T) {
 		t.Errorf("parseNamesMap() count = %v, want 3", count)
 	}
 
-	var pubkey phase0.BLSPubKey
+	var pubkey types.PubKey
 	for i := range pubkey {
 		pubkey[i] = 0xcd
 	}
@@ -82,7 +83,7 @@ func TestValidatorNamesPubkeyKey(t *testing.T) {
 
 func TestParseBuilderNamesMap(t *testing.T) {
 	address := common.HexToAddress("0x8f614CdB61E37B6f18d9705942c93FA86B04D711")
-	var pubkey phase0.BLSPubKey
+	var pubkey types.PubKey
 	pubkey[0] = 0x01
 
 	sources := parseBuilderNamesMap(map[string]string{
@@ -113,7 +114,7 @@ func TestParseBuilderNamesMap(t *testing.T) {
 }
 
 func TestGetBuilderName(t *testing.T) {
-	var namedPubkey, supersededPubkey phase0.BLSPubKey
+	var namedPubkey, supersededPubkey types.PubKey
 	namedPubkey[0] = 0x01
 	supersededPubkey[0] = 0x02
 
@@ -124,7 +125,7 @@ func TestGetBuilderName(t *testing.T) {
 
 	bn.nameIndex.Store(&builderNameIndex{
 		ranges: []validatorNameRange{{startIndex: 0, endIndex: 1, name: "range"}},
-		byPubkey: map[phase0.BLSPubKey]string{
+		byPubkey: map[types.PubKey]string{
 			namedPubkey:      "named",
 			supersededPubkey: "superseded",
 		},

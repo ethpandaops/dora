@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
@@ -374,7 +376,7 @@ func (bs *ChainService) GetConsolidationQueueByFilter(ctx context.Context, filte
 
 	var filterIndex *phase0.ValidatorIndex
 	if len(filter.PublicKey) > 0 {
-		if index, found := bs.beaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(filter.PublicKey)); found {
+		if index, found := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(filter.PublicKey)); found {
 			filterIndex = &index
 		}
 	}

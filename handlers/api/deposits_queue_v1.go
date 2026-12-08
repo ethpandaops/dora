@@ -8,13 +8,14 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
 
@@ -265,7 +266,7 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 					// points at can actually be loaded — GetValidatorIndexByPubkey also resolves
 					// validators that are merely projected from this very queue, and an index
 					// whose projection has gone away must not be reported as a real validator.
-					validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(queueEntry.PendingDeposit.Pubkey[:]))
+					validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(queueEntry.PendingDeposit.Pubkey[:]))
 					validator := (*v1all.Validator)(nil)
 					if found {
 						validator = services.GlobalBeaconService.GetValidatorByIndex(validatorIndex, false)

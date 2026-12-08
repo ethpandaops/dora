@@ -2,6 +2,7 @@ package system_contracts
 
 import (
 	"fmt"
+	dtypes "github.com/ethpandaops/dora/types"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -172,12 +173,12 @@ func (ci *ConsolidationIndexer) parseRequestLog(log *types.Log) *dbtypes.Consoli
 	// get the validator indices for the source and target pubkeys
 	var sourceIndex, targetIndex *uint64
 
-	if index, found := ci.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(sourcePubkey)); found {
+	if index, found := ci.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(sourcePubkey)); found {
 		indexNum := uint64(index)
 		sourceIndex = &indexNum
 	}
 
-	if index, found := ci.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(targetPubkey)); found {
+	if index, found := ci.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(targetPubkey)); found {
 		indexNum := uint64(index)
 		targetIndex = &indexNum
 	}

@@ -9,13 +9,14 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
 // QueuedDeposits will return the "queued_deposits" page using a go template
@@ -230,7 +231,7 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 		}
 
 		// Get validator status if exists
-		owner := resolveDepositPubkeyOwner(phase0.BLSPubKey(depositData.PublicKey))
+		owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey))
 		switch {
 		case owner.Validator != nil:
 			depositData.ValidatorExists = true

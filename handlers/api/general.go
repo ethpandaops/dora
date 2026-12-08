@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
@@ -29,12 +31,17 @@ func parseValidatorParamsToIndices(origParam string, limit int) (indices []phase
 	}
 	for _, param := range params {
 		if strings.Contains(param, "0x") || len(param) == 96 {
-			pubkey, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
+			keyBytes, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
 			if err != nil {
 				return nil, fmt.Errorf("invalid validator-parameter")
 			}
 
-			indice, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(pubkey))
+			pubkey, ok := types.PubKeyFromBytes(keyBytes)
+			if !ok {
+				return nil, fmt.Errorf("invalid validator-parameter")
+			}
+
+			indice, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey)
 			if !found {
 				return nil, fmt.Errorf("validator pubkey %s not found", param)
 			}
@@ -96,7 +103,7 @@ func parseValidatorParamsToPubkeys(ctx context.Context, origParam string, limit 
 
 		for i, indice := range indicePubkeyPos {
 			if validator, ok := validatorsMap[indice]; ok {
-				pubkeys[i] = validator.Validator.PublicKey[:]
+				pubkeys[i] = types.ValidatorKey(validator.Validator).Bytes()
 			}
 		}
 	}

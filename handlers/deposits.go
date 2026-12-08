@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
@@ -175,7 +177,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 				IsBuilder:             isBuilder,
 			}
 
-			owner := resolveDepositPubkeyOwner(phase0.BLSPubKey(depositTx.PublicKey))
+			owner := resolveDepositPubkeyOwner(types.PubKey(depositTx.PublicKey))
 			switch {
 			case owner.Validator != nil:
 				depositTxData.ValidatorExists = true
@@ -258,7 +260,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 				}
 			}
 
-			owner := resolveDepositPubkeyOwner(phase0.BLSPubKey(deposit.PublicKey()))
+			owner := resolveDepositPubkeyOwner(types.PubKey(deposit.PublicKey()))
 			switch {
 			case owner.Validator != nil:
 				depositData.ValidatorExists = true
@@ -329,7 +331,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 					Postponed:             queueEntry.Postponed,
 				}
 
-				owner := resolveDepositPubkeyOwner(phase0.BLSPubKey(depositData.PublicKey))
+				owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey))
 				switch {
 				case owner.Validator != nil:
 					depositData.ValidatorExists = true

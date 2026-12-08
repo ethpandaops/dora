@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/ethpandaops/dora/types"
 	"math/rand/v2"
 	"slices"
 	"sort"
@@ -387,7 +388,7 @@ func (indexer *Indexer) GetActivationExitQueueLengths(epoch phase0.Epoch, overri
 // Validators projected from the pending_deposits queue resolve too, from a separate
 // in-memory map: their index is an estimate that changes as the queue drains, so it must
 // never be written to the persistent pubkey cache.
-func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	if index, found := indexer.pubkeyCache.Get(pubkey); found {
 		return index, true
 	}
@@ -397,7 +398,7 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phas
 
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
 // Builders have a dedicated pubkey cache, separate from validators.
-func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey phase0.BLSPubKey) (gloas.BuilderIndex, bool) {
+func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
 	idx, found := indexer.builderPubkeyCache.Get(pubkey)
 	return gloas.BuilderIndex(idx), found
 }
@@ -850,7 +851,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(types.PubKey(deposit.Pubkey)); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

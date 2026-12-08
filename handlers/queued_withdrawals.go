@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
@@ -152,7 +154,7 @@ func buildFilteredQueuedWithdrawalsPageData(ctx context.Context, pageIdx uint64,
 			ValidatorName:     queueEntry.ValidatorName,
 			Amount:            uint64(queueEntry.Amount),
 			WithdrawableEpoch: uint64(queueEntry.WithdrawableEpoch),
-			PublicKey:         queueEntry.Validator.Validator.PublicKey[:],
+			PublicKey:         types.ValidatorKey(queueEntry.Validator.Validator).Bytes(),
 		}
 
 		if strings.HasPrefix(queueEntry.Validator.Status.String(), "pending") {

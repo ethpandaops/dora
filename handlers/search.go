@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
@@ -123,12 +125,20 @@ func buildSearchResolverResult(ctx context.Context, searchQuery string) (searchR
 	if len(hashQuery) == 96 {
 		validatorPubkey, err := hex.DecodeString(hashQuery)
 		if err == nil && len(validatorPubkey) == 48 {
-			validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(validatorPubkey))
+			validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(validatorPubkey))
 			if found {
 				return searchResolverResult{RedirectURL: fmt.Sprintf("/validator/%v", validatorIndex)}, cacheTimeout
 			}
 		}
 	} else if len(hashQuery) == 64 {
+		if xmssPubkey, err := hex.DecodeString(hashQuery); err == nil {
+			if pubkey, ok := types.PubKeyFromBytes(xmssPubkey); ok {
+				if validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey); found {
+					return searchResolverResult{RedirectURL: fmt.Sprintf("/validator/%v", validatorIndex)}, cacheTimeout
+				}
+			}
+		}
+
 		if utils.Config.ExecutionIndexer.Enabled {
 			txHashBytes, err := hex.DecodeString(hashQuery)
 			if err == nil && len(txHashBytes) == 32 {
@@ -547,7 +557,7 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 				out.Validators = []models.SearchAheadValidatorResult{
 					{
 						Index:  fmt.Sprintf("%v", validatorIndex),
-						Pubkey: fmt.Sprintf("0x%x", validator.Validator.PublicKey),
+						Pubkey: types.ValidatorKey(validator.Validator).String(),
 						Name:   services.GlobalBeaconService.GetValidatorName(validatorIndex),
 					},
 				}
@@ -574,7 +584,7 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 				for i, entry := range *validators {
 					model[i] = models.SearchAheadValidatorResult{
 						Index:  fmt.Sprintf("%v", entry.Index),
-						Pubkey: fmt.Sprintf("0x%x", entry.Pubkey),
+						Pubkey: types.PubKey(entry.Pubkey).String(),
 						Name:   services.GlobalBeaconService.GetValidatorName(entry.Index),
 					}
 				}

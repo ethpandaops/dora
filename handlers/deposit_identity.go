@@ -3,6 +3,8 @@ package handlers
 import (
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
@@ -34,7 +36,7 @@ type depositPubkeyOwner struct {
 // Builders share the validator deposit contract's pubkey space - a builder-credential deposit
 // made before the Gloas fork onboards a builder rather than a validator - so a pubkey that is
 // no validator is looked up in the builder registry before giving up.
-func resolveDepositPubkeyOwner(pubkey phase0.BLSPubKey) depositPubkeyOwner {
+func resolveDepositPubkeyOwner(pubkey types.PubKey) depositPubkeyOwner {
 	owner := depositPubkeyOwner{}
 
 	if index, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey); found {

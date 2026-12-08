@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 
@@ -285,7 +287,7 @@ func buildValidatorsPageData(ctx context.Context, pageNumber uint64, pageSize ui
 			Index:            uint64(validator.Index),
 			ProjectedIndex:   beacon.IsProjectedValidator(validator.Validator),
 			Name:             services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			PublicKey:        validator.Validator.PublicKey[:],
+			PublicKey:        types.ValidatorKey(validator.Validator).Bytes(),
 			Balance:          uint64(validator.Balance),
 			EffectiveBalance: uint64(validator.Validator.EffectiveBalance),
 		}

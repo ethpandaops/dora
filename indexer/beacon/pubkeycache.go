@@ -1,6 +1,7 @@
 package beacon
 
 import (
+	"github.com/ethpandaops/dora/types"
 	"strconv"
 	"sync"
 
@@ -14,7 +15,7 @@ const pubkeyCacheBuilderPrefix = "b:"
 
 type pubkeyCache struct {
 	pubkeyDb    *leveldb.DB
-	pubkeyMap   map[phase0.BLSPubKey]phase0.ValidatorIndex
+	pubkeyMap   map[types.PubKey]phase0.ValidatorIndex
 	pubkeyMutex sync.RWMutex // mutex to protect pubkeyMap for concurrent access
 	keyPrefix   []byte       // optional prefix for leveldb keys to namespace entries (e.g. builders)
 	ownsDb      bool         // whether this cache owns (and should close) the leveldb handle
@@ -35,7 +36,7 @@ func newPubkeyCache(indexer *Indexer, cacheFile string) *pubkeyCache {
 	}
 
 	if cache.pubkeyDb == nil {
-		cache.pubkeyMap = make(map[phase0.BLSPubKey]phase0.ValidatorIndex)
+		cache.pubkeyMap = make(map[types.PubKey]phase0.ValidatorIndex)
 	}
 
 	return cache
@@ -51,13 +52,13 @@ func (c *pubkeyCache) newPrefixedCache(prefix []byte) *pubkeyCache {
 		keyPrefix: prefix,
 	}
 	if sub.pubkeyDb == nil {
-		sub.pubkeyMap = make(map[phase0.BLSPubKey]phase0.ValidatorIndex)
+		sub.pubkeyMap = make(map[types.PubKey]phase0.ValidatorIndex)
 	}
 	return sub
 }
 
 // dbKey builds the leveldb key for a pubkey, applying the optional namespace prefix.
-func (c *pubkeyCache) dbKey(pubkey phase0.BLSPubKey) []byte {
+func (c *pubkeyCache) dbKey(pubkey types.PubKey) []byte {
 	if len(c.keyPrefix) == 0 {
 		return pubkey[:]
 	}
@@ -67,7 +68,7 @@ func (c *pubkeyCache) dbKey(pubkey phase0.BLSPubKey) []byte {
 	return key
 }
 
-func (c *pubkeyCache) Add(pubkey phase0.BLSPubKey, index phase0.ValidatorIndex) error {
+func (c *pubkeyCache) Add(pubkey types.PubKey, index phase0.ValidatorIndex) error {
 	c.pubkeyMutex.Lock()
 	defer c.pubkeyMutex.Unlock()
 
@@ -87,7 +88,7 @@ func (c *pubkeyCache) Add(pubkey phase0.BLSPubKey, index phase0.ValidatorIndex) 
 // Remove drops a pubkey mapping. The cache is persistent, so an entry that was written by
 // mistake (e.g. a projected validator restored from a stale db row) survives restarts and
 // keeps resolving to an index that does not exist; Remove is how such an entry is cleaned up.
-func (c *pubkeyCache) Remove(pubkey phase0.BLSPubKey) error {
+func (c *pubkeyCache) Remove(pubkey types.PubKey) error {
 	c.pubkeyMutex.Lock()
 	defer c.pubkeyMutex.Unlock()
 
@@ -100,7 +101,7 @@ func (c *pubkeyCache) Remove(pubkey phase0.BLSPubKey) error {
 	return nil
 }
 
-func (c *pubkeyCache) Get(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (c *pubkeyCache) Get(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	if c.pubkeyDb != nil {
 		data, err := c.pubkeyDb.Get(c.dbKey(pubkey), nil)
 		if err != nil {

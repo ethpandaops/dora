@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
@@ -17,6 +19,7 @@ import (
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 func (bs *ChainService) GetValidatorByIndex(index phase0.ValidatorIndex, withBalance bool) *v1all.Validator {
@@ -24,7 +27,7 @@ func (bs *ChainService) GetValidatorByIndex(index phase0.ValidatorIndex, withBal
 	return bs.beaconIndexer.GetFullValidatorByIndex(index, currentEpoch, nil, withBalance)
 }
 
-func (bs *ChainService) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (bs *ChainService) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	return bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
 }
 
@@ -370,6 +373,17 @@ type ValidatorWithIndex struct {
 	Validator *all.Validator
 }
 
+// pubkeyFilterPrefix returns a pubkey filter as a prefix of the stored key form: on a pq
+// chain an XMSS key prefix is preceded by the zero bytes the stored form starts with.
+func (bs *ChainService) pubkeyFilterPrefix(prefix []byte) []byte {
+	chainState := bs.consensusPool.GetChainState()
+	if len(prefix) > pq.XMSSPubKeySize || !chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+		return prefix
+	}
+
+	return append(make([]byte, pq.DepositPrefixSize, pq.DepositPrefixSize+len(prefix)), prefix...)
+}
+
 // balanceAt returns the balance at the given validator index, or 0 if the index is
 // beyond the balances slice. Projected (pending-deposit) validators live at indexes
 // past the on-chain balances array and always have a zero balance, so falling back to
@@ -393,6 +407,12 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 // GetFilteredValidatorSet returns the validators matching the filter in the requested
 // order, merged from the beacon cache and the db, together with the total match count.
 func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbtypes.ValidatorFilter, withBalance bool) ([]v1all.Validator, uint64) {
+	if len(filter.PubKey) > 0 {
+		normalized := *filter
+		normalized.PubKey = bs.pubkeyFilterPrefix(filter.PubKey)
+		filter = &normalized
+	}
+
 	var overrideForkId *beacon.ForkKey
 
 	canonicalHead := bs.beaconIndexer.GetCanonicalHead(overrideForkId)
@@ -449,7 +469,8 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 			if pubkeylen > 48 {
 				pubkeylen = 48
 			}
-			if !bytes.Equal(validator.PublicKey[:pubkeylen], filter.PubKey) {
+			pubkey := types.ValidatorKey(validator)
+			if !bytes.Equal(pubkey[:pubkeylen], filter.PubKey) {
 				return nil
 			}
 		}

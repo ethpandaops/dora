@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
@@ -168,7 +170,7 @@ func APIVoluntaryExitsV1(w http.ResponseWriter, r *http.Request) {
 			exitInfo.ValidatorStatus = "Unknown"
 		} else {
 			exitInfo.ValidatorBalance = uint64(validator.Balance)
-			exitInfo.PublicKey = fmt.Sprintf("0x%x", validator.Validator.PublicKey[:])
+			exitInfo.PublicKey = fmt.Sprintf("0x%x", types.ValidatorKey(validator.Validator).Bytes())
 			exitInfo.WithdrawalCredentials = fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials)
 
 			if strings.HasPrefix(validator.Status.String(), "pending") {

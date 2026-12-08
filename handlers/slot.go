@@ -1335,7 +1335,7 @@ func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, depositReque
 			Index:           depositRequest.Index,
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(depositRequest.Pubkey)); found {
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(depositRequest.Pubkey)); found {
 			receiptData.Exists = true
 			rawIndex := uint64(validatorIdx)
 			if rawIndex&services.BuilderIndexFlag != 0 {
@@ -1363,7 +1363,7 @@ func getSlotPageWithdrawalRequests(pageData *models.SlotPageBlockData, withdrawa
 			Amount:    uint64(withdrawalRequest.Amount),
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(withdrawalRequest.ValidatorPubkey)); found {
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(withdrawalRequest.ValidatorPubkey)); found {
 			requestData.Exists = true
 			fullIndex := uint64(validatorIdx)
 			if fullIndex&services.BuilderIndexFlag != 0 {
@@ -1391,7 +1391,7 @@ func getSlotPageConsolidationRequests(pageData *models.SlotPageBlockData, consol
 			TargetPubkey: consolidationRequest.TargetPubkey[:],
 		}
 
-		if sourceValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(consolidationRequest.SourcePubkey)); found {
+		if sourceValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(consolidationRequest.SourcePubkey)); found {
 			requestData.SourceFound = true
 			fullIndex := uint64(sourceValidatorIdx)
 			if fullIndex&services.BuilderIndexFlag != 0 {
@@ -1403,7 +1403,7 @@ func getSlotPageConsolidationRequests(pageData *models.SlotPageBlockData, consol
 			requestData.SourceName = services.GlobalBeaconService.GetValidatorNameAt(fullIndex, slot)
 		}
 
-		if targetValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(consolidationRequest.TargetPubkey)); found {
+		if targetValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(consolidationRequest.TargetPubkey)); found {
 			requestData.TargetFound = true
 			fullIndex := uint64(targetValidatorIdx)
 			if fullIndex&services.BuilderIndexFlag != 0 {
@@ -1430,7 +1430,7 @@ func getSlotPageBuilderDeposits(ctx context.Context, pageData *models.SlotPageBl
 	resolvedOk := make([]bool, len(builderDeposits))
 	indexes := make([]gloas.BuilderIndex, 0, len(builderDeposits))
 	for i, builderDeposit := range builderDeposits {
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(builderDeposit.Pubkey); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(types.PubKey(builderDeposit.Pubkey)); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)
@@ -1468,7 +1468,7 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 	resolvedOk := make([]bool, len(builderExits))
 	indexes := make([]gloas.BuilderIndex, 0, len(builderExits))
 	for i, builderExit := range builderExits {
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(builderExit.Pubkey); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(types.PubKey(builderExit.Pubkey)); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)

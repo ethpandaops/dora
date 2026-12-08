@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
@@ -254,7 +256,7 @@ func (bs *ChainService) GetDepositOperationsByFilter(ctx context.Context, filter
 						}
 					}
 					if filter.ValidatorName != "" {
-						validatorIndex, validatorFound := bs.beaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey))
+						validatorIndex, validatorFound := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey))
 						if !validatorFound {
 							continue
 						}
@@ -581,7 +583,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 	}
 
 	queueLen := len(queue)
-	newValidators := make(map[phase0.BLSPubKey]interface{})
+	newValidators := make(map[types.PubKey]interface{})
 
 	var newValidatorsMutex sync.Mutex
 
@@ -602,12 +604,12 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 				// on-chain validator. A projected validator (derived from this very
 				// queue) resolves via GetValidatorIndexByPubkey too, so it must still
 				// be counted as new — otherwise TotalNew undercounts.
-				idx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(work.entry.PendingDeposit.Pubkey)
+				idx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(work.entry.PendingDeposit.Pubkey))
 				if !found || bs.IsProjectedValidatorIndex(idx) {
 					newValidatorsMutex.Lock()
-					_, isNew := newValidators[work.entry.PendingDeposit.Pubkey]
+					_, isNew := newValidators[types.PubKey(work.entry.PendingDeposit.Pubkey)]
 					if !isNew {
-						newValidators[work.entry.PendingDeposit.Pubkey] = nil
+						newValidators[types.PubKey(work.entry.PendingDeposit.Pubkey)] = nil
 						indexedQueue.TotalNew++
 					}
 					newValidatorsMutex.Unlock()
@@ -650,7 +652,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 			// validator is already withdrawable, it is processed like a normal queued deposit
 			// and is no longer flagged postponed; otherwise the exit is the bottleneck and it
 			// keeps waiting. Postponed deposits are applied without consuming churn.
-			exitEpoch := bs.postponedDepositEpoch(queueEntry.PendingDeposit.Pubkey)
+			exitEpoch := bs.postponedDepositEpoch(types.PubKey(queueEntry.PendingDeposit.Pubkey))
 			switch {
 			case exitEpoch == 0:
 				// validator/exit unknown: keep flagged, no estimate
@@ -705,7 +707,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 // postponedDepositEpoch estimates when a postponed deposit will be applied: the epoch its
 // validator becomes withdrawable. Returns 0 (unknown) if the validator can't be resolved or
 // has no concrete withdrawable epoch yet.
-func (bs *ChainService) postponedDepositEpoch(pubkey phase0.BLSPubKey) phase0.Epoch {
+func (bs *ChainService) postponedDepositEpoch(pubkey types.PubKey) phase0.Epoch {
 	validatorIdx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
 	if !found {
 		return 0

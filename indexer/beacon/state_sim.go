@@ -2,6 +2,7 @@ package beacon
 
 import (
 	"bytes"
+	"github.com/ethpandaops/dora/types"
 	"math"
 	"slices"
 
@@ -60,7 +61,7 @@ type stateSimulatorState struct {
 	// replay. The builder set the replay starts from is read from the cache, but builders added
 	// within the replayed epoch only exist here, and they turn every later deposit for the same
 	// pubkey into a top-up.
-	registeredBuilders map[phase0.BLSPubKey]bool
+	registeredBuilders map[types.PubKey]bool
 }
 
 func newStateSimulator(indexer *Indexer, epochStats *EpochStats) *stateSimulator {
@@ -580,12 +581,12 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 	// this follows the spec logic:
 	// https://github.com/ethereum/consensus-specs/blob/dev/specs/electra/beacon-chain.md#new-process_consolidation_request
 
-	sourceIndice, sourceFound := sim.indexer.pubkeyCache.Get(consolidation.SourcePubkey)
+	sourceIndice, sourceFound := sim.indexer.pubkeyCache.Get(types.PubKey(consolidation.SourcePubkey))
 	if !sourceFound {
 		return dbtypes.ConsolidationRequestResultSrcNotFound
 	}
 
-	targetIndice, targetFound := sim.indexer.pubkeyCache.Get(consolidation.TargetPubkey)
+	targetIndice, targetFound := sim.indexer.pubkeyCache.Get(types.PubKey(consolidation.TargetPubkey))
 	if !targetFound {
 		return dbtypes.ConsolidationRequestResultTgtNotFound
 	}
@@ -682,7 +683,7 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultQueueFull
 	}
 
-	validatorIndice, validatorFound := sim.indexer.pubkeyCache.Get(withdrawal.ValidatorPubkey)
+	validatorIndice, validatorFound := sim.indexer.pubkeyCache.Get(types.PubKey(withdrawal.ValidatorPubkey))
 	if !validatorFound {
 		return dbtypes.WithdrawalRequestResultValidatorNotFound
 	}
@@ -937,7 +938,7 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 	}
 
 	if sim.prevState.registeredBuilders == nil {
-		sim.prevState.registeredBuilders = make(map[phase0.BLSPubKey]bool)
+		sim.prevState.registeredBuilders = make(map[types.PubKey]bool)
 	}
 
 	isTopUp := make([]bool, len(deposits))
@@ -949,7 +950,7 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 			continue
 		}
 
-		if sim.prevState.registeredBuilders[deposit.Pubkey] || sim.isRegisteredBuilder(deposit.Pubkey) {
+		if sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)] || sim.isRegisteredBuilder(types.PubKey(deposit.Pubkey)) {
 			isTopUp[i] = true
 			continue
 		}
@@ -981,13 +982,13 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		}
 
 		switch {
-		case isTopUp[i] || sim.prevState.registeredBuilders[deposit.Pubkey]:
+		case isTopUp[i] || sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)]:
 			results[i] = dbtypes.BuilderDepositRequestResultTopUp
 		case !sigValid[i]:
 			results[i] = dbtypes.BuilderDepositRequestResultInvalidSignature
 		default:
 			results[i] = dbtypes.BuilderDepositRequestResultNewBuilder
-			sim.prevState.registeredBuilders[deposit.Pubkey] = true
+			sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)] = true
 		}
 	}
 }
@@ -998,14 +999,14 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 // Builders registered within the epoch being replayed are deliberately excluded: the cached set
 // tracks the chain head, so it would already contain a builder that one of the requests in this
 // very replay creates, and that deposit would be misread as a top-up.
-func (sim *stateSimulator) isRegisteredBuilder(pubkey phase0.BLSPubKey) bool {
+func (sim *stateSimulator) isRegisteredBuilder(pubkey types.PubKey) bool {
 	index, found := sim.indexer.builderPubkeyCache.Get(pubkey)
 	if !found {
 		return false
 	}
 
 	builder := sim.indexer.builderCache.getBuilderByIndexAndRoot(gloas.BuilderIndex(index), sim.epochStats.dependentRoot)
-	if builder == nil || phase0.BLSPubKey(builder.PublicKey) != pubkey {
+	if builder == nil || types.BuilderKey(builder) != pubkey {
 		// no builder at that index on this branch, or the index was reused by another pubkey
 		return false
 	}

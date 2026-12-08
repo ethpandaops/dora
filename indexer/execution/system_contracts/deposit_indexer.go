@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	dtypes "github.com/ethpandaops/dora/types"
 	"log"
 	"strings"
 	"time"
@@ -203,7 +204,7 @@ func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, par
 	}
 
 	if !isTopUp {
-		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(depositTx.PublicKey))
+		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(depositTx.PublicKey))
 		if isFound {
 			validator := ds.indexerCtx.BeaconIndexer.GetValidatorByIndex(validator, nil)
 			if validator != nil && validator.ActivationEpoch == 0 {

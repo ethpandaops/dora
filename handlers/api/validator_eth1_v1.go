@@ -8,10 +8,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 )
@@ -77,7 +78,7 @@ func ApiValidatorByEth1AddressV1(w http.ResponseWriter, r *http.Request) {
 
 	data := []*ApiValidatorEth1ResponseV1{}
 	for _, deposit := range deposits {
-		index, _ := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey))
+		index, _ := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey))
 		data = append(data, &ApiValidatorEth1ResponseV1{
 			PublicKey:      fmt.Sprintf("0x%x", deposit.PublicKey),
 			ValidSignature: deposit.ValidSignature == 1 || deposit.ValidSignature == 2,

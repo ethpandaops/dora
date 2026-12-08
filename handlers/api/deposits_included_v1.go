@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
@@ -219,7 +221,7 @@ func APIDepositsIncludedV1(w http.ResponseWriter, r *http.Request) {
 			depositInfo.Valid = deposit.Transaction.ValidSignature != 0
 		}
 
-		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey()))
+		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(deposit.PublicKey()))
 		if found {
 			depositInfo.ValidatorIndex = int64(validatorIndex)
 			depositInfo.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(uint64(validatorIndex), phase0.Slot(deposit.Request.SlotNumber))
