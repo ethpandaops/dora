@@ -402,6 +402,7 @@ func StreamValidatorsByIndexes(ctx context.Context, indexes []uint64, cb func(va
 				&validator.ActivationEpoch,
 				&validator.ExitEpoch,
 				&validator.WithdrawableEpoch,
+				&validator.VrfRoot,
 			)
 			if err != nil {
 				return fmt.Errorf("error scanning validator: %v", err)
