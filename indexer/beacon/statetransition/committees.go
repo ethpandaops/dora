@@ -322,7 +322,7 @@ func computeNextSyncCommittee(s *stateAccessor) *altair.SyncCommittee {
 
 		effectiveBalance := uint64(s.Validators[candidateIndex].EffectiveBalance)
 		if effectiveBalance*maxRandomValue >= maxEB*randomValue {
-			pubkeys = append(pubkeys, s.Validators[candidateIndex].PublicKey)
+			pubkeys = append(pubkeys, phase0.BLSPubKey(s.Validators[candidateIndex].PublicKey))
 		}
 		i++
 	}

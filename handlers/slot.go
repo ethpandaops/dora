@@ -546,7 +546,7 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		ParentRoot:             blockData.Header.Message.ParentRoot[:],
 		StateRoot:              blockData.Header.Message.StateRoot[:],
 		BodyRoot:               blockData.Header.Message.BodyRoot[:],
-		Signature:              blockData.Header.Signature[:],
+		Signature:              utils.SignatureBytes(blockData.Header.Version, &blockData.Header.Signature),
 		RandaoReveal:           randaoReveal[:],
 		Graffiti:               graffiti[:],
 		ValidatorNames:         make([]models.SlotPageValidatorName, 0),
@@ -761,12 +761,12 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			Header1ParentRoot: slashing.SignedHeader1.Message.ParentRoot[:],
 			Header1StateRoot:  slashing.SignedHeader1.Message.StateRoot[:],
 			Header1BodyRoot:   slashing.SignedHeader1.Message.BodyRoot[:],
-			Header1Signature:  slashing.SignedHeader1.Signature[:],
+			Header1Signature:  utils.SignatureBytes(slashing.SignedHeader1.Version, &slashing.SignedHeader1.Signature),
 			Header2Slot:       uint64(slashing.SignedHeader2.Message.Slot),
 			Header2ParentRoot: slashing.SignedHeader2.Message.ParentRoot[:],
 			Header2StateRoot:  slashing.SignedHeader2.Message.StateRoot[:],
 			Header2BodyRoot:   slashing.SignedHeader2.Message.BodyRoot[:],
-			Header2Signature:  slashing.SignedHeader2.Signature[:],
+			Header2Signature:  utils.SignatureBytes(slashing.SignedHeader2.Version, &slashing.SignedHeader2.Signature),
 		}
 	}
 
@@ -820,7 +820,7 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			Slot:               uint64(bid.Slot),
 			Value:              uint64(bid.Value),
 			BlobKZGCommitments: commitments,
-			Signature:          signedBid.Signature[:],
+			Signature:          utils.SignatureBytes(signedBid.Version, &signedBid.Signature),
 		}
 	}
 

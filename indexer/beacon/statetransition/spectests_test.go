@@ -325,7 +325,7 @@ func (tc *specTestCase) runOperation(t *testing.T, handler string) error {
 		processAttesterSlashing(s, slashing)
 
 	case "proposer_slashing":
-		slashing := &phase0.ProposerSlashing{}
+		slashing := &all.ProposerSlashing{Version: tc.version}
 		tc.readSSZ(t, "proposer_slashing", slashing)
 		processProposerSlashing(s, slashing)
 

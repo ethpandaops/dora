@@ -35,7 +35,7 @@
                 <li><strong>{{ .OnboardedNewCount }}</strong> new builder{{ if ne .OnboardedNewCount 1 }}s{{ end }} projected to be onboarded at the fork{{ if gt .OnboardedTopUpCount 0 }}, plus <strong>{{ .OnboardedTopUpCount }}</strong> top-up deposit{{ if ne .OnboardedTopUpCount 1 }}s{{ end }}{{ end }}</li>
                 {{ if gt .QueuedRegularCount 0 }}<li><strong>{{ .QueuedRegularCount }}</strong> regular builder deposit{{ if ne .QueuedRegularCount 1 }}s{{ end }} queued in the builder deposit contract &mdash; dequeued after the fork, no builder index yet</li>{{ end }}
                 {{ if gt .TooEarlyCount 0 }}<li><strong>{{ .TooEarlyCount }}</strong> deposit{{ if ne .TooEarlyCount 1 }}s{{ end }} too early (processed before the fork &rarr; become validators)</li>{{ end }}
-                {{ if gt .KeptAsValidatorCount 0 }}<li><strong>{{ .KeptAsValidatorCount }}</strong> kept as validator deposit{{ if ne .KeptAsValidatorCount 1 }}s{{ end }} (pubkey already a validator)</li>{{ end }}
+                {{ if gt .KeptAsValidatorCount 0 }}<li><strong>{{ .KeptAsValidatorCount }}</strong> kept as validator top-up{{ if ne .KeptAsValidatorCount 1 }}s{{ end }} (invalid signature, pubkey is a validator)</li>{{ end }}
                 {{ if gt .InvalidSignatureCount 0 }}<li><strong>{{ .InvalidSignatureCount }}</strong> with an invalid signature (dropped at onboarding)</li>{{ end }}
               </ul>
             </div>
@@ -229,7 +229,7 @@
                         {{ else if $deposit.ProjectedTooEarly }}
                           <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip" data-bs-title="Projected to be processed by the deposit queue before the Gloas fork — becomes a regular validator, not a builder">Too early</span>
                         {{ else if $deposit.ProjectedKeptAsValidator }}
-                          <span class="badge rounded-pill text-bg-secondary" data-bs-toggle="tooltip" data-bs-title="Shares a pubkey with a validator deposit — applied as a validator deposit, not onboarded as a builder">Validator</span>
+                          <span class="badge rounded-pill text-bg-secondary" data-bs-toggle="tooltip" data-bs-title="Invalid proof-of-possession for a pubkey that is a validator — applied as a validator top-up, not onboarded as a builder">Validator</span>
                         {{ else if $deposit.ProjectedInvalidSignature }}
                           <span class="badge rounded-pill text-bg-danger" data-bs-toggle="tooltip" data-bs-title="Invalid proof-of-possession — dropped at builder onboarding">Invalid sig</span>
                         {{ else if eq $deposit.Result 3 }}

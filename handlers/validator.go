@@ -14,6 +14,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -47,7 +48,7 @@ func Validator(w http.ResponseWriter, r *http.Request) {
 	var pageTemplate = templates.GetTemplate(validatorTemplateFiles...)
 	data := InitPageData(w, r, "validators", "/validator", "Validator", validatorTemplateFiles)
 
-	var validator *v1.Validator
+	var validator *v1all.Validator
 
 	vars := mux.Vars(r)
 	idxOrPubKey := strings.Replace(vars["idxOrPubKey"], "0x", "", -1)

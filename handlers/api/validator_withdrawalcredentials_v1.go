@@ -8,6 +8,7 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/utils"
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 )
@@ -68,7 +69,7 @@ func ApiWithdrawalCredentialsValidatorsV1(w http.ResponseWriter, r *http.Request
 	data := []*ApiWithdrawalCredentialsResponseV1{}
 	for _, validator := range relevantValidators {
 		data = append(data, &ApiWithdrawalCredentialsResponseV1{
-			PublicKey:      validator.Validator.PublicKey.String(),
+			PublicKey:      phase0.BLSPubKey(validator.Validator.PublicKey).String(),
 			ValidatorIndex: uint64(validator.Index),
 		})
 	}

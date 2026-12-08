@@ -350,7 +350,8 @@ func (dbw *dbWriter) buildDbBlock(block *Block, epochStats *EpochStats, override
 		header := block.GetHeader()
 		if header == nil {
 			// some clients do not serve the genesis block header, so add a fallback here
-			header = &phase0.SignedBeaconBlockHeader{
+			header = &all.SignedBeaconBlockHeader{
+				Version: spec.DataVersionPhase0,
 				Message: &phase0.BeaconBlockHeader{
 					Slot:          0,
 					ProposerIndex: math.MaxInt64,

@@ -267,7 +267,7 @@ func (s *synchronizer) getSyncClients(epoch phase0.Epoch) []*Client {
 	return append(archiveClients, normalClients...)
 }
 
-func (s *synchronizer) loadBlockHeader(client *Client, slot phase0.Slot) (*phase0.SignedBeaconBlockHeader, phase0.Root, error) {
+func (s *synchronizer) loadBlockHeader(client *Client, slot phase0.Slot) (*all.SignedBeaconBlockHeader, phase0.Root, error) {
 	ctx, cancel := context.WithTimeout(s.syncCtx, beaconHeaderRequestTimeout)
 	defer cancel()
 
@@ -408,7 +408,7 @@ func (s *synchronizer) syncEpoch(syncEpoch phase0.Epoch, client *Client, lastTry
 		return false, fmt.Errorf("error fetching epoch %v state: %v", syncEpoch, err)
 	}
 
-	var validatorSet []*phase0.Validator
+	var validatorSet []*all.Validator
 	if state == nil {
 		s.logger.Warnf("state for epoch %v not found", syncEpoch)
 	} else {

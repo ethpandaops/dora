@@ -25,7 +25,7 @@ const beaconStateRetryCount = 10
 const beaconStateHighPriorityRetryCount uint64 = 3
 
 // LoadBeaconHeader loads the block header from the client.
-func LoadBeaconHeader(ctx context.Context, client *Client, root phase0.Root) (*phase0.SignedBeaconBlockHeader, error) {
+func LoadBeaconHeader(ctx context.Context, client *Client, root phase0.Root) (*all.SignedBeaconBlockHeader, error) {
 	ctx, cancel := context.WithTimeout(ctx, beaconHeaderRequestTimeout)
 	defer cancel()
 
@@ -38,7 +38,7 @@ func LoadBeaconHeader(ctx context.Context, client *Client, root phase0.Root) (*p
 }
 
 // LoadBeaconHeaderBySlot loads the block header with given slot number from the client.
-func LoadBeaconHeaderBySlot(ctx context.Context, client *Client, slot phase0.Slot) (*phase0.SignedBeaconBlockHeader, phase0.Root, bool, error) {
+func LoadBeaconHeaderBySlot(ctx context.Context, client *Client, slot phase0.Slot) (*all.SignedBeaconBlockHeader, phase0.Root, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, beaconHeaderRequestTimeout)
 	defer cancel()
 

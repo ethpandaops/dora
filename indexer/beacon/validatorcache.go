@@ -13,6 +13,7 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/utils"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/jmoiron/sqlx"
 )
@@ -58,7 +59,7 @@ const validatorEntryProjected uint8 = 1 << 0
 type validatorEntry struct {
 	validatorDiffs []*validatorDiff
 	finalChecksum  uint64
-	finalValidator *phase0.Validator
+	finalValidator *all.Validator
 	activeData     *ValidatorData
 	statusFlags    uint16
 	entryFlags     uint8
@@ -75,10 +76,10 @@ func (e *validatorEntry) isProjected() bool {
 // has no known validator value yet.
 func (e *validatorEntry) latestPubkey() (phase0.BLSPubKey, bool) {
 	if n := len(e.validatorDiffs); n > 0 {
-		return e.validatorDiffs[n-1].validator.PublicKey, true
+		return phase0.BLSPubKey(e.validatorDiffs[n-1].validator.PublicKey), true
 	}
 	if e.finalValidator != nil {
-		return e.finalValidator.PublicKey, true
+		return phase0.BLSPubKey(e.finalValidator.PublicKey), true
 	}
 	return phase0.BLSPubKey{}, false
 }
@@ -95,7 +96,7 @@ type ValidatorData struct {
 type validatorDiff struct {
 	epoch         phase0.Epoch
 	dependentRoot phase0.Root
-	validator     *phase0.Validator
+	validator     *all.Validator
 }
 
 // newValidatorCache initializes a new validator cache instance and starts the persist loop
@@ -125,7 +126,7 @@ func (v *ValidatorData) EffectiveBalance() phase0.Gwei {
 //   - realCount: number of entries in validators that are actually on chain; everything
 //     from this index on is a projection and is cached separately (never diffed, never
 //     finalized, never persisted, never written to the pubkey cache)
-func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot phase0.Root, validators []*phase0.Validator, realCount int) {
+func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot phase0.Root, validators []*all.Validator, realCount int) {
 	chainState := cache.indexer.consensusPool.GetChainState()
 	epoch := chainState.EpochOfSlot(slot)
 	currentEpoch := chainState.CurrentEpoch()
@@ -205,13 +206,13 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 			cachedValidator.finalValidator = validators[i]
 			cachedValidator.entryFlags |= validatorEntryProjected
 			cachedValidator.statusFlags = GetValidatorStatusFlags(validators[i])
-			projectedPubkeys[validators[i].PublicKey] = phase0.ValidatorIndex(i)
+			projectedPubkeys[phase0.BLSPubKey(validators[i].PublicKey)] = phase0.ValidatorIndex(i)
 
 			continue
 		}
 
 		var parentChecksum uint64
-		var parentValidator *phase0.Validator
+		var parentValidator *all.Validator
 		parentEpoch := phase0.Epoch(0)
 
 		aheadDiffIdx := 0
@@ -223,7 +224,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 			cachedValidator = &validatorEntry{}
 			cache.valsetCache[i] = cachedValidator
 
-			cache.indexer.pubkeyCache.Add(validators[i].PublicKey, phase0.ValidatorIndex(i))
+			cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(validators[i].PublicKey), phase0.ValidatorIndex(i))
 		} else {
 			if cachedValidator.isProjected() {
 				// The chain caught up with a projection: this index is now occupied by a real
@@ -234,7 +235,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 				cachedValidator.entryFlags &^= validatorEntryProjected
 				cachedValidator.finalValidator = nil
 				cachedValidator.finalChecksum = 0
-				if err := cache.indexer.pubkeyCache.Add(validators[i].PublicKey, phase0.ValidatorIndex(i)); err != nil {
+				if err := cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(validators[i].PublicKey), phase0.ValidatorIndex(i)); err != nil {
 					cache.indexer.logger.WithError(err).Warnf("could not add pubkey cache entry for validator %v", i)
 				}
 			}
@@ -245,8 +246,8 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 			// Reconcile the pubkey→index map when the pubkey occupying this index changes.
 			// Real validators never change pubkey, so this only guards against a cache entry
 			// left over from an earlier, differently-shaped set.
-			if existingPubkey, ok := cachedValidator.latestPubkey(); ok && existingPubkey != validators[i].PublicKey {
-				cache.indexer.pubkeyCache.Add(validators[i].PublicKey, phase0.ValidatorIndex(i))
+			if existingPubkey, ok := cachedValidator.latestPubkey(); ok && existingPubkey != phase0.BLSPubKey(validators[i].PublicKey) {
+				cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(validators[i].PublicKey), phase0.ValidatorIndex(i))
 			}
 		}
 
@@ -378,7 +379,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 
 // checkValidatorEqual compares two validator states for equality
 // Returns true if both validators are nil or if all fields match
-func (cache *validatorCache) checkValidatorEqual(validator1 *phase0.Validator, validator2 *phase0.Validator) bool {
+func (cache *validatorCache) checkValidatorEqual(validator1 *all.Validator, validator2 *all.Validator) bool {
 	if validator1 == nil && validator2 == nil {
 		return true
 	}
@@ -397,7 +398,7 @@ func (cache *validatorCache) checkValidatorEqual(validator1 *phase0.Validator, v
 
 // GetValidatorStatusFlags calculates the status flags for a validator
 // Returns a bitmask of flags representing the validator's state
-func GetValidatorStatusFlags(validator *phase0.Validator) uint16 {
+func GetValidatorStatusFlags(validator *all.Validator) uint16 {
 	flags := uint16(0)
 	if validator.ActivationEligibilityEpoch != FarFutureEpoch {
 		flags |= ValidatorStatusEligible
@@ -523,7 +524,7 @@ func (cache *validatorCache) setFinalizedEpoch(epoch phase0.Epoch, dependentRoot
 	}
 }
 
-type ValidatorSetStreamer func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *phase0.Validator) error
+type ValidatorSetStreamer func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *all.Validator) error
 
 // streamValidatorSetForRoot streams the validator set for a given blockRoot
 // Parameters:
@@ -570,7 +571,7 @@ func (cache *validatorCache) streamValidatorSetForRoot(blockRoot phase0.Root, on
 		validatorData := cachedValidator.activeData
 		validatorEpoch := cache.lastFinalized
 
-		var aheadValidator *phase0.Validator
+		var aheadValidator *all.Validator
 		aheadEpoch := phase0.Epoch(math.MaxInt64)
 
 		for _, diff := range cachedValidator.validatorDiffs {
@@ -637,7 +638,7 @@ func (cache *validatorCache) streamValidatorSetForRoot(blockRoot phase0.Root, on
 func (cache *validatorCache) getActivationExitQueueLengths(epoch phase0.Epoch, blockRoot phase0.Root) (uint64, uint64) {
 	activationQueueLength := uint64(0)
 	exitQueueLength := uint64(0)
-	cache.streamValidatorSetForRoot(blockRoot, true, &epoch, func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *phase0.Validator) error {
+	cache.streamValidatorSetForRoot(blockRoot, true, &epoch, func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *all.Validator) error {
 		if activeData == nil {
 			return nil
 		}
@@ -659,7 +660,7 @@ func (cache *validatorCache) getActivationExitQueueLengths(epoch phase0.Epoch, b
 func (cache *validatorCache) getValidatorStatusMap(epoch phase0.Epoch, blockRoot phase0.Root) map[v1.ValidatorState]uint64 {
 	statusMap := map[v1.ValidatorState]uint64{}
 
-	cache.streamValidatorSetForRoot(blockRoot, false, &epoch, func(index phase0.ValidatorIndex, statusFlags uint16, activeData *ValidatorData, validator *phase0.Validator) error {
+	cache.streamValidatorSetForRoot(blockRoot, false, &epoch, func(index phase0.ValidatorIndex, statusFlags uint16, activeData *ValidatorData, validator *all.Validator) error {
 		validatorStatus := v1.ValidatorStateUnknown
 
 		if statusFlags&ValidatorStatusEligible == 0 {
@@ -693,10 +694,10 @@ func (cache *validatorCache) getValidatorStatusMap(epoch phase0.Epoch, blockRoot
 	return statusMap
 }
 
-// UnwrapDbValidator unwraps a dbtypes.Validator to a phase0.Validator
-func UnwrapDbValidator(dbValidator *dbtypes.Validator) *phase0.Validator {
-	validator := &phase0.Validator{
-		PublicKey:                  phase0.BLSPubKey(dbValidator.Pubkey),
+// UnwrapDbValidator unwraps a dbtypes.Validator to an all.Validator
+func UnwrapDbValidator(dbValidator *dbtypes.Validator) *all.Validator {
+	validator := &all.Validator{
+		PublicKey:                  all.PubKey(phase0.BLSPubKey(dbValidator.Pubkey)),
 		WithdrawalCredentials:      dbValidator.WithdrawalCredentials,
 		EffectiveBalance:           phase0.Gwei(dbValidator.EffectiveBalance),
 		Slashed:                    dbValidator.Slashed,
@@ -721,7 +722,7 @@ func (cache *validatorCache) isActiveValidator(validator *ValidatorData) bool {
 }
 
 // getValidatorByIndex returns the validator by index for a given forkId.
-func (cache *validatorCache) getValidatorByIndex(index phase0.ValidatorIndex, overrideForkId *ForkKey) *phase0.Validator {
+func (cache *validatorCache) getValidatorByIndex(index phase0.ValidatorIndex, overrideForkId *ForkKey) *all.Validator {
 	canonicalHead := cache.indexer.GetCanonicalHead(overrideForkId)
 	if canonicalHead == nil {
 		return nil
@@ -731,7 +732,7 @@ func (cache *validatorCache) getValidatorByIndex(index phase0.ValidatorIndex, ov
 }
 
 // getValidatorByIndexAndRoot returns the validator by index for a given blockRoot.
-func (cache *validatorCache) getValidatorByIndexAndRoot(index phase0.ValidatorIndex, blockRoot phase0.Root) *phase0.Validator {
+func (cache *validatorCache) getValidatorByIndexAndRoot(index phase0.ValidatorIndex, blockRoot phase0.Root) *all.Validator {
 	cache.cacheMutex.RLock()
 	defer cache.cacheMutex.RUnlock()
 
@@ -767,7 +768,7 @@ func (cache *validatorCache) getValidatorByIndexAndRoot(index phase0.ValidatorIn
 			validator = UnwrapDbValidator(dbValidator)
 		}
 	} else {
-		validator = &phase0.Validator{
+		validator = &all.Validator{
 			PublicKey:                  validator.PublicKey,
 			WithdrawalCredentials:      validator.WithdrawalCredentials,
 			EffectiveBalance:           validator.EffectiveBalance,
@@ -784,7 +785,7 @@ func (cache *validatorCache) getValidatorByIndexAndRoot(index phase0.ValidatorIn
 
 // calculateValidatorChecksum generates a CRC64 checksum of all validator fields
 // Used to efficiently detect changes in validator state
-func calculateValidatorChecksum(v *phase0.Validator) uint64 {
+func calculateValidatorChecksum(v *all.Validator) uint64 {
 	if v == nil {
 		return 0
 	}
@@ -849,11 +850,11 @@ func (cache *validatorCache) prepopulateFromDB() (uint64, error) {
 
 		validators := db.GetValidatorRange(cache.indexer.ctx, start, end)
 		for _, dbVal := range validators {
-			// Convert db validator to phase0.Validator
+			// Convert db validator to all.Validator
 			val := UnwrapDbValidator(dbVal)
 			if IsProjectedValidator(val) {
 				staleProjections = append(staleProjections, dbVal.ValidatorIndex)
-				staleProjectionPubkeys = append(staleProjectionPubkeys, val.PublicKey)
+				staleProjectionPubkeys = append(staleProjectionPubkeys, phase0.BLSPubKey(val.PublicKey))
 
 				continue
 			}

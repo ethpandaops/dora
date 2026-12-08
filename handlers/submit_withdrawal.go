@@ -170,7 +170,7 @@ func buildSubmitWithdrawalLoadValidators(ctx context.Context, address string) []
 			validator.Validator.ActivationEpoch+phase0.Epoch(chainSpecs.ShardCommitteePeriod) < chainState.CurrentEpoch()
 		model := models.SubmitWithdrawalPageDataValidator{
 			Index:          uint64(validator.Index),
-			Pubkey:         validator.Validator.PublicKey.String(),
+			Pubkey:         phase0.BLSPubKey(validator.Validator.PublicKey).String(),
 			Balance:        uint64(validator.Balance),
 			CredType:       fmt.Sprintf("%02x", validator.Validator.WithdrawalCredentials[0]),
 			Status:         status,

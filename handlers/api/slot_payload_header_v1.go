@@ -9,6 +9,7 @@ import (
 
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
@@ -126,7 +127,7 @@ func APISlotPayloadHeaderV1(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Value = uint64(bid.Value)
 	data.BlobKZGCommitments = commitments
-	data.Signature = fmt.Sprintf("0x%x", signedBid.Signature[:])
+	data.Signature = fmt.Sprintf("0x%x", utils.SignatureBytes(signedBid.Version, &signedBid.Signature))
 
 	// Determine payload status — match the slot page logic: status is canonical
 	// unless we have a canonical child that does NOT build on this payload.

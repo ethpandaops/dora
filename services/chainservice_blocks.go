@@ -26,7 +26,7 @@ var zeroExecHash phase0.Hash32
 
 type CombinedBlockResponse struct {
 	Root            phase0.Root
-	Header          *phase0.SignedBeaconBlockHeader
+	Header          *all.SignedBeaconBlockHeader
 	Block           *all.SignedBeaconBlock
 	Payload         *all.SignedExecutionPayloadEnvelope
 	BlockAccessList []byte
@@ -62,7 +62,7 @@ func (bs *ChainService) GetBlockBlob(ctx context.Context, blockroot phase0.Root,
 // header could be loaded (the body/payload requests failed on every node).
 type clientBlockLoad struct {
 	result   *CombinedBlockResponse
-	header   *phase0.SignedBeaconBlockHeader
+	header   *all.SignedBeaconBlockHeader
 	root     phase0.Root
 	orphaned bool
 }
@@ -77,7 +77,7 @@ type clientBlockLoad struct {
 // could not serve is filled from the block db.
 func (bs *ChainService) GetSlotDetailsByBlockroot(ctx context.Context, blockroot phase0.Root) (*CombinedBlockResponse, error) {
 	var result *CombinedBlockResponse
-	var header *phase0.SignedBeaconBlockHeader
+	var header *all.SignedBeaconBlockHeader
 
 	// try loading from cache
 	if blockInfo := bs.beaconIndexer.GetBlockByRoot(blockroot); blockInfo != nil {
@@ -340,7 +340,7 @@ func raceBlockLoad(
 // could not serve is filled from the block db.
 func (bs *ChainService) GetSlotDetailsBySlot(ctx context.Context, slot phase0.Slot) (*CombinedBlockResponse, error) {
 	var result *CombinedBlockResponse
-	var header *phase0.SignedBeaconBlockHeader
+	var header *all.SignedBeaconBlockHeader
 	var blockRoot phase0.Root
 	var orphaned bool
 
@@ -529,7 +529,7 @@ func (bs *ChainService) loadBlockFromClientsBySlot(ctx context.Context, slot pha
 // available, otherwise it is reconstructed from the header stored alongside the block.
 // Returns the (possibly newly created) result; result is left unchanged when the block
 // db is not configured or has nothing to add.
-func (bs *ChainService) completeBlockFromBlockDb(ctx context.Context, slot phase0.Slot, blockroot phase0.Root, header *phase0.SignedBeaconBlockHeader, result *CombinedBlockResponse) (*CombinedBlockResponse, error) {
+func (bs *ChainService) completeBlockFromBlockDb(ctx context.Context, slot phase0.Slot, blockroot phase0.Root, header *all.SignedBeaconBlockHeader, result *CombinedBlockResponse) (*CombinedBlockResponse, error) {
 	if blockdb.GlobalBlockDb == nil {
 		return result, nil
 	}
@@ -569,8 +569,8 @@ func (bs *ChainService) completeBlockFromBlockDb(ctx context.Context, slot phase
 		}
 
 		if header == nil && len(blockData.HeaderData) > 0 {
-			header = &phase0.SignedBeaconBlockHeader{}
-			if err := header.UnmarshalSSZ(blockData.HeaderData); err != nil {
+			header, err = beacon.UnmarshalSignedBeaconBlockHeaderSSZ(blockData.HeaderData)
+			if err != nil {
 				return nil, fmt.Errorf("failed to decode block header from blockdb: %w", err)
 			}
 		}

@@ -387,7 +387,7 @@ func (c *Client) processReorg(oldHead *Block, newHead *Block) error {
 }
 
 // processBlock processes a block (from stream & polling).
-func (c *Client) processBlock(slot phase0.Slot, root phase0.Root, header *phase0.SignedBeaconBlockHeader, trackRecvDelay bool, loadPayload bool) (block *Block, isNew bool, processingTimes []time.Duration, err error) {
+func (c *Client) processBlock(slot phase0.Slot, root phase0.Root, header *all.SignedBeaconBlockHeader, trackRecvDelay bool, loadPayload bool) (block *Block, isNew bool, processingTimes []time.Duration, err error) {
 	chainState := c.client.GetPool().GetChainState()
 	finalizedSlot := chainState.GetFinalizedSlot()
 	processingTimes = make([]time.Duration, 3)
@@ -417,7 +417,7 @@ func (c *Client) processBlock(slot phase0.Slot, root phase0.Root, header *phase0
 
 	block.SetSeenBy(c, recvDelay)
 
-	err = block.EnsureHeader(func() (*phase0.SignedBeaconBlockHeader, error) {
+	err = block.EnsureHeader(func() (*all.SignedBeaconBlockHeader, error) {
 		if header != nil {
 			return header, nil
 		}
@@ -557,7 +557,7 @@ func (c *Client) backfillParentBlocks(headBlock *Block) error {
 	// walk backwards and load all blocks until we reach a block that is marked as seen by this client or is smaller than finalized
 	parentRoot := *headBlock.GetParentRoot()
 	for {
-		var parentHead *phase0.SignedBeaconBlockHeader
+		var parentHead *all.SignedBeaconBlockHeader
 		parentBlock := c.indexer.blockCache.getBlockByRoot(parentRoot)
 		if parentBlock != nil {
 			parentBlock.seenMutex.RLock()

@@ -318,7 +318,7 @@ func processSlot(ctx context.Context, pool *consensus.Pool, dynSsz *dynssz.DynSs
 	}
 
 	// Store block header
-	headerBytes, err := blockHeader.Header.MarshalSSZ()
+	headerVersion, headerBytes, err := beacon.MarshalSignedBeaconBlockHeaderSSZ(blockHeader.Header)
 	if err != nil {
 		return slotResult{slot: slot, err: fmt.Errorf("failed to marshal block header for slot %d: %v", slot, err), time: time.Since(t1)}
 	}
@@ -364,7 +364,7 @@ func processSlot(ctx context.Context, pool *consensus.Pool, dynSsz *dynssz.DynSs
 		}
 
 		return &btypes.BlockData{
-			HeaderVersion:  1,
+			HeaderVersion:  headerVersion,
 			HeaderData:     headerBytes,
 			BodyVersion:    version,
 			BodyData:       bodyBytes,

@@ -228,7 +228,7 @@ func (bn *BuilderNames) resolveNames(sources *builderNameSources) *builderNameIn
 			Status:           allStatus,
 		}, false)
 		for _, builder := range builders {
-			byPubkey[builder.Builder.PublicKey] = name
+			byPubkey[phase0.BLSPubKey(builder.Builder.PublicKey)] = name
 		}
 	}
 
@@ -253,7 +253,7 @@ func (bn *BuilderNames) resolveNames(sources *builderNameSources) *builderNameIn
 	if len(byPubkey) > 0 {
 		builders, _ := GlobalBeaconService.GetFilteredBuilderSet(bn.ctx, &dbtypes.BuilderFilter{}, false)
 		for _, builder := range builders {
-			if name, found := byPubkey[builder.Builder.PublicKey]; found {
+			if name, found := byPubkey[phase0.BLSPubKey(builder.Builder.PublicKey)]; found {
 				byIndex[uint64(builder.Index)] = name
 			}
 		}

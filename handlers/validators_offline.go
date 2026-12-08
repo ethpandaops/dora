@@ -16,6 +16,8 @@ import (
 	"github.com/ethpandaops/dora/types/models"
 	"github.com/ethpandaops/dora/utils"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -163,7 +165,7 @@ func buildValidatorsOfflinePageData(ctx context.Context, pageIdx uint64, pageSiz
 	currentEpoch := services.GlobalBeaconService.GetChainState().CurrentEpoch()
 	livenessCounts := services.GlobalBeaconService.GetValidatorLivenessCounts(3)
 
-	services.GlobalBeaconService.StreamActiveValidatorData(true, func(index phase0.ValidatorIndex, validatorFlags uint16, activeData *beacon.ValidatorData, validator *phase0.Validator) error {
+	services.GlobalBeaconService.StreamActiveValidatorData(true, func(index phase0.ValidatorIndex, validatorFlags uint16, activeData *beacon.ValidatorData, validator *all.Validator) error {
 		var validatorGroupKey string
 
 		switch groupBy {
@@ -237,10 +239,10 @@ func buildValidatorsOfflinePageData(ctx context.Context, pageIdx uint64, pageSiz
 	pageData.Sorting = sortOrder
 
 	// get validator set
-	var validatorSet []v1.Validator
+	var validatorSet []v1all.Validator
 	validatorSetRsp, validatorSetLen := services.GlobalBeaconService.GetFilteredValidatorSet(ctx, &validatorFilter, true)
 	if len(validatorSetRsp) == 0 {
-		validatorSet = []v1.Validator{}
+		validatorSet = []v1all.Validator{}
 	} else {
 		validatorSet = validatorSetRsp
 	}

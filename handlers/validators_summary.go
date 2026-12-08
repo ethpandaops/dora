@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -194,7 +195,7 @@ func buildValidatorsSummaryPageData(ctx context.Context) (*models.ValidatorsSumm
 	// The active set is streamed straight from the validator cache: the summary only needs
 	// index, effective balance and the active/slashed state, which the cache carries for
 	// every validator without loading the full validator objects.
-	streamErr := services.GlobalBeaconService.StreamActiveValidatorData(false, func(validatorIndex phase0.ValidatorIndex, validatorFlags uint16, activeData *beacon.ValidatorData, _ *phase0.Validator) error {
+	streamErr := services.GlobalBeaconService.StreamActiveValidatorData(false, func(validatorIndex phase0.ValidatorIndex, validatorFlags uint16, activeData *beacon.ValidatorData, _ *all.Validator) error {
 		// Projected pending-deposit placeholders carry an estimated activation epoch but
 		// a far-future eligibility epoch; they are not active validators.
 		if activeData == nil || activeData.ActivationEligibilityEpoch == beacon.FarFutureEpoch ||

@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"unsafe"
 
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 )
 
 type CacheDebugStats struct {
@@ -225,9 +225,9 @@ func (indexer *Indexer) getValidatorCacheDebugStats(cacheStats *CacheDebugStats)
 
 	entrySize := int64(unsafe.Sizeof(validatorEntry{}))
 	diffSize := int64(unsafe.Sizeof(validatorDiff{}))
-	validatorObjSize := int64(unsafe.Sizeof(phase0.Validator{}))
+	validatorObjSize := int64(unsafe.Sizeof(all.Validator{}))
 
-	validatorsMap := map[*phase0.Validator]bool{}
+	validatorsMap := map[*all.Validator]bool{}
 	for _, validator := range indexer.validatorCache.valsetCache {
 		refs := len(validator.validatorDiffs)
 		for _, diff := range validator.validatorDiffs {

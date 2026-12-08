@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	zrnt_common "github.com/protolambda/zrnt/eth2/beacon/common"
@@ -42,7 +43,7 @@ func newPendingValidatorProjector(indexer *Indexer) *pendingValidatorProjector {
 // queue, in chain-assignment order starting at index len(realValidators), together
 // with their starting balances. realValidators is the authoritative on-chain
 // registry for the state being processed.
-func (p *pendingValidatorProjector) project(realValidators []*phase0.Validator, deposits []*electra.PendingDeposit, in pendingProjectionInput) ([]*phase0.Validator, []phase0.Gwei) {
+func (p *pendingValidatorProjector) project(realValidators []*all.Validator, deposits []*electra.PendingDeposit, in pendingProjectionInput) ([]*all.Validator, []phase0.Gwei) {
 	if len(deposits) == 0 {
 		return nil, nil
 	}
@@ -55,7 +56,7 @@ func (p *pendingValidatorProjector) project(realValidators []*phase0.Validator, 
 	known := make(map[phase0.BLSPubKey]struct{}, len(realValidators))
 	totalActiveBalance := phase0.Gwei(0)
 	for _, v := range realValidators {
-		known[v.PublicKey] = struct{}{}
+		known[phase0.BLSPubKey(v.PublicKey)] = struct{}{}
 		if isActiveAtEpoch(v, in.currentEpoch) {
 			totalActiveBalance += v.EffectiveBalance
 		}
@@ -76,7 +77,7 @@ func (p *pendingValidatorProjector) project(realValidators []*phase0.Validator, 
 	// Walk the queue in order, creating a validator at the first valid-signature
 	// occurrence of each new pubkey.
 	created := make(map[phase0.BLSPubKey]struct{})
-	projectedValidators := make([]*phase0.Validator, 0)
+	projectedValidators := make([]*all.Validator, 0)
 	projectedBalances := make([]phase0.Gwei, 0)
 
 	for i, deposit := range deposits {
@@ -117,7 +118,7 @@ type pendingProjectionInput struct {
 }
 
 // isActiveAtEpoch reports whether a validator is active at the given epoch.
-func isActiveAtEpoch(v *phase0.Validator, epoch phase0.Epoch) bool {
+func isActiveAtEpoch(v *all.Validator, epoch phase0.Epoch) bool {
 	return v.ActivationEpoch <= epoch && epoch < v.ExitEpoch
 }
 
@@ -126,7 +127,7 @@ func isActiveAtEpoch(v *phase0.Validator, epoch phase0.Epoch) bool {
 // entries carry an unset activation-eligibility epoch together with a set
 // activation epoch (the estimated processing epoch) — a combination a real
 // validator never has, so its index is an estimate, not yet reserved on chain.
-func IsProjectedValidator(v *phase0.Validator) bool {
+func IsProjectedValidator(v *all.Validator) bool {
 	return v != nil && v.ActivationEligibilityEpoch == FarFutureEpoch && v.ActivationEpoch != FarFutureEpoch
 }
 
@@ -290,9 +291,9 @@ func depositIdentity(deposit *electra.PendingDeposit) [32]byte {
 // being eligible), so it unambiguously marks the entry as projected while still
 // surfacing the estimate. When the chain later creates the validator at this index,
 // the real balance and epochs replace the placeholder via the normal cache update.
-func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase0.Epoch) *phase0.Validator {
-	return &phase0.Validator{
-		PublicKey:                  deposit.Pubkey,
+func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase0.Epoch) *all.Validator {
+	return &all.Validator{
+		PublicKey:                  all.PubKey(deposit.Pubkey),
 		WithdrawalCredentials:      append([]byte(nil), deposit.WithdrawalCredentials...),
 		EffectiveBalance:           0,
 		Slashed:                    false,

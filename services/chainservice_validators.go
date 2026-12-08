@@ -14,10 +14,12 @@ import (
 	"github.com/ethpandaops/dora/indexer/beacon"
 	"github.com/ethpandaops/dora/utils"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
-func (bs *ChainService) GetValidatorByIndex(index phase0.ValidatorIndex, withBalance bool) *v1.Validator {
+func (bs *ChainService) GetValidatorByIndex(index phase0.ValidatorIndex, withBalance bool) *v1all.Validator {
 	currentEpoch := bs.consensusPool.GetChainState().CurrentEpoch()
 	return bs.beaconIndexer.GetFullValidatorByIndex(index, currentEpoch, nil, withBalance)
 }
@@ -365,7 +367,7 @@ func (bs *ChainService) GetValidatorDutyStats(ctx context.Context, proposalLookb
 
 type ValidatorWithIndex struct {
 	Index     phase0.ValidatorIndex
-	Validator *phase0.Validator
+	Validator *all.Validator
 }
 
 // balanceAt returns the balance at the given validator index, or 0 if the index is
@@ -390,7 +392,7 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 
 // GetFilteredValidatorSet returns the validators matching the filter in the requested
 // order, merged from the beacon cache and the db, together with the total match count.
-func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbtypes.ValidatorFilter, withBalance bool) ([]v1.Validator, uint64) {
+func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbtypes.ValidatorFilter, withBalance bool) ([]v1all.Validator, uint64) {
 	var overrideForkId *beacon.ForkKey
 
 	canonicalHead := bs.beaconIndexer.GetCanonicalHead(overrideForkId)
@@ -424,7 +426,7 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 	supersededRows := make([]phase0.ValidatorIndex, 0, 1000) // cached entries that supersede a db row
 
 	// get matching entries from cached validators
-	bs.beaconIndexer.StreamActiveValidatorDataForRoot(canonicalHead.Root, false, &currentEpoch, func(index phase0.ValidatorIndex, flags uint16, activeData *beacon.ValidatorData, validator *phase0.Validator) error {
+	bs.beaconIndexer.StreamActiveValidatorDataForRoot(canonicalHead.Root, false, &currentEpoch, func(index phase0.ValidatorIndex, flags uint16, activeData *beacon.ValidatorData, validator *all.Validator) error {
 		if validator == nil {
 			return nil
 		}
@@ -606,7 +608,7 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 	if resCap == 0 {
 		resCap = uint64(len(cachedResults) + len(dbIndexes))
 	}
-	result := make([]v1.Validator, 0, resCap)
+	result := make([]v1all.Validator, 0, resCap)
 	cachedIndex := 0
 	matchingCount := uint64(0)
 	resultCount := uint64(0)
@@ -627,7 +629,7 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 					balance = balances[cachedResults[cachedIndex].Index]
 					balancePtr = &balance
 				}
-				result = append(result, v1.Validator{
+				result = append(result, v1all.Validator{
 					Index:     cachedResults[cachedIndex].Index,
 					Balance:   balance,
 					Status:    utils.ValidatorToState(cachedResults[cachedIndex].Validator, balancePtr, currentEpoch, beacon.FarFutureEpoch),
@@ -655,7 +657,7 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 				balancePtr = &balance
 			}
 			validatorData := beacon.UnwrapDbValidator(validator)
-			result = append(result, v1.Validator{
+			result = append(result, v1all.Validator{
 				Index:     phase0.ValidatorIndex(validator.ValidatorIndex),
 				Balance:   balance,
 				Status:    utils.ValidatorToState(validatorData, balancePtr, currentEpoch, beacon.FarFutureEpoch),
@@ -681,7 +683,7 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 				balance = balances[index]
 				balancePtr = &balance
 			}
-			result = append(result, v1.Validator{
+			result = append(result, v1all.Validator{
 				Index:     phase0.ValidatorIndex(index),
 				Balance:   balance,
 				Status:    utils.ValidatorToState(cachedResults[cachedIndex].Validator, balancePtr, currentEpoch, beacon.FarFutureEpoch),
