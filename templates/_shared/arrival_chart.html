@@ -64,7 +64,8 @@
       opacity: 0.9;
     }
     :root { --arrival-gutter: 5.5rem; }
-    .arrival-plot { margin-left: var(--arrival-gutter); }
+    /* the gutter holds lane and axis labels; without them the plot starts at the edge */
+    body:has(.arrival-lanes, .tl-y) .arrival-plot { margin-left: var(--arrival-gutter); }
     .arrival-lanes .vline.cutoff { border-left: 1px dashed #f1b44c; opacity: 0.8; }
     .arrival-lanes { position: relative; margin-top: 8px; border-left: 1px solid var(--bs-border-color); }
     .arrival-lanes .lane { position: relative; }
@@ -372,7 +373,7 @@
             });
           });
 
-          [[data.attestation_due_ms, 'attestation deadline']].concat(data.aggregation_cutoff_ms ? [] : [[data.aggregate_due_ms, 'aggregate deadline']]).forEach(function(d) {
+          [[data.attestation_due_ms, 'attestation deadline']].concat(data.aggregation_cutoff_ms ? [[data.late_ms, 'last aggregation cutoff']] : [[data.aggregate_due_ms, 'aggregate deadline']]).forEach(function(d) {
             if (!d[0] || d[0] >= slotMs) return;
             chart += '<div class="deadline" style="left:' + (d[0] / slotMs * 100) + '%"><span class="note">' + d[1] + '</span></div>';
           });
