@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"gopkg.in/Knetic/govaluate.v3"
 	"gopkg.in/yaml.v2"
@@ -57,6 +59,8 @@ type ChainSpecConfig struct {
 	GloasForkEpoch       *uint64        `yaml:"GLOAS_FORK_EPOCH"       check-if-fork:"GloasForkEpoch"`
 	HezeForkVersion      phase0.Version `yaml:"HEZE_FORK_VERSION"      check-if-fork:"HezeForkEpoch"`
 	HezeForkEpoch        *uint64        `yaml:"HEZE_FORK_EPOCH"        check-if-fork:"HezeForkEpoch"`
+	PqForkVersion        phase0.Version `yaml:"PQ_FORK_VERSION"        check-if-fork:"PqForkEpoch"`
+	PqForkEpoch          *uint64        `yaml:"PQ_FORK_EPOCH"          check-if-fork:"PqForkEpoch"`
 
 	// Time parameters
 	SlotDurationMs                  uint64 `yaml:"SLOT_DURATION_MS"`
@@ -132,6 +136,9 @@ type ChainSpecConfig struct {
 	ConsolidationChurnLimitQuotient      uint64 `yaml:"CONSOLIDATION_CHURN_LIMIT_QUOTIENT"         check-if-fork:"GloasForkEpoch"`
 	MaxPerEpochActivationChurnLimitGloas uint64 `yaml:"MAX_PER_EPOCH_ACTIVATION_CHURN_LIMIT_GLOAS" check-if-fork:"GloasForkEpoch"`
 	AggregateDueBpsGloas                 uint64 `yaml:"AGGREGATE_DUE_BPS_GLOAS"                    check-if-fork:"GloasForkEpoch"`
+	AggregationCutoffBps                 uint64 `yaml:"AGGREGATION_CUTOFF_BPS"`
+	AggregateDueBpsPq                    uint64 `yaml:"AGGREGATE_DUE_BPS_PQ"`
+	AggregatorDelayBps                   uint64 `yaml:"AGGREGATOR_DELAY_BPS"`
 	AttestationDueBpsGloas               uint64 `yaml:"ATTESTATION_DUE_BPS_GLOAS"                  check-if-fork:"GloasForkEpoch"`
 	ContributionDueBpsGloas              uint64 `yaml:"CONTRIBUTION_DUE_BPS_GLOAS"                 check-if-fork:"GloasForkEpoch"`
 	SyncMessageDueBpsGloas               uint64 `yaml:"SYNC_MESSAGE_DUE_BPS_GLOAS"                 check-if-fork:"GloasForkEpoch"`
@@ -144,11 +151,17 @@ type ChainSpecConfig struct {
 	// Heze
 	SlotDurationMsHeze  uint64 `yaml:"SLOT_DURATION_MS_HEZE"  check-if-fork:"HezeForkEpoch"`
 	InclusionListDueBPS uint64 `yaml:"INCLUSION_LIST_DUE_BPS" check-if-fork:"HezeForkEpoch"`
+
+	// PQ
+	XMaxCommitteeCountPerSlot uint64   `yaml:"X_MAX_COMMITTEE_COUNT_PER_SLOT" check-if-fork:"PqForkEpoch"`
+	XCommitteeCounts          []uint64 `yaml:"X_COMMITTEE_COUNTS"             check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecPreset struct {
 	// Presets
 	MaxCommitteesPerSlot           uint64 `yaml:"MAX_COMMITTEES_PER_SLOT"`
+	MaxCommitteesPerSlotPq         uint64 `yaml:"MAX_COMMITTEES_PER_SLOT_PQ" check-if-fork:"PqForkEpoch"`
+	MaxStarkProofSize              uint64 `yaml:"MAX_STARK_PROOF_SIZE" check-if-fork:"PqForkEpoch"`
 	TargetCommitteeSize            uint64 `yaml:"TARGET_COMMITTEE_SIZE"`
 	MaxValidatorsPerCommittee      uint64 `yaml:"MAX_VALIDATORS_PER_COMMITTEE"`
 	ShuffleRoundCount              uint64 `yaml:"SHUFFLE_ROUND_COUNT"`
@@ -159,6 +172,7 @@ type ChainSpecPreset struct {
 	MaxEffectiveBalance            uint64 `yaml:"MAX_EFFECTIVE_BALANCE"`
 	EffectiveBalanceIncrement      uint64 `yaml:"EFFECTIVE_BALANCE_INCREMENT"`
 	MinAttestationInclusionDelay   uint64 `yaml:"MIN_ATTESTATION_INCLUSION_DELAY"`
+	MinAttestationInclusionDelayPq uint64 `yaml:"MIN_ATTESTATION_INCLUSION_DELAY_PQ" check-if-fork:"PqForkEpoch"`
 	SlotsPerEpoch                  uint64 `yaml:"SLOTS_PER_EPOCH"`
 	MinSeedLookahead               uint64 `yaml:"MIN_SEED_LOOKAHEAD"`
 	MaxSeedLookahead               uint64 `yaml:"MAX_SEED_LOOKAHEAD"`
@@ -300,6 +314,20 @@ func (chain *ChainSpec) ParseAdditive(values map[string]interface{}) error {
 		chain.DomainExecutionProof = phase0.DomainType{0x0f, 0x00, 0x00, 0x00}
 	}
 
+	if chain.PqForkEpoch != nil {
+		if chain.MaxCommitteesPerSlotPq == 0 {
+			chain.MaxCommitteesPerSlotPq = min(chain.MaxCommitteesPerSlot, 16)
+		}
+
+		if chain.MinAttestationInclusionDelayPq == 0 {
+			chain.MinAttestationInclusionDelayPq = 2
+		}
+
+		if chain.MaxStarkProofSize == 0 {
+			chain.MaxStarkProofSize = 1 << 20
+		}
+	}
+
 	if chain.SlotDurationMs == 0 {
 		var legacySlot struct {
 			SecondsPerSlot uint64 `yaml:"SECONDS_PER_SLOT"`
@@ -379,6 +407,13 @@ func (chain *ChainSpec) CheckMismatch(chain2 *ChainSpec) ([]SpecMismatch, error)
 				bytesB := field2V.Interface().([]byte)
 
 				if !bytes.Equal(bytesA, bytesB) {
+					mismatches = append(mismatches, SpecMismatch{
+						Name:     chainT.Type().Field(i).Name,
+						Severity: checkSeverity,
+					})
+				}
+			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem().Kind() == reflect.Uint64 {
+				if !slices.Equal(fieldV.Interface().([]uint64), field2V.Interface().([]uint64)) {
 					mismatches = append(mismatches, SpecMismatch{
 						Name:     chainT.Type().Field(i).Name,
 						Severity: checkSeverity,
@@ -479,6 +514,51 @@ func (chain *ChainSpec) Clone() *ChainSpec {
 	}
 
 	return res
+}
+
+func (chain *ChainSpec) IsPqActive(epoch phase0.Epoch) bool {
+	return chain.PqForkEpoch != nil && uint64(epoch) >= *chain.PqForkEpoch
+}
+
+func (chain *ChainSpec) MaxCommitteesPerSlotAt(version spec.DataVersion) uint64 {
+	if version == spec.DataVersionPQ && chain.MaxCommitteesPerSlotPq > 0 {
+		if chain.XMaxCommitteeCountPerSlot > 0 && chain.XMaxCommitteeCountPerSlot < chain.MaxCommitteesPerSlotPq {
+			return chain.XMaxCommitteeCountPerSlot
+		}
+
+		return chain.MaxCommitteesPerSlotPq
+	}
+
+	return chain.MaxCommitteesPerSlot
+}
+
+func (chain *ChainSpec) MaxCommitteesPerSlotAtEpoch(epoch phase0.Epoch) uint64 {
+	if chain.IsPqActive(epoch) {
+		return chain.MaxCommitteesPerSlotAt(spec.DataVersionPQ)
+	}
+
+	return chain.MaxCommitteesPerSlot
+}
+
+const committeeCountStageEpochs = 8
+
+func (chain *ChainSpec) CommitteeCountPerSlot(epoch phase0.Epoch, activeValidatorCount uint64) uint64 {
+	if chain.IsPqActive(epoch) && len(chain.XCommitteeCounts) > 0 {
+		stage := (uint64(epoch) / committeeCountStageEpochs) % uint64(len(chain.XCommitteeCounts))
+		return chain.XCommitteeCounts[stage]
+	}
+
+	committeesPerSlot := activeValidatorCount / chain.SlotsPerEpoch / chain.TargetCommitteeSize
+
+	if maxCommittees := chain.MaxCommitteesPerSlotAtEpoch(epoch); committeesPerSlot > maxCommittees {
+		return maxCommittees
+	}
+
+	if committeesPerSlot == 0 {
+		return 1
+	}
+
+	return committeesPerSlot
 }
 
 // GetSlotDurationMs returns the slot duration in milliseconds in effect at the given epoch.
