@@ -56,8 +56,8 @@ type ProjectedBuilderDeposit struct {
 	// Fate flags (at most one set; none set => onboarded as a builder):
 	TooEarly         bool // processed before the fork -> becomes a regular validator, not a builder
 	AlreadyProcessed bool // refinement of TooEarly: already applied (vs projected to apply before fork)
-	KeptAsValidator  bool // shares a pubkey with a validator -> applied as a validator deposit
-	InvalidSignature bool // invalid proof-of-possession -> dropped at onboarding
+	KeptAsValidator  bool // invalid signature, pubkey is a validator -> applied as a validator top-up
+	InvalidSignature bool // invalid proof-of-possession, no such validator -> dropped at onboarding
 
 	// Queue cross-check (the queue lags up to an epoch, so recent deposits may be unqueued).
 	IsQueued bool
@@ -118,8 +118,8 @@ type BuilderOnboardingProjection struct {
 //
 // It enumerates every 0xB0-credential deposit and classifies each: deposits already applied or that
 // the churn queue would process before the fork become regular validators ("too early"); the rest
-// register builders (or top up earlier ones), drop on an invalid proof-of-possession, or stay as
-// validator deposits when they share a pubkey with a validator — mirroring
+// register builders (or top up earlier ones); one with an invalid proof-of-possession stays as a
+// validator top-up when its pubkey is a validator and is dropped otherwise — mirroring
 // onboard_builders_from_pending_deposits over the deposits that survive to the fork.
 func (bs *ChainService) GetBuilderOnboardingProjection(ctx context.Context) *BuilderOnboardingProjection {
 	chainState := bs.consensusPool.GetChainState()
@@ -204,7 +204,7 @@ func (bs *ChainService) GetBuilderOnboardingProjection(ctx context.Context) *Bui
 	// The validator deposits that keep a same-pubkey builder deposit out of the registry can only
 	// be judged once the builder pubkeys are known, since resolving whether a pre-fork deposit
 	// actually registers a validator needs a signature lookup (see validatorDepositsInQueue).
-	validatorDeposits := bs.collectValidatorDepositsInQueue(ctx, indexedQueue, deposits, remainsAtFork)
+	validatorDeposits := bs.collectValidatorDepositsInQueue(ctx, indexedQueue, deposits, remainsAtFork, specs.GenesisForkVersion)
 
 	isExistingValidator := func(pubkey phase0.BLSPubKey) bool {
 		idx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
@@ -257,9 +257,9 @@ func (bs *ChainService) GetBuilderOnboardingProjection(ctx context.Context) *Bui
 		if !remains {
 			pd.TooEarly = true
 			proj.TooEarlyCount++
-			// only a deposit with a valid proof-of-possession registers the validator; an
-			// invalid one is dropped by apply_pending_deposit and leaves the pubkey free
-			if validSig {
+			// only a deposit with a valid proof-of-possession, or a top-up of one, registers
+			// the validator
+			if validSig || isTopUpDeposit(dep) {
 				validatorFromDeposit[pubkey] = true
 			}
 			proj.Deposits = append(proj.Deposits, pd)
@@ -275,20 +275,20 @@ func (bs *ChainService) GetBuilderOnboardingProjection(ctx context.Context) *Bui
 			pd.ProjectedBuilderIndex = builderIndex
 			pd.HasProjectedBuilderIndex = true
 			proj.OnboardedTopUpCount++
-		case isExistingValidator(pubkey) || validatorFromDeposit[pubkey] || validatorDeposits.keeps(pd):
-			pd.KeptAsValidator = true
-			proj.KeptAsValidatorCount++
-		case !validSig:
-			pd.InvalidSignature = true
-			pd.Result = dbtypes.BuilderDepositRequestResultInvalidSignature
-			proj.InvalidSignatureCount++
-		default:
+		case validSig:
 			pd.Result = dbtypes.BuilderDepositRequestResultNewBuilder
 			pd.ProjectedBuilderIndex = nextBuilderIndex
 			pd.HasProjectedBuilderIndex = true
 			acceptedBuilderIndexes[pubkey] = nextBuilderIndex
 			nextBuilderIndex++
 			proj.OnboardedNewCount++
+		case isExistingValidator(pubkey) || validatorFromDeposit[pubkey] || validatorDeposits.keeps(pd):
+			pd.KeptAsValidator = true
+			proj.KeptAsValidatorCount++
+		default:
+			pd.InvalidSignature = true
+			pd.Result = dbtypes.BuilderDepositRequestResultInvalidSignature
+			proj.InvalidSignatureCount++
 		}
 
 		proj.Deposits = append(proj.Deposits, pd)
@@ -315,24 +315,15 @@ func depositIndexOrMax(dep *dbtypes.DepositWithTx) uint64 {
 	return math.MaxUint64
 }
 
-// validatorDepositsInQueue tracks the pending validator (non-builder) deposits that stop a
-// same-pubkey builder deposit from being onboarded at the fork. There are two ways that happens,
-// and they behave differently:
-//
-//   - The validator deposit is applied *before* the fork. It registers the pubkey as a validator,
-//     so onboarding finds it in state.validators and keeps every builder deposit for that pubkey,
-//     whatever their order in the queue.
-//   - The validator deposit is still queued *at* the fork. Onboarding walks the queue in order and
-//     keeps it, which only affects builder deposits that sit behind it — a builder deposit ahead of
-//     it is onboarded normally, and the validator deposit is applied to that validator later.
-//
-// Mirrors onboard_builders_from_pending_deposits (state.validators and the keptPubkeys set).
+// validatorDepositsInQueue tracks the pending validator (non-builder) deposits that keep a
+// same-pubkey builder deposit with an invalid signature queued as a validator top-up.
+// Mirrors the validator checks of onboard_builders_from_pending_deposits.
 type validatorDepositsInQueue struct {
 	// appliedBeforeFork are pubkeys that become validators before the fork.
 	appliedBeforeFork map[phase0.BLSPubKey]bool
 
-	// firstKeptPos is the queue position of the earliest validator deposit that is still queued at
-	// the fork, per pubkey.
+	// firstKeptPos is the queue position of the earliest validly signed validator deposit that
+	// is still queued at the fork, per pubkey.
 	firstKeptPos map[phase0.BLSPubKey]uint64
 }
 
@@ -343,50 +334,40 @@ func newValidatorDepositsInQueue() *validatorDepositsInQueue {
 	}
 }
 
-// add records a queue entry. remains says whether it survives process_pending_deposits up to the
-// fork epoch, and registersValidator whether an entry applied before the fork actually creates the
-// validator (it does not if its proof-of-possession is invalid). Builder-credential deposits are
-// not validator deposits and are ignored here.
-func (v *validatorDepositsInQueue) add(entry *IndexedDepositQueueEntry, remains, registersValidator bool) {
-	if isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) {
+// add records a queue entry. remains says whether it is still queued at the fork, validSignature
+// whether its proof-of-possession is valid. Builder-credential deposits are ignored.
+func (v *validatorDepositsInQueue) add(entry *IndexedDepositQueueEntry, remains, validSignature bool) {
+	if isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) || !validSignature {
 		return
 	}
 
 	pubkey := entry.PendingDeposit.Pubkey
 
 	if !remains {
-		// Applied before the fork. It only makes the pubkey a validator if its signature is
-		// valid: apply_pending_deposit drops an invalid proof-of-possession for a new pubkey
-		// without registering anything, leaving the builder deposit onboardable after all.
-		if registersValidator {
-			v.appliedBeforeFork[pubkey] = true
-		}
-
+		v.appliedBeforeFork[pubkey] = true
 		return
 	}
 
-	// A deposit that is still queued at the fork is kept regardless of its signature —
-	// onboard_builders_from_pending_deposits keeps every non-builder deposit it walks past,
-	// and only later does apply_pending_deposit judge the signature.
 	if pos, seen := v.firstKeptPos[pubkey]; !seen || entry.QueuePos < pos {
 		v.firstKeptPos[pubkey] = entry.QueuePos
 	}
 }
 
 // depositSignatureIsValid reads the indexer's proof-of-possession verdict: 1 is a verified
-// signature and 2 a top-up of a pubkey that already had one. Anything else — including an
-// unknown verdict, for a deposit whose contract transaction has not been indexed yet — is
-// treated as not registering anything, matching what onboarding does with a bad signature.
-// Builder deposits settle an unknown verdict themselves (see builderDepositSignatureIsValid).
+// signature and 2 a top-up of a pubkey that already had one.
 func depositSignatureIsValid(validSignature *uint8) bool {
 	return validSignature != nil && (*validSignature == 1 || *validSignature == 2)
 }
 
-// builderDepositSignatureIsValid resolves the proof-of-possession verdict of a builder-credential
-// deposit. The indexer's verdict is used when the deposit contract transaction is indexed. The
-// deposit indexer can lag far behind the chain though (it crawls the contract history first), so
-// an unknown verdict is settled by verifying the signature directly, the same way onboarding
-// does (is_valid_deposit_signature). A deposit whose signature cannot be found stays invalid.
+// isTopUpDeposit reports whether the indexer marked the deposit as a top-up, whose own
+// signature it did not verify.
+func isTopUpDeposit(dep *dbtypes.DepositWithTx) bool {
+	return dep.ValidSignature != nil && *dep.ValidSignature == 2
+}
+
+// builderDepositSignatureIsValid reports whether the deposit's own proof-of-possession is valid.
+// The indexer's verdict is used when it verified the signature; a top-up or an unindexed deposit
+// is verified directly. A deposit whose signature cannot be found counts as invalid.
 func (bs *ChainService) builderDepositSignatureIsValid(
 	ctx context.Context,
 	dep *dbtypes.DepositWithTx,
@@ -394,8 +375,8 @@ func (bs *ChainService) builderDepositSignatureIsValid(
 	afterSnapshot bool,
 	genesisForkVersion phase0.Version,
 ) bool {
-	if dep.ValidSignature != nil {
-		return depositSignatureIsValid(dep.ValidSignature)
+	if dep.ValidSignature != nil && !isTopUpDeposit(dep) {
+		return *dep.ValidSignature == 1
 	}
 
 	// The pending deposit queue carries the signature of every deposit that is still queued,
@@ -468,15 +449,15 @@ func (bs *ChainService) getRecentDepositSignature(
 	return request.Signature, true
 }
 
-// collectValidatorDepositsInQueue builds the tracker for a projection run. Deciding whether a
-// pre-fork validator deposit registers anything needs its signature verdict, which the queue
-// entries do not carry, so it is looked up from the deposit transactions — restricted to the
-// pubkeys that actually have a builder deposit, since no other pubkey can change an outcome.
+// collectValidatorDepositsInQueue builds the tracker for a projection run, restricted to the
+// pubkeys that have a builder deposit. A deposit applied before the fork takes the indexer's
+// verdict; one still queued at the fork has its signature verified directly.
 func (bs *ChainService) collectValidatorDepositsInQueue(
 	ctx context.Context,
 	indexedQueue *IndexedDepositQueue,
 	builderDeposits []*dbtypes.DepositWithTx,
 	remainsAtFork func(phase0.Epoch) bool,
+	genesisForkVersion phase0.Version,
 ) *validatorDepositsInQueue {
 	builderPubkeys := make(map[phase0.BLSPubKey]bool, len(builderDeposits))
 	for _, dep := range builderDeposits {
@@ -485,7 +466,6 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 		builderPubkeys[pubkey] = true
 	}
 
-	// pre-fork validator deposits of those pubkeys are the only ones whose signature matters
 	lookup := make([]uint64, 0)
 	for _, entry := range indexedQueue.Queue {
 		if entry.DepositIndex == nil || remainsAtFork(entry.EpochEstimate) {
@@ -505,23 +485,32 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 		validity[depositTx.Index] = depositSignatureIsValid(&validSignature)
 	}
 
+	depositDomain := depositsig.Domain(genesisForkVersion)
+
 	validatorDeposits := newValidatorDepositsInQueue()
 	for _, entry := range indexedQueue.Queue {
-		remains := remainsAtFork(entry.EpochEstimate)
-
-		registersValidator := false
-		if !remains && entry.DepositIndex != nil {
-			registersValidator = validity[*entry.DepositIndex]
+		deposit := entry.PendingDeposit
+		if isBuilderCredential(deposit.WithdrawalCredentials) || !builderPubkeys[deposit.Pubkey] {
+			continue
 		}
 
-		validatorDeposits.add(entry, remains, registersValidator)
+		remains := remainsAtFork(entry.EpochEstimate)
+
+		validSignature := false
+		if remains {
+			validSignature = depositsig.Valid(deposit.Pubkey, deposit.WithdrawalCredentials, deposit.Amount, deposit.Signature, depositDomain)
+		} else if entry.DepositIndex != nil {
+			validSignature = validity[*entry.DepositIndex]
+		}
+
+		validatorDeposits.add(entry, remains, validSignature)
 	}
 
 	return validatorDeposits
 }
 
 // keeps reports whether a validator deposit keeps this builder deposit in the pending queue
-// instead of onboarding it as a builder.
+// when its own signature is invalid.
 func (v *validatorDepositsInQueue) keeps(deposit *ProjectedBuilderDeposit) bool {
 	pubkey := phase0.BLSPubKey{}
 	copy(pubkey[:], deposit.Deposit.PublicKey)

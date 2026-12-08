@@ -1,6 +1,6 @@
 # statetransition
 
-[![spec vectors v1.7.0-beta.4](https://img.shields.io/github/actions/workflow/status/ethpandaops/dora/test-spec-vectors.yml?branch=master&event=push&label=spec%20vectors%20v1.7.0-beta.4)](https://github.com/ethpandaops/dora/actions/workflows/test-spec-vectors.yml?query=branch%3Amaster+event%3Apush)
+[![spec vectors v1.7.0-beta.5](https://img.shields.io/github/actions/workflow/status/ethpandaops/dora/test-spec-vectors.yml?branch=master&event=push&label=spec%20vectors%20v1.7.0-beta.5)](https://github.com/ethpandaops/dora/actions/workflows/test-spec-vectors.yml?query=branch%3Amaster+event%3Apush)
 [![spec vectors, newest release](https://img.shields.io/github/actions/workflow/status/ethpandaops/dora/test-spec-vectors.yml?branch=master&event=schedule&label=spec%20vectors%2C%20newest%20release)](https://github.com/ethpandaops/dora/actions/workflows/test-spec-vectors.yml?query=branch%3Amaster+event%3Aschedule)
 [![newest spec release](https://img.shields.io/github/v/release/ethereum/consensus-specs?include_prereleases&label=newest%20spec%20release)](https://github.com/ethereum/consensus-specs/releases)
 
@@ -15,7 +15,7 @@ the values Dora needs from them are read from the states the node serves.
 
 ## Spec version
 
-The package implements consensus-specs **v1.7.0-beta.4**. The release is
+The package implements consensus-specs **v1.7.0-beta.5**. The release is
 recorded in `SpecVersion` (statetransition.go), which the spec vector workflow
 and `.github/scripts/fetch-spec-tests.sh pinned` read.
 
@@ -47,9 +47,9 @@ the suites that are not state transition tests.
 ```sh
 .github/scripts/fetch-spec-tests.sh                 # pinned release, minimal preset
 .github/scripts/fetch-spec-tests.sh latest mainnet  # newest release, mainnet preset
-.github/scripts/fetch-spec-tests.sh v1.7.0-beta.4 minimal mainnet
+.github/scripts/fetch-spec-tests.sh v1.7.0-beta.5 minimal mainnet
 
-SPEC_TESTS_DIR=$PWD/.spec-tests/v1.7.0-beta.4 \
+SPEC_TESTS_DIR=$PWD/.spec-tests/v1.7.0-beta.5 \
     go test ./indexer/beacon/statetransition/ -run TestSpecVectors -v
 ```
 

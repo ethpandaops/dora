@@ -76,7 +76,7 @@ func TestQueuedValidatorDepositKeepsOnlyLaterBuilderDeposits(t *testing.T) {
 	pubkey := testPubkey(0x22)
 
 	validatorDeposits := newValidatorDepositsInQueue()
-	validatorDeposits.add(queueEntry(10, pubkey, validatorCredentials()), true, false)
+	validatorDeposits.add(queueEntry(10, pubkey, validatorCredentials()), true, true)
 
 	require.True(t, validatorDeposits.keeps(builderDeposit(pubkey, true, 11)),
 		"a builder deposit behind the kept validator deposit is kept too")
@@ -90,8 +90,8 @@ func TestValidatorDepositsInQueueTracksTheEarliestKeptPosition(t *testing.T) {
 	pubkey := testPubkey(0x33)
 
 	validatorDeposits := newValidatorDepositsInQueue()
-	validatorDeposits.add(queueEntry(20, pubkey, validatorCredentials()), true, false)
-	validatorDeposits.add(queueEntry(5, pubkey, validatorCredentials()), true, false)
+	validatorDeposits.add(queueEntry(20, pubkey, validatorCredentials()), true, true)
+	validatorDeposits.add(queueEntry(5, pubkey, validatorCredentials()), true, true)
 
 	require.True(t, validatorDeposits.keeps(builderDeposit(pubkey, true, 10)),
 		"the earliest kept validator deposit decides, not the last one seen")
@@ -102,7 +102,7 @@ func TestBuilderDepositsAreNotValidatorDeposits(t *testing.T) {
 
 	validatorDeposits := newValidatorDepositsInQueue()
 	validatorDeposits.add(queueEntry(0, pubkey, builderCredentials()), false, true)
-	validatorDeposits.add(queueEntry(1, pubkey, builderCredentials()), true, false)
+	validatorDeposits.add(queueEntry(1, pubkey, builderCredentials()), true, true)
 
 	require.False(t, validatorDeposits.keeps(builderDeposit(pubkey, true, 5)),
 		"builder deposits are onboarded, so they never keep a later builder deposit as a validator")
@@ -111,7 +111,7 @@ func TestBuilderDepositsAreNotValidatorDeposits(t *testing.T) {
 func TestUnrelatedPubkeysAreUnaffected(t *testing.T) {
 	validatorDeposits := newValidatorDepositsInQueue()
 	validatorDeposits.add(queueEntry(0, testPubkey(0x55), validatorCredentials()), false, true)
-	validatorDeposits.add(queueEntry(1, testPubkey(0x66), validatorCredentials()), true, false)
+	validatorDeposits.add(queueEntry(1, testPubkey(0x66), validatorCredentials()), true, true)
 
 	require.False(t, validatorDeposits.keeps(builderDeposit(testPubkey(0x77), true, 9)))
 }
@@ -132,17 +132,14 @@ func TestInvalidValidatorDepositDoesNotBlockOnboarding(t *testing.T) {
 		"deposits that register nothing must not keep the builder deposit out of the registry")
 }
 
-// TestQueuedValidatorDepositKeepsRegardlessOfSignature guards the asymmetry: onboarding keeps every
-// non-builder deposit it walks past without looking at the signature, and only apply_pending_deposit
-// judges it later. So a still-queued validator deposit keeps the builder deposit even when its own
-// proof-of-possession is invalid.
-func TestQueuedValidatorDepositKeepsRegardlessOfSignature(t *testing.T) {
+// A queued validator deposit with an invalid signature is no pending validator.
+func TestQueuedInvalidValidatorDepositDoesNotKeep(t *testing.T) {
 	pubkey := testPubkey(0x99)
 
 	validatorDeposits := newValidatorDepositsInQueue()
 	validatorDeposits.add(queueEntry(3, pubkey, validatorCredentials()), true, false)
 
-	require.True(t, validatorDeposits.keeps(builderDeposit(pubkey, true, 4)))
+	require.False(t, validatorDeposits.keeps(builderDeposit(pubkey, true, 4)))
 }
 
 func TestDepositSignatureVerdicts(t *testing.T) {

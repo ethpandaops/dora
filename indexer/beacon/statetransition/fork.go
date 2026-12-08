@@ -82,6 +82,9 @@ func upgradeToGloas(s *stateAccessor) []*electra.PendingDeposit {
 	for i := range availability {
 		availability[i] = 0xFF
 	}
+	// the fork slot's own bit is unset, as process_slot would have done under Gloas rules
+	forkSlotIdx := uint64(s.Slot) % s.specs.SlotsPerHistoricalRoot
+	availability[forkSlotIdx/8] &^= 1 << (forkSlotIdx % 8)
 	s.ExecutionPayloadAvailability = availability
 
 	// [New in Gloas:EIP7732] 2 * SLOTS_PER_EPOCH empty builder pending payments, no pending withdrawals.
@@ -208,18 +211,11 @@ func initializePtcWindow(s *stateAccessor) [][]phase0.ValidatorIndex {
 	return window
 }
 
-// onboardBuildersFromPendingDeposits implements onboard_builders_from_pending_deposits: it walks
-// the pending_deposits queue once, onboarding builder-credential deposits (new registrations and
-// top-ups) into the builder registry and dropping them from the queue, while leaving validator
-// deposits in place. It returns the deposits that were onboarded as builders.
+// onboardBuildersFromPendingDeposits implements onboard_builders_from_pending_deposits: builder-credential
+// deposits register or top up builders and leave the queue, everything else stays queued.
+// It returns the deposits that were onboarded as builders.
 //
-// The proof-of-possession signatures are verified under the regular deposit domain (these deposits
-// came through the validator deposit contract) in a single batch up front — the queue can hold
-// thousands of deposits, so per-deposit verification at the fork would be slow. The onboarding pass
-// itself must stay sequential: each registration mutates the builder set, turning later same-pubkey
-// deposits into top-ups, and the pending-validator check depends on the kept queue built so far.
-//
-// https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-onboard_builders_from_pending_deposits
+// https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/fork.md#new-onboard_builders_from_pending_deposits
 func onboardBuildersFromPendingDeposits(s *stateAccessor) []*electra.PendingDeposit {
 	onboarded := make([]*electra.PendingDeposit, 0)
 
@@ -228,53 +224,39 @@ func onboardBuildersFromPendingDeposits(s *stateAccessor) []*electra.PendingDepo
 		validatorPubkeys[phase0.BLSPubKey(v.PublicKey)] = true
 	}
 
-	sigValid := batchVerifyOnboardingSignatures(s, validatorPubkeys)
+	sigValid := batchVerifyOnboardingSignatures(s)
 
-	// The builder registry is empty pre-fork and only this loop grows it, so a pubkey→index map
-	// mirrors state.builders exactly (used to detect top-ups). keptValidPubkeys mirrors the
-	// deposits that stay in the queue and will create a validator (is_pending_validator only
-	// counts a queued deposit with a valid signature), so a builder deposit sharing a pubkey
-	// with a pending validator deposit is kept rather than onboarded.
+	// keptValidPubkeys mirrors is_pending_validator over the kept queue.
 	kept := make([]*electra.PendingDeposit, 0, len(s.PendingDeposits))
 	keptValidPubkeys := make(map[phase0.BLSPubKey]bool, len(s.PendingDeposits))
 	builderIndexByPubkey := make(map[phase0.BLSPubKey]uint64)
 
 	for i, deposit := range s.PendingDeposits {
-		// deposits for existing validators always stay in the pending queue
-		if validatorPubkeys[deposit.Pubkey] {
+		if !isBuilderWithdrawalCredential(deposit.WithdrawalCredentials) {
 			kept = append(kept, deposit)
+			if sigValid[i] {
+				keptValidPubkeys[deposit.Pubkey] = true
+			}
 			continue
 		}
 
 		if builderIndex, isBuilder := builderIndexByPubkey[deposit.Pubkey]; isBuilder {
-			// top up an already-onboarded builder
 			s.Builders[builderIndex].Balance += deposit.Amount
 		} else {
-			// non-builder deposits, and builder deposits for a pubkey that already has a pending
-			// validator deposit, stay in the queue (applied to that validator later).
-			if !isBuilderWithdrawalCredential(deposit.WithdrawalCredentials) {
-				kept = append(kept, deposit)
-				if sigValid[i] {
-					keptValidPubkeys[deposit.Pubkey] = true
+			if !sigValid[i] {
+				// kept only as a top-up for a validator
+				if validatorPubkeys[deposit.Pubkey] || keptValidPubkeys[deposit.Pubkey] {
+					kept = append(kept, deposit)
 				}
 				continue
 			}
-			if keptValidPubkeys[deposit.Pubkey] {
-				kept = append(kept, deposit)
-				continue
-			}
-			// new builder: onboarded only with a valid proof-of-possession; an invalid signature is
-			// dropped entirely (neither kept nor onboarded).
-			if !sigValid[i] {
-				continue
-			}
+
 			var execAddr bellatrix.ExecutionAddress
 			copy(execAddr[:], deposit.WithdrawalCredentials[12:])
 			addBuilderToRegistry(s, deposit.Pubkey, payloadBuilderVersion, execAddr, deposit.Amount, deposit.Slot)
 			builderIndexByPubkey[deposit.Pubkey] = uint64(len(s.Builders) - 1)
 		}
 
-		// onboarded as a builder (new registration or top-up)
 		onboarded = append(onboarded, deposit)
 	}
 
@@ -282,17 +264,14 @@ func onboardBuildersFromPendingDeposits(s *stateAccessor) []*electra.PendingDepo
 	return onboarded
 }
 
-// batchVerifyOnboardingSignatures batch-verifies the proof-of-possession of every pending deposit
-// whose pubkey is a builder candidate — a pubkey that is not already a validator and has at least
-// one builder-credential deposit in the queue. That covers both signatures the onboarding consults:
-// the one gating a new builder registration, and the one deciding whether an earlier queued deposit
-// for the same pubkey is a pending validator. Verification uses the regular deposit domain.
-func batchVerifyOnboardingSignatures(s *stateAccessor, validatorPubkeys map[phase0.BLSPubKey]bool) []bool {
+// batchVerifyOnboardingSignatures verifies every pending deposit of a pubkey that has a
+// builder-credential deposit in the queue, under the regular deposit domain.
+func batchVerifyOnboardingSignatures(s *stateAccessor) []bool {
 	sigValid := make([]bool, len(s.PendingDeposits))
 
 	builderPubkeys := make(map[phase0.BLSPubKey]bool)
 	for _, deposit := range s.PendingDeposits {
-		if !validatorPubkeys[deposit.Pubkey] && isBuilderWithdrawalCredential(deposit.WithdrawalCredentials) {
+		if isBuilderWithdrawalCredential(deposit.WithdrawalCredentials) {
 			builderPubkeys[deposit.Pubkey] = true
 		}
 	}
