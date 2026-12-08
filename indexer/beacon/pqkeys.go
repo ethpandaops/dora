@@ -11,19 +11,19 @@ import (
 type pqKeyRegistry struct {
 	mutex      sync.RWMutex
 	slot       phase0.Slot
-	validators []*pq.Validator
+	validators []*all.Validator
 }
 
 func (r *pqKeyRegistry) update(state *all.BeaconState) {
 	r.mutex.Lock()
 	defer r.mutex.Unlock()
 
-	if state.Slot < r.slot && len(state.XMSSValidators) <= len(r.validators) {
+	if state.Slot < r.slot && len(state.Validators) <= len(r.validators) {
 		return
 	}
 
 	r.slot = state.Slot
-	r.validators = state.XMSSValidators
+	r.validators = state.Validators
 }
 
 // GetValidatorXMSSKeys returns the leanXMSS public key and VRF root of a validator on a pq network.
@@ -39,5 +39,7 @@ func (indexer *Indexer) GetValidatorXMSSKeys(index phase0.ValidatorIndex) (pubke
 
 	validator := registry.validators[index]
 
-	return validator.PublicKey, validator.VRFRoot, true
+	copy(pubkey[:], validator.PublicKey[:pq.XMSSPubKeySize])
+
+	return pubkey, validator.VRFRoot, true
 }

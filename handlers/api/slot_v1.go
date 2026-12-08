@@ -254,13 +254,13 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 				vrfProof = append(vrfProof, body.VRFReveal[i][:]...)
 			}
 
-			signature := blockData.Block.XMSSSignature
+			signature := blockData.Block.Signature
 			data.PQ = &APISlotPQData{
 				XMSSSignature:        fmt.Sprintf("0x%x", signature[:]),
 				XMSSLeafIndex:        uint64(signature.LeafIndex()),
 				VRFLeaf:              fmt.Sprintf("0x%x", body.VRFReveal[0][:]),
 				VRFProof:             fmt.Sprintf("0x%x", vrfProof),
-				AttestationProofSize: uint64(len(body.AttestationProof)),
+				AttestationProofSize: uint64(len(body.Proof)),
 			}
 		}
 	}

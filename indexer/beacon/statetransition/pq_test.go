@@ -110,7 +110,7 @@ func TestPQEpochTransition(t *testing.T) {
 	}
 
 	for i, balance := range expected.EffectiveBalances {
-		if uint64(state.Validators[i].EffectiveBalance) != balance || uint64(state.XMSSValidators[i].EffectiveBalance) != balance {
+		if uint64(state.Validators[i].EffectiveBalance) != balance {
 			t.Fatalf("effective balance %d: %v, expected %v", i, state.Validators[i].EffectiveBalance, balance)
 		}
 	}
@@ -151,7 +151,7 @@ func TestPQPendingDeposits(t *testing.T) {
 	legacy.Pubkey[0] = 0x8a
 
 	topUp := &electra.PendingDeposit{
-		Pubkey:                state.Validators[2].PublicKey,
+		Pubkey:                utils.ValidatorPubkey(state.Validators[2]),
 		WithdrawalCredentials: state.Validators[2].WithdrawalCredentials,
 		Amount:                1_000_000_000,
 	}
@@ -163,19 +163,19 @@ func TestPQPendingDeposits(t *testing.T) {
 		t.Fatalf("epoch transition failed: %v", err)
 	}
 
-	if len(state.Validators) != 10 || len(state.XMSSValidators) != 10 || len(state.PendingDeposits) != 0 {
-		t.Fatalf("unexpected registry: %d validators, %d xmss validators, %d pending deposits", len(state.Validators), len(state.XMSSValidators), len(state.PendingDeposits))
+	if len(state.Validators) != 10 || len(state.PendingDeposits) != 0 {
+		t.Fatalf("unexpected registry: %d validators, %d pending deposits", len(state.Validators), len(state.PendingDeposits))
 	}
 
-	if state.XMSSValidators[8].PublicKey != xmssKey || state.XMSSValidators[8].VRFRoot[0] != 0x99 || state.XMSSValidators[8].EffectiveBalance != 32_000_000_000 {
-		t.Fatalf("unexpected new validator: %+v", state.XMSSValidators[8])
+	if state.Validators[8].PublicKey != utils.RegistryPubkey(spec.DataVersionPQ, xmssKey.DepositPubKey()) || state.Validators[8].Version != spec.DataVersionPQ || state.Validators[8].VRFRoot[0] != 0x99 || state.Validators[8].EffectiveBalance != 32_000_000_000 {
+		t.Fatalf("unexpected new validator: %+v", state.Validators[8])
 	}
 
 	if state.Validators[8].ExitEpoch != FarFutureEpoch {
 		t.Fatalf("xmss deposit validator must not be exited")
 	}
 
-	if state.Validators[9].ExitEpoch != 0 || state.XMSSValidators[9].ExitEpoch != 0 || isLegacyPubkey(state.Validators[9].PublicKey) {
+	if state.Validators[9].ExitEpoch != 0 || isLegacyPubkey(utils.ValidatorPubkey(state.Validators[9])) {
 		t.Fatalf("legacy deposit validator must be exited at once under its derived key: %+v", state.Validators[9])
 	}
 

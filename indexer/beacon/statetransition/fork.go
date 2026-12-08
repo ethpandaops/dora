@@ -1,6 +1,7 @@
 package statetransition
 
 import (
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
@@ -221,7 +222,7 @@ func onboardBuildersFromPendingDeposits(s *stateAccessor) []*electra.PendingDepo
 
 	validatorPubkeys := make(map[phase0.BLSPubKey]bool, len(s.Validators))
 	for _, v := range s.Validators {
-		validatorPubkeys[phase0.BLSPubKey(v.PublicKey)] = true
+		validatorPubkeys[utils.ValidatorPubkey(v)] = true
 	}
 
 	sigValid := batchVerifyOnboardingSignatures(s)

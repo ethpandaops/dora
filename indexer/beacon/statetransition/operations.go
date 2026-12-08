@@ -2,6 +2,7 @@ package statetransition
 
 import (
 	"bytes"
+	"github.com/ethpandaops/dora/utils"
 	"slices"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
@@ -147,7 +148,7 @@ func applyDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentia
 // be a top-up for a long-exited validator.
 func findValidatorByPubkeyInRegistry(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.ValidatorIndex {
 	for i, validator := range s.Validators {
-		if phase0.BLSPubKey(validator.PublicKey) == pubkey {
+		if utils.ValidatorPubkey(validator) == pubkey {
 			index := phase0.ValidatorIndex(i)
 			return &index
 		}
@@ -183,7 +184,7 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 // findBuilderByPubkey returns the builder registry index for a pubkey, if present.
 func findBuilderByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) (uint64, bool) {
 	for i, builder := range s.Builders {
-		if phase0.BLSPubKey(builder.PublicKey) == pubkey {
+		if utils.BuilderPubkey(builder) == pubkey {
 			return uint64(i), true
 		}
 	}
@@ -312,7 +313,7 @@ func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 func addBuilderToRegistry(s *stateAccessor, pubkey phase0.BLSPubKey, version byte, execAddr bellatrix.ExecutionAddress, amount phase0.Gwei, slot phase0.Slot) {
 	builder := &all.Builder{
 		Version:           s.Version,
-		PublicKey:         all.PubKey(pubkey),
+		PublicKey:         utils.RegistryPubkey(s.Version, pubkey),
 		BuilderVersion:    version,
 		ExecutionAddress:  execAddr,
 		Balance:           amount,
@@ -694,7 +695,7 @@ func queueExcessActiveBalance(s *stateAccessor, index phase0.ValidatorIndex) {
 
 	validator := s.Validators[index]
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
-		Pubkey:                phase0.BLSPubKey(validator.PublicKey),
+		Pubkey:                utils.ValidatorPubkey(validator),
 		WithdrawalCredentials: append([]byte(nil), validator.WithdrawalCredentials...),
 		Amount:                excess,
 		Signature:             blsG2PointAtInfinity,
@@ -991,7 +992,7 @@ func findValidatorByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.Va
 		for i, v := range s.Validators {
 			// Active now, or exited recently enough to still be on a sync committee.
 			if isActiveValidator(v, epoch) || v.ExitEpoch >= cutoff {
-				s.caches.pubkeyCache[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+				s.caches.pubkeyCache[utils.ValidatorPubkey(v)] = phase0.ValidatorIndex(i)
 			}
 		}
 	}

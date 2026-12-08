@@ -563,7 +563,7 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 	}
 
 	if blockData.Block.Version == spec.DataVersionPQ {
-		signature := blockData.Block.XMSSSignature
+		signature := blockData.Block.Signature
 		vrfProof := make([]byte, 0, pq.VRFProofLength*32)
 
 		for i := range body.VRFReveal {
@@ -575,7 +575,7 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			SignatureLeafIndex:   uint64(signature.LeafIndex()),
 			VRFLeaf:              body.VRFReveal[0][:],
 			VRFProof:             vrfProof,
-			AttestationProofSize: uint64(len(body.AttestationProof)),
+			AttestationProofSize: uint64(len(body.Proof)),
 		}
 
 		if requests := body.ParentExecutionRequests; requests != nil {

@@ -3,6 +3,7 @@ package beacon
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"github.com/ethpandaops/dora/utils"
 	"sync"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
@@ -56,7 +57,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	known := make(map[phase0.BLSPubKey]struct{}, len(realValidators))
 	totalActiveBalance := phase0.Gwei(0)
 	for _, v := range realValidators {
-		known[phase0.BLSPubKey(v.PublicKey)] = struct{}{}
+		known[utils.ValidatorPubkey(v)] = struct{}{}
 		if isActiveAtEpoch(v, in.currentEpoch) {
 			totalActiveBalance += v.EffectiveBalance
 		}

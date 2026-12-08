@@ -1005,7 +1005,7 @@ func (sim *stateSimulator) isRegisteredBuilder(pubkey phase0.BLSPubKey) bool {
 	}
 
 	builder := sim.indexer.builderCache.getBuilderByIndexAndRoot(gloas.BuilderIndex(index), sim.epochStats.dependentRoot)
-	if builder == nil || phase0.BLSPubKey(builder.PublicKey) != pubkey {
+	if builder == nil || utils.BuilderPubkey(builder) != pubkey {
 		// no builder at that index on this branch, or the index was reused by another pubkey
 		return false
 	}

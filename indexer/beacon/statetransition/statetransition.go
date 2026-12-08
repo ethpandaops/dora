@@ -93,8 +93,6 @@ func (st *StateTransition) PrepareEpochPreState(state *all.BeaconState, epoch ph
 		return fmt.Errorf("process_slots to epoch %d (slot %d): %w", epoch, targetSlot, err)
 	}
 
-	syncPQRegistries(state)
-
 	return nil
 }
 

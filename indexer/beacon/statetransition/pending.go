@@ -2,6 +2,7 @@ package statetransition
 
 import (
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
@@ -28,7 +29,7 @@ func processPendingDeposits(s *stateAccessor) error {
 	// (51K deposits × 2.2M validators) would take hours.
 	pubkeyIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
 	for i, v := range s.Validators {
-		pubkeyIndex[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+		pubkeyIndex[utils.ValidatorPubkey(v)] = phase0.ValidatorIndex(i)
 	}
 
 	// Computed once and reused: the deposit domain is fork-agnostic and depends
@@ -179,7 +180,7 @@ func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdraw
 	credentials := append([]byte(nil), withdrawalCredentials...)
 	v := &all.Validator{
 		Version:                    s.Version,
-		PublicKey:                  all.PubKey(pubkey),
+		PublicKey:                  utils.RegistryPubkey(s.Version, pubkey),
 		WithdrawalCredentials:      credentials,
 		EffectiveBalance:           0,
 		Slashed:                    false,

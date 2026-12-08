@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 
 	"github.com/ethpandaops/go-eth2-client/spec"
-	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/ethpandaops/go-eth2-client/spec/pq"
@@ -74,39 +73,7 @@ func applyPQPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pu
 		validator.WithdrawableEpoch = epoch + phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay)
 	}
 
-	xmssValidator := &pq.Validator{VRFRoot: pqDepositVRFRoot(deposit)}
-	copy(xmssValidator.PublicKey[:], pubkey[pq.DepositPrefixSize:])
-	s.XMSSValidators = append(s.XMSSValidators, xmssValidator)
-}
-
-func syncPQRegistries(state *all.BeaconState) {
-	if state.Version != spec.DataVersionPQ {
-		return
-	}
-
-	if len(state.XMSSValidators) == len(state.Validators) {
-		for i, validator := range state.Validators {
-			xmssValidator := state.XMSSValidators[i]
-			xmssValidator.WithdrawalCredentials = validator.WithdrawalCredentials
-			xmssValidator.EffectiveBalance = validator.EffectiveBalance
-			xmssValidator.Slashed = validator.Slashed
-			xmssValidator.ActivationEligibilityEpoch = validator.ActivationEligibilityEpoch
-			xmssValidator.ActivationEpoch = validator.ActivationEpoch
-			xmssValidator.ExitEpoch = validator.ExitEpoch
-			xmssValidator.WithdrawableEpoch = validator.WithdrawableEpoch
-		}
-	}
-
-	if len(state.XMSSBuilders) == len(state.Builders) {
-		for i, builder := range state.Builders {
-			xmssBuilder := state.XMSSBuilders[i]
-			xmssBuilder.Version = builder.Version
-			xmssBuilder.ExecutionAddress = builder.ExecutionAddress
-			xmssBuilder.Balance = builder.Balance
-			xmssBuilder.DepositEpoch = builder.DepositEpoch
-			xmssBuilder.WithdrawableEpoch = builder.WithdrawableEpoch
-		}
-	}
+	validator.VRFRoot = pqDepositVRFRoot(deposit)
 }
 
 const aggregatorsPerCommittee = 4

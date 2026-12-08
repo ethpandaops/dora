@@ -3,6 +3,7 @@ package beacon
 import (
 	"context"
 	"fmt"
+	"github.com/ethpandaops/dora/utils"
 	"sync"
 	"time"
 
@@ -235,7 +236,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 	// state.Validators/Balances must not be mutated, as the same state object is
 	// advanced for sibling epochs and stored in the state cache.
 	realValidatorCount := len(state.Validators)
-	validators := state.Validators
+	validators := utils.DepositFormValidators(state.Validators)
 	balances := state.Balances
 
 	if cache != nil && state.Version >= spec.DataVersionElectra && len(state.PendingDeposits) > 0 {
@@ -261,9 +262,9 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				},
 			})
 			if len(projectedValidators) > 0 {
-				validators = make([]*all.Validator, 0, realValidatorCount+len(projectedValidators))
-				validators = append(validators, state.Validators...)
-				validators = append(validators, projectedValidators...)
+				extended := make([]*all.Validator, 0, realValidatorCount+len(projectedValidators))
+				extended = append(extended, validators...)
+				validators = append(extended, projectedValidators...)
 
 				balances = make([]phase0.Gwei, 0, realValidatorCount+len(projectedBalances))
 				balances = append(balances, state.Balances...)
@@ -283,7 +284,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 	// Process builder set for Gloas+
 	if state.Version >= spec.DataVersionGloas {
 		if cache != nil {
-			cache.indexer.builderCache.updateBuilderSet(state.Slot, dependentRoot, state.Builders)
+			cache.indexer.builderCache.updateBuilderSet(state.Slot, dependentRoot, utils.DepositFormBuilders(state.Builders))
 		}
 
 		builderBalances := make([]phase0.Gwei, len(state.Builders))
@@ -295,7 +296,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 
 	validatorPubkeyMap := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(state.Validators))
 	for i, v := range state.Validators {
-		validatorPubkeyMap[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+		validatorPubkeyMap[utils.ValidatorPubkey(v)] = phase0.ValidatorIndex(i)
 	}
 
 	s.validatorBalances = balances
