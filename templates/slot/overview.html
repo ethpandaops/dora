@@ -141,6 +141,35 @@
         </div>
       {{ end }}
       {{ if ne .Slot 0 }}
+        {{ if .Block.PQ }}
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="The proposer's leanXMSS signature over the block">XMSS Signature:</span></div>
+          <div class="col-md-10">
+            {{ $hex := printf "%x" .Block.PQ.Signature }}
+            {{ len .Block.PQ.Signature }} bytes, leaf <span class="text-monospace">{{ .Block.PQ.SignatureLeafIndex }}</span>
+            <span class="text-monospace ms-2">0x{{ printf "%x" (slice .Block.PQ.Signature 0 8) }}…{{ printf "%x" (slice .Block.PQ.Signature (sub (len .Block.PQ.Signature) 8) (len .Block.PQ.Signature)) }}</span>
+            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ $hex }}"></i>
+            <a class="text-muted p-1" role="button" data-bs-toggle="collapse" data-bs-target="#pqSignatureFull" aria-expanded="false" aria-controls="pqSignatureFull" title="Show full value"><i class="fa fa-chevron-down"></i></a>
+            <div class="collapse text-monospace text-break small mt-1" id="pqSignatureFull">0x{{ $hex }}</div>
+          </div>
+        </div>
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="RANDAO entropy contribution: the leaf of the proposer's VRF tree for this slot">RANDAO Reveal:</span></div>
+          <div class="col-md-10">
+            {{ $hex := printf "%x" .Block.PQ.VRFProof }}
+            <span class="text-monospace text-break">0x{{ printf "%x" .Block.PQ.VRFLeaf }}</span>
+            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .Block.PQ.VRFLeaf }}"></i>
+            <span class="text-muted ms-2">VRF proof, {{ len .Block.PQ.VRFProof }} bytes</span>
+            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy the VRF proof" data-clipboard-text="0x{{ $hex }}"></i>
+            <a class="text-muted p-1" role="button" data-bs-toggle="collapse" data-bs-target="#pqVrfProofFull" aria-expanded="false" aria-controls="pqVrfProofFull" title="Show the VRF proof"><i class="fa fa-chevron-down"></i></a>
+            <div class="collapse text-monospace text-break small mt-1" id="pqVrfProofFull">0x{{ $hex }}</div>
+          </div>
+        </div>
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Proof of the leanXMSS signatures of all attestations in this block">Attestation Proof:</span></div>
+          <div class="col-md-10">{{ formatAddCommas .Block.PQ.AttestationProofSize }} bytes</div>
+        </div>
+        {{ else }}
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="The BLS signature obtained by using the BeaconState, BeaconBlock and private key">Signature:</span></div>
           <div class="col-md-10 text-monospace text-break">
@@ -155,6 +184,7 @@
             <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .Block.RandaoReveal }}"></i>
           </div>
         </div>
+        {{ end }}
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="32 byte long message included by the block proposer">Graffiti:</span></div>
           <div class="col-md-10 d-flex justify-between flex-wrap">

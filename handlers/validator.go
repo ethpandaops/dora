@@ -17,6 +17,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -149,6 +150,10 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 		WithdrawCredentials: validator.Validator.WithdrawalCredentials,
 		TabView:             tabView,
 		ElectraIsActive:     specs.ElectraForkEpoch != nil && uint64(chainState.CurrentEpoch()) >= *specs.ElectraForkEpoch,
+	}
+
+	if validator.Validator.Version == spec.DataVersionPQ {
+		pageData.VRFRoot = validator.Validator.VRFRoot[:]
 	}
 
 	// The actual balance is only available while a recent epoch state is loaded; right

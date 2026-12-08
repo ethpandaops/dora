@@ -153,7 +153,7 @@ func APIValidatorNamesV1(w http.ResponseWriter, r *http.Request) {
 
 		if validator != nil {
 			validatorInfo.Name = services.GlobalBeaconService.GetValidatorName(index)
-			validatorInfo.PublicKey = fmt.Sprintf("0x%x", types.ValidatorKey(validator.Validator).Bytes())
+			validatorInfo.PublicKey = types.ValidatorKey(validator.Validator).String()
 		}
 
 		validatorNames = append(validatorNames, validatorInfo)

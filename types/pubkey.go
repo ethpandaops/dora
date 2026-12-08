@@ -65,8 +65,13 @@ func (k PubKey) StateKey() all.PubKey {
 	return key
 }
 
-// Bytes returns the key in its own length: 32 bytes for XMSS, 48 for BLS.
+// Bytes returns the 48-byte form of the key.
 func (k PubKey) Bytes() []byte {
+	return k[:]
+}
+
+// Native returns the key in its own length: 32 bytes for XMSS, 48 for BLS.
+func (k PubKey) Native() []byte {
 	if k.IsXMSS() {
 		return k[pq.DepositPrefixSize:]
 	}
@@ -76,7 +81,7 @@ func (k PubKey) Bytes() []byte {
 
 // String returns the key as 0x-prefixed hex in its own length.
 func (k PubKey) String() string {
-	return fmt.Sprintf("%#x", k.Bytes())
+	return fmt.Sprintf("%#x", k.Native())
 }
 
 // ValidatorKey returns the public key of a beacon state validator.

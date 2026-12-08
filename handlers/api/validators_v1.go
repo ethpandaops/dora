@@ -213,7 +213,7 @@ func APIValidatorsV1(w http.ResponseWriter, r *http.Request) {
 		validatorInfo := &APIValidatorInfo{
 			Index:             uint64(validator.Index),
 			Name:              services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			PublicKey:         fmt.Sprintf("0x%x", types.ValidatorKey(validator.Validator).Bytes()),
+			PublicKey:         types.ValidatorKey(validator.Validator).String(),
 			Balance:           uint64(validator.Balance),
 			EffectiveBalance:  uint64(validator.Validator.EffectiveBalance),
 			WithdrawalCreds:   fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials),

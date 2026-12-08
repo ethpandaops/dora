@@ -194,6 +194,15 @@ func (ci *DepositIndexer) persistDepositTxs(tx *sqlx.Tx, requests []*dbtypes.Dep
 
 // checkDepositValidity checks if a deposit transaction has a valid signature
 func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, parentTxs []*dbtypes.DepositTx, forkId uint64) {
+	// a pq deposit carries no signature
+	if pubkey, ok := dtypes.PubKeyFromBytes(depositTx.PublicKey); ok && pubkey.IsXMSS() {
+		chainState := ds.indexerCtx.ChainState
+		if chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+			depositTx.ValidSignature = 1
+			return
+		}
+	}
+
 	// first, check if there is already a valid deposit for the same public key
 	isTopUp := false
 	for _, parentTx := range parentTxs {

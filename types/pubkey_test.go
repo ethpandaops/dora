@@ -22,8 +22,8 @@ func TestPubKeyForms(t *testing.T) {
 		t.Fatalf("pq state key = %x, want the deposit form", key[:])
 	}
 
-	if key.StateKey() != stateKey || !bytes.Equal(key.Bytes(), xmss[:]) {
-		t.Errorf("state key %x, bytes %x", key.StateKey(), key.Bytes())
+	if key.StateKey() != stateKey || !bytes.Equal(key.Native(), xmss[:]) {
+		t.Errorf("state key %x, native %x", key.StateKey(), key.Native())
 	}
 
 	for _, input := range [][]byte{xmss[:], key[:]} {
@@ -40,7 +40,7 @@ func TestPubKeyForms(t *testing.T) {
 	bls := all.PubKey{0x8f, 0x11}
 
 	blsKey := PubKeyFromState(spec.DataVersionGloas, bls)
-	if blsKey.IsXMSS() || blsKey != PubKey(bls) || blsKey.StateKey() != bls || len(blsKey.Bytes()) != 48 {
+	if blsKey.IsXMSS() || blsKey != PubKey(bls) || blsKey.StateKey() != bls || len(blsKey.Native()) != 48 {
 		t.Errorf("bls key = %x", blsKey[:])
 	}
 }

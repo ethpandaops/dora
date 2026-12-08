@@ -129,10 +129,12 @@
           </span>
         </div>
       </div>
+      {{ if not .Block.PQ }}
       <div class="row p-1 mx-0">
         <div class="col-md-2">Signature:</div>
         <div class="col-md-10 text-monospace text-break" data-bind="text: '0x' + signatureHex()"></div>
       </div>
+      {{ end }}
     </div>
   </div>
   {{ html "<!-- /ko -->" }}

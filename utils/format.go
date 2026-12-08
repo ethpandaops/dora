@@ -609,6 +609,15 @@ func FormatEthTransactionLink(hash []byte, width uint64) template.HTML {
 	return template.HTML(fmt.Sprintf(`<span data-bs-toggle="tooltip" title="%s">%s</span>`, txhash, caption))
 }
 
+// FormatPubKey returns a public key as hex in its own length: 32 bytes for XMSS, 48 for BLS.
+func FormatPubKey(pubkey []byte) string {
+	if key, ok := types.PubKeyFromBytes(pubkey); ok {
+		return fmt.Sprintf("%x", key.Native())
+	}
+
+	return fmt.Sprintf("%x", pubkey)
+}
+
 func FormatEthAddress(address []byte) template.HTML {
 	caption := common.BytesToAddress(address).String()
 	return template.HTML(caption)
