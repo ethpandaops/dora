@@ -21,6 +21,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -57,6 +58,8 @@ func Slot(w http.ResponseWriter, r *http.Request) {
 		"slot/consolidation_requests.html",
 		"slot/builder_deposit_requests.html",
 		"slot/builder_exit_requests.html",
+		"slot/validator_pq_registration_requests.html",
+		"slot/builder_pq_registration_requests.html",
 		"slot/bids.html",
 		"slot/arrival.html",
 		"_shared/arrival_chart.html",
@@ -409,6 +412,12 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 			ensAddrs = append(ensAddrs, req.Address)
 		}
 		for _, req := range block.BuilderExitRequests {
+			ensAddrs = append(ensAddrs, req.SourceAddress)
+		}
+		for _, req := range block.ValidatorPQRegistrationRequests {
+			ensAddrs = append(ensAddrs, req.SourceAddress)
+		}
+		for _, req := range block.BuilderPQRegistrationRequests {
 			ensAddrs = append(ensAddrs, req.SourceAddress)
 		}
 		pageData.SetEnsNames(resolveEnsNames(ctx, ensAddrs))
@@ -1067,6 +1076,8 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			getSlotPageConsolidationRequests(pageData, requests.Consolidations, blockData.Header.Message.Slot)
 			getSlotPageBuilderDeposits(ctx, pageData, requests.BuilderDeposits)
 			getSlotPageBuilderExits(ctx, pageData, requests.BuilderExits)
+			getSlotPageValidatorPQRegistrations(pageData, requests.ValidatorPQRegistrations, blockData.Header.Message.Slot)
+			getSlotPageBuilderPQRegistrations(ctx, pageData, requests.BuilderPQRegistrations)
 		}
 	}
 
@@ -1495,6 +1506,68 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 	}
 
 	pageData.BuilderExitRequestsCount = uint64(len(pageData.BuilderExitRequests))
+}
+
+func getSlotPageValidatorPQRegistrations(pageData *models.SlotPageBlockData, registrations []*heze.ValidatorPQRegistrationRequest, slot phase0.Slot) {
+	pageData.ValidatorPQRegistrationRequests = make([]*models.SlotPageValidatorPQRegistrationRequest, 0, len(registrations))
+
+	for _, reg := range registrations {
+		requestData := &models.SlotPageValidatorPQRegistrationRequest{
+			SourceAddress: reg.SourceAddress[:],
+			PublicKey:     reg.ValidatorPubkey[:],
+			PQData:        reg.PQData[:],
+		}
+
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(reg.ValidatorPubkey); found {
+			fullIndex := uint64(validatorIdx)
+			if fullIndex&services.BuilderIndexFlag == 0 {
+				requestData.Exists = true
+				requestData.ValidatorIndex = fullIndex
+				requestData.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(fullIndex, slot)
+			}
+		}
+
+		pageData.ValidatorPQRegistrationRequests = append(pageData.ValidatorPQRegistrationRequests, requestData)
+	}
+
+	pageData.ValidatorPQRegistrationRequestsCount = uint64(len(pageData.ValidatorPQRegistrationRequests))
+}
+
+func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.SlotPageBlockData, registrations []*heze.BuilderPQRegistrationRequest) {
+	pageData.BuilderPQRegistrationRequests = make([]*models.SlotPageBuilderPQRegistrationRequest, 0, len(registrations))
+
+	resolvedIdx := make([]gloas.BuilderIndex, len(registrations))
+	resolvedOk := make([]bool, len(registrations))
+	indexes := make([]gloas.BuilderIndex, 0, len(registrations))
+	for i, reg := range registrations {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(reg.BuilderPubkey); found {
+			resolvedIdx[i] = builderIdx
+			resolvedOk[i] = true
+			indexes = append(indexes, builderIdx)
+		}
+	}
+	builders := services.GlobalBeaconService.GetActiveBuildersByIndexes(ctx, indexes)
+
+	for i, reg := range registrations {
+		requestData := &models.SlotPageBuilderPQRegistrationRequest{
+			SourceAddress: reg.SourceAddress[:],
+			PublicKey:     reg.BuilderPubkey[:],
+			PQData:        reg.PQData[:],
+		}
+
+		if resolvedOk[i] {
+			if b := builders[resolvedIdx[i]]; b != nil && bytes.Equal(b.PublicKey[:], reg.BuilderPubkey[:]) {
+				requestData.HasBuilderIndex = true
+				requestData.BuilderIndex = uint64(resolvedIdx[i])
+			} else {
+				requestData.IsInactiveBuilder = true
+			}
+		}
+
+		pageData.BuilderPQRegistrationRequests = append(pageData.BuilderPQRegistrationRequests, requestData)
+	}
+
+	pageData.BuilderPQRegistrationRequestsCount = uint64(len(pageData.BuilderPQRegistrationRequests))
 }
 
 func getSlotPageBids(ctx context.Context, pageData *models.SlotPageBlockData, blockSlot phase0.Slot) {

@@ -425,12 +425,12 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 	contractVerifier := common.HexToAddress("0x4444444444444444444444444444444444444444")
 	explicit := common.HexToHash("0xabcd")
 
-	p256Frame, err := txtypes.ProtocolProofFrame(txtypes.P256Verifier, common.BytesToHash(paymaster.Bytes()), explicit, true)
+	p256Frame, err := txtypes.ProtocolProofFrame(txtypes.P256Verifier, common.BytesToHash(paymaster.Bytes()), explicit)
 	if err != nil {
 		t.Fatalf("P256 proof frame: %v", err)
 	}
 
-	sphincsFrame, err := txtypes.ProtocolProofFrame(txtypes.LeanSphincsVerifier, common.HexToHash("0x1122"), common.Hash{}, false)
+	sphincsFrame, err := txtypes.ProtocolProofFrame(txtypes.LeanSphincsVerifier, common.HexToHash("0x1122"), common.Hash{})
 	if err != nil {
 		t.Fatalf("leanSPHINCS proof frame: %v", err)
 	}
@@ -440,7 +440,7 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 		txtypes.Secp256k1ProofFrame(frameTestSender),
 		p256Frame,
 		sphincsFrame,
-		txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000, false),
+		txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000),
 	}, frameTx.Frames...)
 
 	pageData := &models.TransactionPageData{

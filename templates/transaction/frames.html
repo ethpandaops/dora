@@ -339,7 +339,7 @@
           {{ if $frame.TargetIsSender }}<span class="frm-note" data-bs-toggle="tooltip" data-bs-placement="top" title="The frame declares no target, which addresses the transaction's sender">(sender)</span>{{ end }}
           {{ if $frame.IsProof }}
           <span class="frm-method badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if eq $frame.ProofVerifierName "contract" }}A contract verifier, called in the pure context{{ else }}A protocol verifier, evaluated natively{{ end }}, attests that the key authorizes the message">{{ $frame.ProofVerifierName }} proof</span>
-          <span class="frm-note frm-trail">{{ formatAddCommas $frame.ProofLen }} B{{ if $frame.ProofCommitted }}, committed{{ end }}</span>
+          <span class="frm-note frm-trail">{{ formatAddCommas $frame.ProofLen }} B</span>
           {{ else if gt $frame.DataLen 0 }}
           <span class="frm-method badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if $frame.MethodSignature }}{{ $frame.MethodSignature }}{{ else if gt (len $frame.MethodID) 0 }}Method {{ formatHexBytes $frame.MethodID }}{{ else }}Calldata{{ end }}">{{ if $frame.MethodName }}{{ $frame.MethodName }}{{ else if gt (len $frame.MethodID) 0 }}{{ formatHexBytes $frame.MethodID }}{{ else }}{{ $frame.DataLen }} B{{ end }}</span>
           {{ end }}
@@ -406,7 +406,7 @@
           <dt>Message</dt>
           <dd class="text-monospace">{{ if $frame.ProofMsgIsSigHash }}<span class="text-muted">zero: the transaction's signature hash</span>{{ else }}{{ formatHexBytes $frame.ProofMsg }}{{ end }}</dd>
           <dt>Proof</dt>
-          <dd>{{ formatAddCommas $frame.ProofLen }} bytes{{ if $frame.ProofCommitted }} <span class="badge text-bg-light text-dark border ms-1" data-bs-toggle="tooltip" title="PROOF_COMMIT: the signature hash commits to the proof's keccak256 digest, not just its length">committed</span>{{ else }} <span class="text-muted">(the signature hash commits to its length only)</span>{{ end }}</dd>
+          <dd>{{ formatAddCommas $frame.ProofLen }} bytes <span class="text-muted">(the signature hash commits to its length only)</span></dd>
           {{ else if $frame.HasTarget }}
           <dt>Caller</dt>
           <dd>

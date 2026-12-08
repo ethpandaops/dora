@@ -563,7 +563,8 @@ func (cs *ChainState) IsEip7805Enabled(epoch phase0.Epoch) bool {
 		return false
 	}
 
-	return cs.specs.HezeForkEpoch != nil && phase0.Epoch(*cs.specs.HezeForkEpoch) <= epoch
+	return cs.specs.InclusionListCommitteeSize > 0 &&
+		cs.specs.Eip7805ForkEpoch != nil && phase0.Epoch(*cs.specs.Eip7805ForkEpoch) <= epoch
 }
 
 func (cs *ChainState) IsFuluEnabled(epoch phase0.Epoch) bool {

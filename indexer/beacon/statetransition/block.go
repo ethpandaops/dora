@@ -295,7 +295,7 @@ func processFuluExecutionPayload(s *stateAccessor, block *all.SignedBeaconBlock)
 // settles its builder payment when the current block builds on a full parent payload.
 // Spec: new first step of process_block in Gloas — payload envelopes no longer trigger
 // state transitions; instead each block processes its parent's delivered payload via
-// block.body.parent_execution_requests. Heze (EIP-7805) keeps the same body field.
+// block.body.parent_execution_requests. Heze keeps the same body field.
 //
 // New in Gloas: https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-process_parent_execution_payload
 func processParentExecutionPayload(s *stateAccessor, block *all.SignedBeaconBlock) {

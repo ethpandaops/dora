@@ -695,7 +695,7 @@ func TestFramesThatEnterNoCodeHaveNoCallee(t *testing.T) {
 		Sender: frameSender,
 		Frames: []*txtypes.Frame{
 			txtypes.Secp256k1ProofFrame(frameSender),
-			txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000, false),
+			txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000),
 			txtypes.DependencyFrame(txtypes.FrameDependency{
 				Scheme:          txtypes.DepSchemeLeanSphincs,
 				VerificationKey: common.HexToHash("0x1122"),

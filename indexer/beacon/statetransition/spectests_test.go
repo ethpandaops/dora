@@ -18,6 +18,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/golang/snappy"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -159,6 +160,9 @@ func TestSpecVectors(t *testing.T) {
 				}
 
 				t.Run(fork, func(t *testing.T) {
+					if fork == "heze" && specs.MaxValidatorPQRegistrationRequestsPerPayload == 0 {
+						t.Skip("skipping pre-rescope Heze spec vectors (missing MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD; rescoped Heze targets consensus-specs@5b3e7875+)")
+					}
 					runForkSuites(t, filepath.Join(testsDir, preset, fork), fork, version, specs, ds, stats)
 				})
 			}
@@ -353,6 +357,16 @@ func (tc *specTestCase) runOperation(t *testing.T, handler string) error {
 		request := &electra.ConsolidationRequest{}
 		tc.readSSZ(t, "consolidation_request", request)
 		processConsolidationRequest(s, request)
+
+	case "validator_pq_registration_request":
+		request := &heze.ValidatorPQRegistrationRequest{}
+		tc.readSSZ(t, "validator_pq_registration_request", request)
+		processValidatorPQRegistrationRequest(s, request)
+
+	case "builder_pq_registration_request":
+		request := &heze.BuilderPQRegistrationRequest{}
+		tc.readSSZ(t, "builder_pq_registration_request", request)
+		processBuilderPQRegistrationRequest(s, request)
 
 	case "sync_aggregate":
 		aggregate := &altair.SyncAggregate{}

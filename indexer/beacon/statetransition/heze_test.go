@@ -1,0 +1,411 @@
+package statetransition
+
+import (
+	"testing"
+
+	"github.com/ethpandaops/dora/clients/consensus"
+	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
+	"github.com/ethpandaops/go-eth2-client/spec/capella"
+	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	dynssz "github.com/pk910/dynamic-ssz"
+)
+
+func testHezeSpecs(hezeForkEpoch uint64) *consensus.ChainSpec {
+	specs := &consensus.ChainSpec{}
+	specs.SlotsPerEpoch = 8
+	specs.SlotsPerHistoricalRoot = 64
+	specs.EpochsPerHistoricalVector = 64
+	specs.EpochsPerSlashingVector = 64
+	specs.MinSeedLookahead = 1
+	specs.MaxSeedLookahead = 4
+	specs.MinValidatorWithdrawbilityDelay = 256
+	specs.MinBuilderWithdrawabilityDelay = 64
+	specs.ShardCommitteePeriod = 0
+	specs.EffectiveBalanceIncrement = 1_000_000_000
+	specs.MinActivationBalance = 32_000_000_000
+	specs.MaxEffectiveBalance = 32_000_000_000
+	specs.MaxEffectiveBalanceElectra = 2_048_000_000_000
+	specs.ChurnLimitQuotient = 65536
+	specs.ChurnLimitQuotientGloas = 32
+	specs.ConsolidationChurnLimitQuotient = 1
+	specs.MinPerEpochChurnLimitElectra = 128_000_000_000
+	specs.MaxPerEpochActivationExitChurnLimit = 256_000_000_000
+	specs.MaxPerEpochActivationChurnLimitGloas = 256_000_000_000
+	specs.PendingConsolidationsLimit = 64
+	specs.MaxWithdrawalsPerPayload = 16
+	specs.MaxValidatorsPerWithdrawalsSweep = 16
+	specs.MaxBuildersPerWithdrawalsSweep = 16
+	specs.PtcSize = 4
+	specs.GloasForkVersion = phase0.Version{0x07, 0x00, 0x00, 0x00}
+	specs.HezeForkVersion = phase0.Version{0x08, 0x00, 0x00, 0x00}
+	specs.HezeForkEpoch = &hezeForkEpoch
+	specs.MaxValidatorPQRegistrationRequestsPerPayload = 1024
+	specs.MaxBuilderPQRegistrationRequestsPerPayload = 1024
+	return specs
+}
+
+func testHezeState(version spec.DataVersion, slot phase0.Slot, specs *consensus.ChainSpec) *all.BeaconState {
+	valAddr0 := bellatrix.ExecutionAddress{0xaa}
+	valAddr1 := bellatrix.ExecutionAddress{0xbb}
+	valAddr2 := bellatrix.ExecutionAddress{0xcc}
+
+	makeCreds := func(prefix byte, addr bellatrix.ExecutionAddress) []byte {
+		creds := make([]byte, 32)
+		creds[0] = prefix
+		copy(creds[12:], addr[:])
+		return creds
+	}
+
+	validators := []*all.Validator{
+		{
+			Version:               version,
+			PublicKey:             all.PubKey{0x01},
+			WithdrawalCredentials: makeCreds(0x02, valAddr0),
+			EffectiveBalance:      32_000_000_000,
+			ActivationEpoch:       0,
+			ExitEpoch:             FarFutureEpoch,
+			WithdrawableEpoch:     FarFutureEpoch,
+		},
+		{
+			Version:               version,
+			PublicKey:             all.PubKey{0x02},
+			WithdrawalCredentials: makeCreds(0x02, valAddr1),
+			EffectiveBalance:      32_000_000_000,
+			ActivationEpoch:       0,
+			ExitEpoch:             FarFutureEpoch,
+			WithdrawableEpoch:     FarFutureEpoch,
+		},
+		{
+			Version:               version,
+			PublicKey:             all.PubKey{0x03},
+			WithdrawalCredentials: makeCreds(0x01, valAddr2),
+			EffectiveBalance:      32_000_000_000,
+			ActivationEpoch:       0,
+			ExitEpoch:             FarFutureEpoch,
+			WithdrawableEpoch:     FarFutureEpoch,
+		},
+		{
+			// Pending validator with 0x02 credentials: allowed to register PQ material.
+			Version:               version,
+			PublicKey:             all.PubKey{0x04},
+			WithdrawalCredentials: makeCreds(0x02, valAddr0),
+			EffectiveBalance:      32_000_000_000,
+			ActivationEpoch:       FarFutureEpoch,
+			ExitEpoch:             FarFutureEpoch,
+			WithdrawableEpoch:     FarFutureEpoch,
+		},
+	}
+
+	builders := []*all.Builder{
+		{
+			Version:           version,
+			PublicKey:         all.PubKey{0xb1},
+			ExecutionAddress:  bellatrix.ExecutionAddress{0xd1},
+			Balance:           64_000_000_000,
+			DepositEpoch:      0,
+			WithdrawableEpoch: FarFutureEpoch,
+		},
+		{
+			Version:           version,
+			PublicKey:         all.PubKey{0xb2},
+			ExecutionAddress:  bellatrix.ExecutionAddress{0xd2},
+			Balance:           64_000_000_000,
+			DepositEpoch:      0,
+			WithdrawableEpoch: FarFutureEpoch,
+		},
+	}
+
+	payments := make([]*gloas.BuilderPendingPayment, 2*specs.SlotsPerEpoch)
+	for i := range payments {
+		payments[i] = &gloas.BuilderPendingPayment{Withdrawal: &gloas.BuilderPendingWithdrawal{}}
+	}
+
+	ptcWindow := make([][]phase0.ValidatorIndex, (2+specs.MinSeedLookahead)*specs.SlotsPerEpoch)
+	for i := range ptcWindow {
+		ptcWindow[i] = make([]phase0.ValidatorIndex, specs.PtcSize)
+	}
+
+	return &all.BeaconState{
+		Version:     version,
+		Slot:        slot,
+		Fork:        &phase0.Fork{PreviousVersion: specs.GloasForkVersion, CurrentVersion: specs.GloasForkVersion, Epoch: 0},
+		BlockRoots:  make([]phase0.Root, specs.SlotsPerHistoricalRoot),
+		StateRoots:  make([]phase0.Root, specs.SlotsPerHistoricalRoot),
+		RANDAOMixes: make([]phase0.Root, specs.EpochsPerHistoricalVector),
+		Slashings:   make([]phase0.Gwei, specs.EpochsPerSlashingVector),
+		ETH1Data:    &phase0.ETH1Data{BlockHash: make([]byte, 32)},
+		ETH1DataVotes: []*phase0.ETH1Data{
+			{BlockHash: make([]byte, 32)},
+		},
+		ETH1DepositIndex:             5,
+		DepositRequestsStartIndex:    5,
+		Validators:                   validators,
+		Balances:                     []phase0.Gwei{32_000_000_000, 32_000_000_000, 32_000_000_000, 32_000_000_000},
+		PreviousEpochParticipation:   make([]altair.ParticipationFlags, len(validators)),
+		CurrentEpochParticipation:    make([]altair.ParticipationFlags, len(validators)),
+		InactivityScores:             make([]uint64, len(validators)),
+		PreviousJustifiedCheckpoint:  &phase0.Checkpoint{},
+		CurrentJustifiedCheckpoint:   &phase0.Checkpoint{},
+		FinalizedCheckpoint:          &phase0.Checkpoint{Epoch: 1},
+		CurrentSyncCommittee:         &altair.SyncCommittee{},
+		NextSyncCommittee:            &altair.SyncCommittee{},
+		LatestBlockHeader:            &phase0.BeaconBlockHeader{Slot: slot},
+		ProposerLookahead:            make([]phase0.ValidatorIndex, (specs.MinSeedLookahead+1)*specs.SlotsPerEpoch),
+		Builders:                     builders,
+		ExecutionPayloadAvailability: make([]uint8, specs.SlotsPerHistoricalRoot/8),
+		BuilderPendingPayments:       payments,
+		BuilderPendingWithdrawals:    make([]*gloas.BuilderPendingWithdrawal, 0),
+		PayloadExpectedWithdrawals:   make([]*capella.Withdrawal, 0),
+		PTCWindow:                    ptcWindow,
+		LatestExecutionPayloadBid: &all.ExecutionPayloadBid{
+			Version:               version,
+			Slot:                  slot,
+			BlockHash:             phase0.Hash32{0x99},
+			ExecutionRequestsRoot: phase0.Root{0x88},
+		},
+		ValidatorPQRegistrations: make([]*heze.ValidatorPQRegistration, 0),
+		BuilderPQRegistrations:   make([]*heze.BuilderPQRegistration, 0),
+	}
+}
+
+func TestUpgradeToHezeDropsEth1AndInitializesPQRegistrations(t *testing.T) {
+	specs := testHezeSpecs(2)
+	ds := dynssz.NewDynSsz(map[string]any{
+		"SLOTS_PER_EPOCH":              specs.SlotsPerEpoch,
+		"SLOTS_PER_HISTORICAL_ROOT":    specs.SlotsPerHistoricalRoot,
+		"EPOCHS_PER_HISTORICAL_VECTOR": specs.EpochsPerHistoricalVector,
+		"EPOCHS_PER_SLASHINGS_VECTOR":  specs.EpochsPerSlashingVector,
+		"MIN_SEED_LOOKAHEAD":           specs.MinSeedLookahead,
+		"PTC_SIZE":                     specs.PtcSize,
+		"SYNC_COMMITTEE_SIZE":          uint64(32),
+		"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": specs.MaxValidatorPQRegistrationRequestsPerPayload,
+		"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD":   specs.MaxBuilderPQRegistrationRequestsPerPayload,
+	})
+	st := NewStateTransition(specs, ds)
+
+	state := testHezeState(spec.DataVersionGloas, phase0.Slot(2*specs.SlotsPerEpoch), specs)
+	s, err := st.newAccessor(state)
+	if err != nil {
+		t.Fatalf("newAccessor: %v", err)
+	}
+
+	maybeUpgradeToHeze(s)
+
+	if state.Version != spec.DataVersionHeze {
+		t.Fatalf("version = %v, want heze", state.Version)
+	}
+	if state.Fork.CurrentVersion != specs.HezeForkVersion || state.Fork.Epoch != 2 {
+		t.Fatalf("fork = %+v, want HezeForkVersion at epoch 2", state.Fork)
+	}
+	if state.ETH1Data != nil || state.ETH1DataVotes != nil || state.ETH1DepositIndex != 0 || state.DepositRequestsStartIndex != 0 {
+		t.Fatalf("Eth1 bridge fields were not cleared during upgradeToHeze")
+	}
+	if state.LatestExecutionPayloadBid == nil || state.LatestExecutionPayloadBid.Version != spec.DataVersionHeze ||
+		state.LatestExecutionPayloadBid.BlockHash != (phase0.Hash32{0x99}) {
+		t.Fatalf("LatestExecutionPayloadBid not preserved across upgradeToHeze: %+v", state.LatestExecutionPayloadBid)
+	}
+	if state.ValidatorPQRegistrations == nil || len(state.ValidatorPQRegistrations) != 0 {
+		t.Fatalf("ValidatorPQRegistrations not initialized empty")
+	}
+	if state.BuilderPQRegistrations == nil || len(state.BuilderPQRegistrations) != 0 {
+		t.Fatalf("BuilderPQRegistrations not initialized empty")
+	}
+}
+
+func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
+	specs := testHezeSpecs(1)
+	ds := dynssz.GetGlobalDynSsz()
+	st := NewStateTransition(specs, ds)
+
+	state := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+	state.Fork.CurrentVersion = specs.HezeForkVersion
+	state.Fork.Epoch = 1
+	s, err := st.newAccessor(state)
+	if err != nil {
+		t.Fatalf("newAccessor: %v", err)
+	}
+
+	var pqDataA [64]byte
+	pqDataA[0], pqDataA[32] = 0x11, 0x01
+	var pqDataAUpdated [64]byte
+	pqDataAUpdated[0], pqDataAUpdated[32] = 0x11, 0x02 // same first 32 bytes, updated second half (PR-5956)
+	var pqDataB [64]byte
+	pqDataB[0], pqDataB[32] = 0x22, 0x01
+
+	var bldPQA [32]byte
+	bldPQA[0] = 0x55
+	var bldPQANew [32]byte
+	bldPQANew[0] = 0x66
+
+	// 1. Valid registration for active validator 0 (0x02) and pending validator 3 (0x02).
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
+		ValidatorPubkey: phase0.BLSPubKey{0x01},
+		PQData:          pqDataA,
+	})
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
+		ValidatorPubkey: phase0.BLSPubKey{0x04},
+		PQData:          pqDataB,
+	})
+	if len(state.ValidatorPQRegistrations) != 2 {
+		t.Fatalf("got %d validator PQ registrations, want 2", len(state.ValidatorPQRegistrations))
+	}
+
+	// 2. Validator 0 updates the second half of its PQ data keeping the same first 32 bytes (PR-5956).
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
+		ValidatorPubkey: phase0.BLSPubKey{0x01},
+		PQData:          pqDataAUpdated,
+	})
+	if len(state.ValidatorPQRegistrations) != 2 || state.ValidatorPQRegistrations[0].PQData != pqDataAUpdated {
+		t.Fatalf("validator 0 PQ registration was not updated in place: %+v", state.ValidatorPQRegistrations[0])
+	}
+
+	// 3. Invalid requests must be ignored:
+	// - Validator 1 reusing validator 0's first 32 bytes
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xbb},
+		ValidatorPubkey: phase0.BLSPubKey{0x02},
+		PQData:          pqDataA,
+	})
+	// - Validator 2 with 0x01 credentials (non-compounding)
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xcc},
+		ValidatorPubkey: phase0.BLSPubKey{0x03},
+		PQData:          [64]byte{0x33},
+	})
+	// - Wrong source address for validator 1
+	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
+		SourceAddress:   bellatrix.ExecutionAddress{0xff},
+		ValidatorPubkey: phase0.BLSPubKey{0x02},
+		PQData:          [64]byte{0x44},
+	})
+	if len(state.ValidatorPQRegistrations) != 2 {
+		t.Fatalf("invalid validator PQ requests should be ignored, got %d registrations", len(state.ValidatorPQRegistrations))
+	}
+
+	// 4. Builder PQ registration, duplicate rejection, and update.
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xd1},
+		BuilderPubkey: phase0.BLSPubKey{0xb1},
+		PQData:        bldPQA,
+	})
+	// Duplicate PQData by another builder rejected.
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xd2},
+		BuilderPubkey: phase0.BLSPubKey{0xb2},
+		PQData:        bldPQA,
+	})
+	// Wrong source address rejected.
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xff},
+		BuilderPubkey: phase0.BLSPubKey{0xb2},
+		PQData:        bldPQANew,
+	})
+	if len(state.BuilderPQRegistrations) != 1 || state.BuilderPQRegistrations[0].PQData != bldPQA {
+		t.Fatalf("unexpected builder PQ registrations: %+v", state.BuilderPQRegistrations)
+	}
+	// Builder 0 updates its PQ data.
+	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xd1},
+		BuilderPubkey: phase0.BLSPubKey{0xb1},
+		PQData:        bldPQANew,
+	})
+	if len(state.BuilderPQRegistrations) != 1 || state.BuilderPQRegistrations[0].PQData != bldPQANew {
+		t.Fatalf("builder 0 PQ registration not updated: %+v", state.BuilderPQRegistrations[0])
+	}
+
+	// 5. Removing validator PQ registration on consolidation and exit, and builder PQ registration on builder exit.
+	// Consolidate validator 0 into validator 1.
+	processConsolidationRequest(s, &electra.ConsolidationRequest{
+		SourceAddress: bellatrix.ExecutionAddress{0xaa},
+		SourcePubkey:  phase0.BLSPubKey{0x01},
+		TargetPubkey:  phase0.BLSPubKey{0x02},
+	})
+	if len(state.ValidatorPQRegistrations) != 1 || state.ValidatorPQRegistrations[0].ValidatorIndex != 3 {
+		t.Fatalf("consolidation did not remove source validator PQ registration: %+v", state.ValidatorPQRegistrations)
+	}
+
+	// Exit validator 3 removes its PQ registration.
+	initiateValidatorExit(s, 3)
+	if len(state.ValidatorPQRegistrations) != 0 {
+		t.Fatalf("initiateValidatorExit did not remove validator PQ registration: %+v", state.ValidatorPQRegistrations)
+	}
+
+	// Exit builder 0 removes its PQ registration.
+	initiateBuilderExit(s, 0)
+	if len(state.BuilderPQRegistrations) != 0 {
+		t.Fatalf("initiateBuilderExit did not remove builder PQ registration: %+v", state.BuilderPQRegistrations)
+	}
+}
+
+func TestHezeApplyBlockProcessesParentPQRegistrations(t *testing.T) {
+	specs := testHezeSpecs(1)
+	ds := dynssz.GetGlobalDynSsz()
+	st := NewStateTransition(specs, ds)
+
+	state := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+	state.Fork.CurrentVersion = specs.HezeForkVersion
+	state.Fork.Epoch = 1
+
+	var valPQ [64]byte
+	valPQ[0] = 0x77
+	var bldPQ [32]byte
+	bldPQ[0] = 0x88
+
+	block := &all.SignedBeaconBlock{
+		Version: spec.DataVersionHeze,
+		Message: &all.BeaconBlock{
+			Version:       spec.DataVersionHeze,
+			Slot:          17,
+			ProposerIndex: 0,
+			Body: &all.BeaconBlockBody{
+				Version:       spec.DataVersionHeze,
+				SyncAggregate: &altair.SyncAggregate{},
+				SignedExecutionPayloadBid: &all.SignedExecutionPayloadBid{
+					Version: spec.DataVersionHeze,
+					Message: &all.ExecutionPayloadBid{
+						Version:         spec.DataVersionHeze,
+						Slot:            17,
+						ParentBlockHash: state.LatestExecutionPayloadBid.BlockHash,
+						BlockHash:       phase0.Hash32{0xaa},
+						BuilderIndex:    0,
+					},
+				},
+				ParentExecutionRequests: &all.ExecutionRequests{
+					Version: spec.DataVersionHeze,
+					ValidatorPQRegistrations: []*heze.ValidatorPQRegistrationRequest{{
+						SourceAddress:   bellatrix.ExecutionAddress{0xaa},
+						ValidatorPubkey: phase0.BLSPubKey{0x01},
+						PQData:          valPQ,
+					}},
+					BuilderPQRegistrations: []*heze.BuilderPQRegistrationRequest{{
+						SourceAddress: bellatrix.ExecutionAddress{0xd1},
+						BuilderPubkey: phase0.BLSPubKey{0xb1},
+						PQData:        bldPQ,
+					}},
+				},
+			},
+		},
+	}
+
+	if err := st.ApplyBlockWithStateRoot(state, block, phase0.Root{0x12}); err != nil {
+		t.Fatalf("ApplyBlockWithStateRoot: %v", err)
+	}
+
+	if len(state.ValidatorPQRegistrations) != 1 || state.ValidatorPQRegistrations[0].ValidatorIndex != 0 ||
+		state.ValidatorPQRegistrations[0].PQData != valPQ {
+		t.Fatalf("parent validator PQ registration not applied: %+v", state.ValidatorPQRegistrations)
+	}
+	if len(state.BuilderPQRegistrations) != 1 || state.BuilderPQRegistrations[0].BuilderPubkey != (phase0.BLSPubKey{0xb1}) ||
+		state.BuilderPQRegistrations[0].PQData != bldPQ {
+		t.Fatalf("parent builder PQ registration not applied: %+v", state.BuilderPQRegistrations)
+	}
+}

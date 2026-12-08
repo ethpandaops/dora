@@ -12,6 +12,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -92,6 +93,15 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 		}
 		for _, builderExit := range requests.BuilderExits {
 			processBuilderExitRequest(s, builderExit)
+		}
+	}
+
+	if s.Version >= spec.DataVersionHeze {
+		for _, reg := range requests.ValidatorPQRegistrations {
+			processValidatorPQRegistrationRequest(s, reg)
+		}
+		for _, reg := range requests.BuilderPQRegistrations {
+			processBuilderPQRegistrationRequest(s, reg)
 		}
 	}
 }
@@ -298,10 +308,138 @@ func getPendingBalanceToWithdrawForBuilder(s *stateAccessor, builderIndex uint64
 
 // initiateBuilderExit implements initiate_builder_exit (Gloas): the builder
 // becomes withdrawable after MIN_BUILDER_WITHDRAWABILITY_DELAY epochs.
+// Modified in Heze (EIP-8483): removes the builder's PQ registration.
 //
-// https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-initiate_builder_exit
+// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#modified-initiate_builder_exit
 func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
-	s.Builders[builderIndex].WithdrawableEpoch = s.currentEpoch() + phase0.Epoch(s.specs.MinBuilderWithdrawabilityDelay)
+	builder := s.Builders[builderIndex]
+	builder.WithdrawableEpoch = s.currentEpoch() + phase0.Epoch(s.specs.MinBuilderWithdrawabilityDelay)
+
+	if s.Version >= spec.DataVersionHeze {
+		removeBuilderPQRegistration(s, phase0.BLSPubKey(builder.PublicKey))
+	}
+}
+
+// removeValidatorPQRegistration implements remove_validator_pq_registration (Heze/EIP-8483).
+// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_validator_pq_registration
+func removeValidatorPQRegistration(s *stateAccessor, validatorIndex phase0.ValidatorIndex) {
+	filtered := make([]*heze.ValidatorPQRegistration, 0, len(s.ValidatorPQRegistrations))
+	for _, reg := range s.ValidatorPQRegistrations {
+		if reg != nil && reg.ValidatorIndex != validatorIndex {
+			filtered = append(filtered, reg)
+		}
+	}
+	s.ValidatorPQRegistrations = filtered
+}
+
+// removeBuilderPQRegistration implements remove_builder_pq_registration (Heze/EIP-8483).
+// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_builder_pq_registration
+func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKey) {
+	filtered := make([]*heze.BuilderPQRegistration, 0, len(s.BuilderPQRegistrations))
+	for _, reg := range s.BuilderPQRegistrations {
+		if reg != nil && reg.BuilderPubkey != builderPubkey {
+			filtered = append(filtered, reg)
+		}
+	}
+	s.BuilderPQRegistrations = filtered
+}
+
+// processValidatorPQRegistrationRequest implements process_validator_pq_registration_request
+// (Heze/EIP-8483, consensus-specs@5b3e7875).
+// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
+func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
+	if request == nil {
+		return
+	}
+
+	validatorIndex := findValidatorByPubkeyInRegistry(s, request.ValidatorPubkey)
+	if validatorIndex == nil {
+		return
+	}
+	validator := s.Validators[*validatorIndex]
+
+	// Verify the validator has not initiated an exit.
+	if validator.ExitEpoch != FarFutureEpoch {
+		return
+	}
+
+	// Verify the validator has compounding withdrawal credentials (0x02).
+	if !hasCompoundingWithdrawalCredential(validator) {
+		return
+	}
+
+	// Verify the request comes from the validator's withdrawal address.
+	if len(validator.WithdrawalCredentials) < 32 || !bytes.Equal(validator.WithdrawalCredentials[12:], request.SourceAddress[:]) {
+		return
+	}
+
+	// Verify the first 32 bytes of the PQ data are not already registered by another validator.
+	for _, reg := range s.ValidatorPQRegistrations {
+		if reg == nil || reg.ValidatorIndex == *validatorIndex {
+			continue
+		}
+		if bytes.Equal(reg.PQData[:32], request.PQData[:32]) {
+			return
+		}
+	}
+
+	// Overwrite an existing registration for this validator.
+	for _, reg := range s.ValidatorPQRegistrations {
+		if reg != nil && reg.ValidatorIndex == *validatorIndex {
+			reg.PQData = request.PQData
+			return
+		}
+	}
+
+	s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
+		ValidatorIndex: *validatorIndex,
+		PQData:         request.PQData,
+	})
+}
+
+// processBuilderPQRegistrationRequest implements process_builder_pq_registration_request
+// (Heze/EIP-8483, consensus-specs@5b3e7875).
+// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_builder_pq_registration_request
+func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.BuilderPQRegistrationRequest) {
+	if request == nil {
+		return
+	}
+
+	builderIndex, isBuilder := findBuilderByPubkey(s, request.BuilderPubkey)
+	if !isBuilder {
+		return
+	}
+	builder := s.Builders[builderIndex]
+
+	// Verify the builder has not initiated an exit.
+	if builder.WithdrawableEpoch != FarFutureEpoch {
+		return
+	}
+
+	// Verify the request comes from the builder's execution address.
+	if builder.ExecutionAddress != request.SourceAddress {
+		return
+	}
+
+	// Verify the PQ data is not already registered.
+	for _, reg := range s.BuilderPQRegistrations {
+		if reg != nil && reg.PQData == request.PQData {
+			return
+		}
+	}
+
+	// Overwrite an existing registration for this builder.
+	for _, reg := range s.BuilderPQRegistrations {
+		if reg != nil && reg.BuilderPubkey == request.BuilderPubkey {
+			reg.PQData = request.PQData
+			return
+		}
+	}
+
+	s.BuilderPQRegistrations = append(s.BuilderPQRegistrations, &heze.BuilderPQRegistration{
+		BuilderPubkey: request.BuilderPubkey,
+		PQData:        request.PQData,
+	})
 }
 
 // addBuilderToRegistry implements add_builder_to_registry (Gloas). The new builder
@@ -782,6 +920,11 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 		SourceIndex: *sourceIndex,
 		TargetIndex: *targetIndex,
 	})
+
+	// [New in Heze:EIP8483]
+	if s.Version >= spec.DataVersionHeze {
+		removeValidatorPQRegistration(s, *sourceIndex)
+	}
 }
 
 // processExecutionPayloadBid records the builder's bid in builder_pending_payments.

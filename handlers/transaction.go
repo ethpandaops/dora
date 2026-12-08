@@ -2297,7 +2297,7 @@ func buildFramesFromEnvelope(pageData *models.TransactionPageData, frameTx *txty
 		frame.TargetLabel = framePredeployNames[target]
 
 		if key, msg, proof, ok := protocolFrame.ProofClaim(); ok {
-			applyProofClaim(frame, target, key, msg, proof, protocolFrame.IsProofCommitted())
+			applyProofClaim(frame, target, key, msg, proof)
 		} else if len(protocolFrame.Data) >= 4 && !protocolFrame.IsProof() {
 			frame.MethodID = protocolFrame.Data[:4]
 		}
@@ -2500,13 +2500,12 @@ func frameSpecies(frame *txtypes.Frame, sender common.Address, inValidationPrefi
 // applyProofClaim fills in a PROOF frame's claim. Like DEFAULT and VERIFY frames, a proof
 // frame is entered by ENTRY_POINT: a protocol verifier is evaluated natively and a
 // contract verifier is called in the pure context.
-func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte, committed bool) {
+func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte) {
 	frame.IsProof = true
 	frame.ProofKey = key.Bytes()
 	frame.ProofMsg = msg.Bytes()
 	frame.ProofMsgIsSigHash = msg == (common.Hash{})
 	frame.ProofLen = uint64(len(proof))
-	frame.ProofCommitted = committed
 
 	if name, ok := txtypes.ProtocolVerifierName(verifier); ok {
 		frame.ProofVerifierName = name

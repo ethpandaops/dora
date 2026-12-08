@@ -426,10 +426,6 @@ func (bs *ChainService) GetSlotInclusionListsView(ctx context.Context, slot phas
 			target.Transactions = append(target.Transactions, outcome)
 		}
 
-		if withDetails {
-			target.BidAcknowledged = bs.getInclusionListBidBits(ctx, phase0.Root(block.Root), len(committee))
-		}
-
 		view.Targets = append(view.Targets, target)
 	}
 
@@ -531,29 +527,4 @@ func (bs *ChainService) buildInclusionListOutcome(view *SlotInclusionListsView, 
 	}
 
 	return outcome
-}
-
-// getInclusionListBidBits returns, per committee member, whether the
-// execution payload bid of the given block acknowledges a list of the member.
-// Returns nil if the block or its bid is not available.
-func (bs *ChainService) getInclusionListBidBits(ctx context.Context, blockRoot phase0.Root, committeeSize int) []bool {
-	blockData, err := bs.GetSlotDetailsByBlockroot(ctx, blockRoot)
-	if err != nil || blockData == nil || blockData.Block == nil || blockData.Block.Message == nil || blockData.Block.Message.Body == nil {
-		return nil
-	}
-
-	bid := blockData.Block.Message.Body.SignedExecutionPayloadBid
-	if bid == nil || bid.Message == nil || len(bid.Message.InclusionListBits) == 0 {
-		return nil
-	}
-
-	bits := bid.Message.InclusionListBits
-	acknowledged := make([]bool, committeeSize)
-	for i := range committeeSize {
-		if i>>3 < len(bits) {
-			acknowledged[i] = bits[i>>3]&(1<<(i&7)) != 0
-		}
-	}
-
-	return acknowledged
 }
