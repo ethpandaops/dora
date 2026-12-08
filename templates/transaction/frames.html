@@ -30,7 +30,9 @@
       .frm-phase-note { text-transform: none; letter-spacing: 0; font-size: 0.8rem; }
 
       .frm-batch {
-        border-left: 3px solid var(--bs-warning);
+        /* An inset shadow rather than a border, so the batch's rows keep the columns of
+           the rows around it. */
+        box-shadow: inset 3px 0 0 var(--bs-warning);
         background: rgba(var(--bs-warning-rgb), 0.04);
       }
       .frm-batch-head {
@@ -69,50 +71,85 @@
         border-bottom: 1px solid var(--bs-border-color);
       }
       .frm-table tbody tr { border-bottom: 1px solid var(--bs-border-color); }
-      .frm-table tbody tr:last-child { border-bottom: none; }
+      /* Only the width is dropped: a border shorthand would reset the row's colour, which
+         its cells inherit for the border they still draw. */
+      .frm-table tbody tr:last-child, .frm-table tbody tr:last-child > * { border-bottom-width: 0; }
       .frm-table tbody tr:hover { background: var(--bs-tertiary-bg); }
+      /* Keys and roots are 32 bytes each; they wrap rather than scroll the table. */
+      .table.table-nobr.frm-table tbody td.frm-wrap { white-space: normal; word-break: break-all; }
+
+      /* Digit groups are set apart by a thin gap, which keeps a column of gas figures
+         readable without changing what is copied out of it. */
+      .frm-stat-value .thousands-separator, .frm-gas .thousands-separator, .frm-panel .thousands-separator { margin-left: 0.22em; }
 
       .frm-entry { border-bottom: 1px solid var(--bs-border-color); }
       .frm-entry:last-child { border-bottom: none; }
+
+      /* One frame per line: fixed tracks keep every row's columns aligned, and the call
+         column takes what is left and truncates rather than wrapping. */
       .frm-row {
-        display: flex;
+        display: grid;
+        grid-template-columns: 2.4rem 11.75rem minmax(0, 1fr) 2.6rem 10rem 5.8rem 1rem;
+        grid-template-areas: "idx kind call logs gas status chev";
         align-items: center;
-        flex-wrap: wrap;
-        gap: 6px;
-        padding: 7px 10px;
+        column-gap: 12px;
+        padding: 8px 12px;
         font-size: 0.88rem;
       }
       .frm-row:hover { background: var(--bs-tertiary-bg); }
       .frm-row.expandable { cursor: pointer; }
-      .frm-idx {
-        flex-shrink: 0;
-        width: 2.1rem;
+      .frm-idx { grid-area: idx; font-family: monospace; color: var(--bs-secondary); }
+      .frm-kind { grid-area: kind; display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+      .frm-mode { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bs-secondary); }
+      .frm-approves { font-size: 0.72rem; color: var(--bs-secondary); }
+
+      .frm-call {
+        grid-area: call;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        white-space: nowrap;
         font-family: monospace;
-        color: var(--bs-secondary);
+        font-size: 0.84rem;
       }
-      .frm-kind { display: inline-flex; align-items: center; gap: 5px; min-width: 190px; flex-shrink: 0; }
-      .frm-flow { display: inline-flex; align-items: center; gap: 5px; font-family: monospace; font-size: 0.84rem; }
+      .frm-call > * { flex-shrink: 0; }
+      .frm-caller { width: 5.4rem; font-size: 0.76rem; color: var(--bs-secondary); }
       .frm-arrow { color: var(--bs-secondary); font-size: 0.72rem; }
-      .frm-method { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 200px; }
-      .frm-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+      .frm-note { font-family: var(--bs-body-font-family); font-size: 0.78rem; color: var(--bs-secondary); }
+      .frm-call > .frm-method { flex-shrink: 1; min-width: 2.5rem; overflow: hidden; text-overflow: ellipsis; font-size: 0.75rem; }
+      .frm-call > .frm-trail { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+      .frm-logs { grid-area: logs; text-align: right; white-space: nowrap; font-size: 0.78rem; color: var(--bs-secondary); }
       .frm-gas {
+        grid-area: gas;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        line-height: 1.25;
         white-space: nowrap;
         font-family: monospace;
         font-size: 0.8rem;
-        color: var(--bs-secondary);
-        text-align: right;
-        min-width: 8.5rem;
       }
-      .frm-gas-label { font-family: var(--bs-body-font-family); font-size: 0.72rem; opacity: 0.75; margin-right: 3px; }
-      .frm-status { min-width: 5.4rem; text-align: right; }
-      .frm-logs { min-width: 2.6rem; text-align: right; }
-      .frm-value { min-width: 6rem; text-align: right; }
-      .frm-expand-slot { width: 18px; flex-shrink: 0; text-align: center; }
-      .frm-expand-icon { color: var(--bs-primary); font-size: 0.72rem; transition: transform 0.15s ease; }
+      .frm-gas-state { font-size: 0.74rem; color: var(--bs-secondary); }
+      .frm-gas-label { font-family: var(--bs-body-font-family); font-size: 0.7rem; opacity: 0.8; margin-right: 5px; }
+      .frm-status { grid-area: status; text-align: right; }
+      .frm-expand-slot { grid-area: chev; text-align: center; }
+      .frm-expand-icon { color: var(--bs-primary); font-size: 0.72rem; transition: transform 0.15s ease; display: inline-block; }
       .frm-expand-icon.open { transform: rotate(90deg); }
 
-      .frm-panel { display: none; padding: 4px 10px 10px 3.1rem; background: var(--bs-tertiary-bg); }
+      .frm-panel { display: none; padding: 10px 12px 14px 3.9rem; background: var(--bs-tertiary-bg); border-top: 1px dashed var(--bs-border-color); }
       .frm-panel.open { display: block; }
+      .frm-meta {
+        display: grid;
+        grid-template-columns: 8.5rem minmax(0, 1fr);
+        gap: 4px 12px;
+        margin: 0 0 10px 0;
+        font-size: 0.82rem;
+      }
+      .frm-meta dt { font-weight: 600; color: var(--bs-secondary); white-space: nowrap; }
+      .frm-meta dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+      .frm-data-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 0.82rem; color: var(--bs-secondary); }
       .frm-data-box {
         border: 1px solid var(--bs-border-color);
         border-radius: 4px;
@@ -124,17 +161,30 @@
         max-height: 160px;
         overflow-y: auto;
       }
-      .frm-decoded-table { font-size: 0.82rem; margin: 4px 0 0 0; }
-      .frm-decoded-table td, .frm-decoded-table th { padding: 2px 8px; vertical-align: top; }
+      .frm-decoded-table { font-size: 0.82rem; margin: 4px 0 0 0; background: var(--bs-body-bg); }
+      .frm-decoded-table td, .frm-decoded-table th { padding: 3px 8px; vertical-align: top; }
+      .frm-decoded-table th { font-weight: 600; white-space: nowrap; }
       .frm-decoded-table td.frm-decoded-val { word-break: break-all; font-family: monospace; }
-      .frm-meta-table { font-size: 0.82rem; margin: 0; }
-      .frm-meta-table th { font-weight: 600; white-space: nowrap; width: 10rem; color: var(--bs-secondary); }
-      .frm-meta-table td, .frm-meta-table th { padding: 2px 8px; vertical-align: top; border: none; }
 
-      @media (max-width: 991px) {
-        .frm-kind { min-width: 0; }
-        .frm-flow { flex-basis: 100%; padding-left: 2.1rem; }
-        .frm-right { margin-left: 0; flex-basis: 100%; padding-left: 2.1rem; }
+      /* Below the desktop width a frame takes three lines: what it is and how it ended,
+         then the call, then what it cost. */
+      @media (max-width: 1199px) {
+        .frm-row {
+          grid-template-columns: 2.4rem minmax(0, 1fr) auto auto 1rem;
+          grid-template-areas:
+            "idx kind kind status chev"
+            ".   call call call   call"
+            ".   gas  gas  logs   logs";
+          row-gap: 4px;
+        }
+        .frm-gas { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 10px; justify-self: start; }
+        .frm-call { flex-wrap: wrap; white-space: normal; }
+        .frm-caller { width: auto; }
+        .frm-panel { padding-left: 12px; }
+        .frm-phase, .frm-section-head { flex-wrap: wrap; }
+      }
+      @media (max-width: 575px) {
+        .frm-meta { grid-template-columns: 5rem minmax(0, 1fr); }
       }
     </style>
 
@@ -203,7 +253,7 @@
         {{ if not .NonceIsAccount }}
         <div class="frm-stat">
           <span class="frm-stat-label" data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8250. The transaction is sequenced against the keys it selects rather than the sender's account nonce, so it does not queue behind the sender's other transactions. Every selected key had to be at this sequence, and inclusion moved all of them on together.">Nonce keys</span>
-          <span class="frm-stat-value">{{ len .NonceKeys }} key{{ if ne (len .NonceKeys) 1 }}s{{ end }} <span class="text-muted">at sequence {{ formatAddCommas .Nonce }}</span></span>
+          <span class="frm-stat-value">{{ len .NonceKeys }} key{{ if ne (len .NonceKeys) 1 }}s{{ end }} <span class="text-muted">{{ if .NonceSingleUse }}single use{{ else }}at sequence {{ formatAddCommas .Nonce }}{{ end }}</span></span>
         </div>
         {{ end }}
       </div>
@@ -214,7 +264,7 @@
           <dt class="col-sm-3 col-lg-2">Ordered calls</dt>
           <dd class="col-sm-9 col-lg-10">A frame transaction is not one call but a list of them, run in order. Each frame names its own target, value and two gas budgets, and the receipt reports a result for each. The transaction has no recipient of its own.</dd>
           <dt class="col-sm-3 col-lg-2">Who calls</dt>
-          <dd class="col-sm-9 col-lg-10"><code>SENDER</code> frames are entered by the sender. <code>DEFAULT</code> and <code>VERIFY</code> frames are entered by the <code>ENTRY_POINT</code> predeploy, which is what lets a verifier or a paymaster run without the sender calling it directly.</dd>
+          <dd class="col-sm-9 col-lg-10"><code>SENDER</code> frames are entered by the sender. <code>DEFAULT</code>, <code>VERIFY</code>, <code>PROOF</code> and <code>ASSERT</code> frames are entered by the <code>ENTRY_POINT</code> predeploy, which is what lets a verifier or a paymaster run without the sender calling it directly. A <code>DEP_VERIFY</code> frame calls nobody: it declares proofs the block has to carry.</dd>
           <dt class="col-sm-3 col-lg-2">Validation first</dt>
           <dd class="col-sm-9 col-lg-10">The leading frames approve execution and payment. If one of them reverts the transaction is invalid and never reaches the chain, so every frame shown here got past that point.</dd>
           <dt class="col-sm-3 col-lg-2">Atomic batches</dt>
@@ -265,53 +315,52 @@
           {{ if $frame.Species }}
           <span class="badge text-bg-primary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if $frame.SpeciesInfo }}{{ $frame.SpeciesInfo }}{{ else }}What this frame does within the transaction, derived from its mode and approval flags.{{ end }}">{{ $frame.Species }}</span>
           {{ end }}
-          <span class="badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if eq $frame.Mode 1 }}VERIFY frames run with STATICCALL semantics and cannot change state{{ else if eq $frame.Mode 2 }}SENDER frames are the only ones that may carry value{{ else }}DEFAULT frames run general operations, such as a paymaster settling up{{ end }}">{{ $frame.ModeName }}</span>
-          {{ if $frame.ApprovesPayment }}<i class="fas fa-coins text-muted" style="font-size:0.72rem" data-bs-toggle="tooltip" data-bs-placement="top" title="Approves payment: its success is what makes the fee payable"></i>{{ end }}
-          {{ if $frame.ApprovesExecution }}<i class="fas fa-check-double text-muted" style="font-size:0.72rem" data-bs-toggle="tooltip" data-bs-placement="top" title="Approves execution: its success is what lets the later frames run"></i>{{ end }}
+          {{ if ne $frame.Species $frame.ModeName }}<span class="frm-mode"{{ if $frame.ModeInfo }} data-bs-toggle="tooltip" data-bs-placement="top" title="{{ $frame.ModeInfo }}"{{ end }}>{{ $frame.ModeName }}</span>{{ end }}
+          {{ if $frame.ApprovesPayment }}<i class="fas fa-coins frm-approves" data-bs-toggle="tooltip" data-bs-placement="top" title="Approves payment: its success is what makes the fee payable"></i>{{ end }}
+          {{ if $frame.ApprovesExecution }}<i class="fas fa-check-double frm-approves" data-bs-toggle="tooltip" data-bs-placement="top" title="Approves execution: its success is what lets the later frames run"></i>{{ end }}
         </span>
 
-        <span class="frm-flow">
+        <span class="frm-call">
+          {{ if $frame.IsDependency }}
+          <span>{{ len $frame.Dependencies }} dependenc{{ if eq (len $frame.Dependencies) 1 }}y{{ else }}ies{{ end }}</span>
+          <span class="frm-note frm-trail">— runs no code; the block has to prove {{ if eq (len $frame.Dependencies) 1 }}it{{ else }}them{{ end }}</span>
+          {{ else if $frame.HasTarget }}
           {{ if $frame.CallerIsSender }}
-          <span data-bs-toggle="tooltip" data-bs-placement="top" title="Entered by the transaction's sender">{{ formatEthAddressShortLink $frame.CallerAddr false 4 }}</span>
+          <span class="frm-caller" data-bs-toggle="tooltip" data-bs-placement="top" title="Entered by the transaction's sender, {{ formatEthAddressFull $frame.CallerAddr }}">sender</span>
           {{ else }}
-          <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ formatEthAddressFull $frame.CallerAddr }} — the predeploy that enters DEFAULT and VERIFY frames. It never holds code.">{{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}{{ else }}{{ formatEthAddress $frame.CallerAddr }}{{ end }}</span>
+          <span class="frm-caller" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ formatEthAddressFull $frame.CallerAddr }} — the predeploy that enters every frame but a SENDER frame. It never holds code.">{{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}{{ else }}{{ formatEthAddress $frame.CallerAddr }}{{ end }}</span>
           {{ end }}
           <span class="frm-arrow"><i class="fas fa-long-arrow-alt-right"></i></span>
-          {{ if $frame.HasTarget }}
-            {{ if $frame.TargetLabel }}
-            <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ formatEthAddressFull $frame.TargetAddr }} — a protocol predeploy">{{ $frame.TargetLabel }}</span>
-            {{ else }}
-            {{ formatEthAddressShortLink $frame.TargetAddr false 4 }}
-            {{ end }}
-            {{ if $frame.TargetIsSender }}<span class="text-muted" style="font-size:0.78rem" data-bs-toggle="tooltip" data-bs-placement="top" title="The frame declares no target, which addresses the transaction's sender">(sender)</span>{{ end }}
+          {{ if $frame.TargetLabel }}
+          <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ formatEthAddressFull $frame.TargetAddr }} — {{ if $frame.IsProof }}a protocol verifier, evaluated natively{{ else }}a protocol predeploy{{ end }}">{{ $frame.TargetLabel }}</span>
           {{ else }}
-          <span class="text-muted">unknown</span>
+          <span>{{ formatEthAddressShortLink $frame.TargetAddr false 4 }}</span>
+          {{ end }}
+          {{ if $frame.TargetIsSender }}<span class="frm-note" data-bs-toggle="tooltip" data-bs-placement="top" title="The frame declares no target, which addresses the transaction's sender">(sender)</span>{{ end }}
+          {{ if $frame.IsProof }}
+          <span class="frm-method badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if eq $frame.ProofVerifierName "contract" }}A contract verifier, called in the pure context{{ else }}A protocol verifier, evaluated natively{{ end }}, attests that the key authorizes the message">{{ $frame.ProofVerifierName }} proof</span>
+          <span class="frm-note frm-trail">{{ formatAddCommas $frame.ProofLen }} B{{ if $frame.ProofCommitted }}, committed{{ end }}</span>
+          {{ else if gt $frame.DataLen 0 }}
+          <span class="frm-method badge text-bg-secondary" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if $frame.MethodSignature }}{{ $frame.MethodSignature }}{{ else if gt (len $frame.MethodID) 0 }}Method {{ formatHexBytes $frame.MethodID }}{{ else }}Calldata{{ end }}">{{ if $frame.MethodName }}{{ $frame.MethodName }}{{ else if gt (len $frame.MethodID) 0 }}{{ formatHexBytes $frame.MethodID }}{{ else }}{{ $frame.DataLen }} B{{ end }}</span>
+          {{ end }}
+          {{ if gt $frame.Amount 0.0 }}<span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="Value the frame carries to its target">{{ formatTransactionValue $frame.Amount }}</span>{{ end }}
+          {{ else }}
+          <span class="frm-note" data-bs-toggle="tooltip" data-bs-placement="top" title="What a frame calls is declared by the transaction, which is not retained for this block">call not retained</span>
           {{ end }}
         </span>
 
-        {{ if gt $frame.DataLen 0 }}
-        <span class="frm-method badge text-bg-secondary" style="font-size: 0.75rem;" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if $frame.MethodSignature }}{{ $frame.MethodSignature }}{{ else if gt (len $frame.MethodID) 0 }}Method {{ formatHexBytes $frame.MethodID }}{{ else }}Calldata{{ end }}">
-          {{ if $frame.MethodName }}{{ $frame.MethodName }}{{ else if gt (len $frame.MethodID) 0 }}{{ formatHexBytes $frame.MethodID }}{{ else }}{{ $frame.DataLen }} B{{ end }}
+        <span class="frm-logs"{{ if gt $frame.LogCount 0 }} data-bs-toggle="tooltip" data-bs-placement="top" title="Logs emitted by this frame. The transaction's logs are the per-frame lists concatenated in frame order."{{ end }}>
+          {{ if gt $frame.LogCount 0 }}<i class="fa fa-list" style="font-size:0.7rem"></i> {{ $frame.LogCount }}{{ end }}
         </span>
-        {{ end }}
 
-        <span class="frm-right">
-          <span class="frm-value">
-            {{ if gt $frame.Amount 0.0 }}<span class="badge text-bg-light border">{{ formatTransactionValue $frame.Amount }}</span>{{ end }}
-          </span>
+        <span class="frm-gas" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-html="true" title="Execution gas: {{ $frame.ExecGasUsed }} used of {{ $frame.ExecGasLimit }} budgeted&lt;br&gt;State gas (EIP-8037): {{ $frame.StateGasUsed }} used of {{ $frame.StateGasLimit }} budgeted">
+          <span>{{ formatAddCommas $frame.ExecGasUsed }}<span class="text-muted"> / {{ formatAddCommas $frame.ExecGasLimit }}</span></span>
+          {{ if or (gt $frame.StateGasUsed 0) (gt $frame.StateGasLimit 0) }}
+          <span class="frm-gas-state"><span class="frm-gas-label">state</span>{{ formatAddCommas $frame.StateGasUsed }} / {{ formatAddCommas $frame.StateGasLimit }}</span>
+          {{ end }}
+        </span>
 
-          <span class="frm-logs text-muted" style="font-size:0.78rem"{{ if gt $frame.LogCount 0 }} data-bs-toggle="tooltip" data-bs-placement="top" title="Logs emitted by this frame. The transaction's logs are the per-frame lists concatenated in frame order."{{ end }}>
-            {{ if gt $frame.LogCount 0 }}<i class="fa fa-list" style="font-size:0.7rem"></i> {{ $frame.LogCount }}{{ end }}
-          </span>
-
-          <span class="frm-gas" data-bs-toggle="tooltip" data-bs-placement="top" title="Execution gas used of the budget this frame declared">
-            <span class="frm-gas-label">exec</span>{{ formatAddCommas $frame.ExecGasUsed }}<span class="text-muted"> / {{ formatAddCommas $frame.ExecGasLimit }}</span>
-          </span>
-          <span class="frm-gas" data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8037 state gas used of the budget this frame declared. A later frame can retroactively reduce this through a state-gas refill.">
-            <span class="frm-gas-label">state</span>{{ formatAddCommas $frame.StateGasUsed }}<span class="text-muted"> / {{ formatAddCommas $frame.StateGasLimit }}</span>
-          </span>
-
-          <span class="frm-status">
+        <span class="frm-status">
           {{ if and $frame.RolledBack $.FrameBodyReverted }}
           <span class="badge text-bg-warning text-dark" data-bs-toggle="tooltip" data-bs-placement="top" title="This frame ran, but an assertion frame failed and reverted the whole execution body. Nothing it did survived.">{{ $frame.StatusText }}</span>
           {{ else if $frame.RolledBack }}
@@ -325,79 +374,113 @@
           {{ else }}
           <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ if $.FrameResultsMissing }}Per-frame results are not retained for this block, so what this frame did is not known{{ else }}The client reported no result for this frame{{ end }}">{{ $frame.StatusText }}</span>
           {{ end }}
-          </span>
+        </span>
 
-          <span class="frm-expand-slot">
-            {{ if $hasPanel }}
-            <span class="frm-expand-icon" id="frm-chevron-{{ $idx }}"><i class="fas fa-chevron-right"></i></span>
-            {{ end }}
-          </span>
+        <span class="frm-expand-slot">
+          {{ if $hasPanel }}
+          <span class="frm-expand-icon" id="frm-chevron-{{ $idx }}"><i class="fas fa-chevron-right"></i></span>
+          {{ end }}
         </span>
       </div>
 
       {{ if $hasPanel }}
       <div class="frm-panel" id="frm-panel-{{ $idx }}">
-        <table class="table table-sm frm-meta-table mb-2">
-          <tbody>
-            <tr>
-              <th>Caller</th>
-              <td class="text-monospace">
-                {{ if $frame.CallerIsSender }}{{ formatEthAddressFullLink $frame.CallerAddr }} <span class="text-muted">(the sender)</span>{{ else }}{{ formatEthAddressFull $frame.CallerAddr }} <span class="text-muted">({{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}, {{ end }}a predeploy with no code)</span>{{ end }}
-              </td>
-            </tr>
-            {{ if $frame.HasTarget }}
-            <tr>
-              <th>Target</th>
-              <td class="text-monospace">
-                {{ formatEthAddressFullLink $frame.TargetAddr }}
-                <i class="fa fa-copy text-muted ms-1" role="button" data-bs-toggle="tooltip" title="Copy address" data-clipboard-text="{{ formatEthAddressFull $frame.TargetAddr }}" style="font-size:0.75rem"></i>
-                {{ if $frame.TargetLabel }}<span class="badge text-bg-light text-dark border ms-1">{{ $frame.TargetLabel }}</span>{{ end }}
-              </td>
-            </tr>
+        <dl class="frm-meta">
+          <dt>Mode</dt>
+          <dd>{{ $frame.ModeName }}{{ if $frame.ModeInfo }} <span class="text-muted">— {{ $frame.ModeInfo }}</span>{{ end }}</dd>
+
+          {{ if $frame.IsProof }}
+          <dt>Caller</dt>
+          <dd>
+            <span class="text-monospace">{{ formatEthAddressFull $frame.CallerAddr }}</span>
+            <span class="text-muted">— {{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}, {{ end }}a predeploy with no code</span>
+          </dd>
+          <dt>Verifier</dt>
+          <dd>
+            <span class="text-monospace">{{ if eq $frame.ProofVerifierName "contract" }}{{ formatEthAddressFullLink $frame.TargetAddr }}{{ else }}{{ formatEthAddressFull $frame.TargetAddr }}{{ end }}</span>
+            <i class="fa fa-copy text-muted ms-1" role="button" data-bs-toggle="tooltip" title="Copy address" data-clipboard-text="{{ formatEthAddressFull $frame.TargetAddr }}" style="font-size:0.75rem"></i>
+            <span class="text-muted">— {{ if eq $frame.ProofVerifierName "contract" }}a contract verifier, called in the pure context{{ else }}{{ $frame.ProofVerifierName }} protocol verifier, evaluated natively (provisional devnet address){{ end }}</span>
+          </dd>
+          <dt>Key</dt>
+          <dd class="text-monospace">{{ formatHexBytes $frame.ProofKey }}</dd>
+          <dt>Message</dt>
+          <dd class="text-monospace">{{ if $frame.ProofMsgIsSigHash }}<span class="text-muted">zero: the transaction's signature hash</span>{{ else }}{{ formatHexBytes $frame.ProofMsg }}{{ end }}</dd>
+          <dt>Proof</dt>
+          <dd>{{ formatAddCommas $frame.ProofLen }} bytes{{ if $frame.ProofCommitted }} <span class="badge text-bg-light text-dark border ms-1" data-bs-toggle="tooltip" title="PROOF_COMMIT: the signature hash commits to the proof's keccak256 digest, not just its length">committed</span>{{ else }} <span class="text-muted">(the signature hash commits to its length only)</span>{{ end }}</dd>
+          {{ else if $frame.HasTarget }}
+          <dt>Caller</dt>
+          <dd>
+            <span class="text-monospace">{{ if $frame.CallerIsSender }}{{ formatEthAddressFullLink $frame.CallerAddr }}{{ else }}{{ formatEthAddressFull $frame.CallerAddr }}{{ end }}</span>
+            <span class="text-muted">— {{ if $frame.CallerIsSender }}the sender{{ else }}{{ if $frame.CallerLabel }}{{ $frame.CallerLabel }}, {{ end }}a predeploy with no code{{ end }}</span>
+          </dd>
+          <dt>Target</dt>
+          <dd>
+            <span class="text-monospace">{{ formatEthAddressFullLink $frame.TargetAddr }}</span>
+            <i class="fa fa-copy text-muted ms-1" role="button" data-bs-toggle="tooltip" title="Copy address" data-clipboard-text="{{ formatEthAddressFull $frame.TargetAddr }}" style="font-size:0.75rem"></i>
+            {{ if $frame.TargetLabel }}<span class="badge text-bg-light text-dark border ms-1">{{ $frame.TargetLabel }}</span>{{ end }}
+            {{ if $frame.TargetIsSender }}<span class="text-muted">— the sender; the frame declares no target</span>{{ end }}
+          </dd>
+          {{ end }}
+
+          {{ if gt $frame.Amount 0.0 }}
+          <dt>Value</dt>
+          <dd>{{ formatTransactionValue $frame.Amount }}</dd>
+          {{ end }}
+
+          <dt>Gas</dt>
+          <dd>
+            <span class="text-monospace">{{ formatAddCommas $frame.ExecGasUsed }} / {{ formatAddCommas $frame.ExecGasLimit }}</span> <span class="text-muted">execution</span>
+            <span class="text-muted mx-1">·</span>
+            <span class="text-monospace">{{ formatAddCommas $frame.StateGasUsed }} / {{ formatAddCommas $frame.StateGasLimit }}</span> <span class="text-muted">state</span>
+            {{ if $frame.IsProof }}<span class="text-muted">— a proof frame is charged its whole execution budget</span>{{ end }}
+          </dd>
+
+          {{ if or $frame.ApprovesPayment $frame.ApprovesExecution }}
+          <dt>Approves</dt>
+          <dd>{{ if $frame.ApprovesPayment }}payment{{ end }}{{ if and $frame.ApprovesPayment $frame.ApprovesExecution }} and {{ end }}{{ if $frame.ApprovesExecution }}execution{{ end }}</dd>
+          {{ end }}
+
+          {{ if $frame.HasExpiry }}
+          <dt>Deadline</dt>
+          <dd>
+            {{ $frame.ExpiryTime.UTC }}
+            <span class="text-muted">— {{ if $.ExpiryPassed }}{{ $.ExpiryMargin }} before the transaction was included, which this frame should have rejected{{ else if $.ExpiryMargin }}{{ $.ExpiryMargin }} after the transaction was included; this frame reverts once it passes, which would make the transaction invalid{{ else }}this frame reverts once it passes, which would make the transaction invalid{{ end }}</span>
+          </dd>
+          {{ end }}
+
+          {{ if gt $frame.BatchSize 1 }}
+          <dt>Atomic batch</dt>
+          <dd>
+            one of {{ $frame.BatchSize }} frames that take effect together
+            {{ if $frame.RolledBack }}<span class="text-warning"> — undone, because frame #{{ $frame.BatchFailedIndex }} failed</span>{{ end }}
+          </dd>
+          {{ end }}
+        </dl>
+
+        {{ if $frame.IsDependency }}
+        <div class="frm-data-head">Dependencies ({{ len $frame.Dependencies }}):</div>
+        <div class="table-responsive mb-2">
+          <table class="table table-sm table-bordered frm-decoded-table">
+            <thead><tr><th>#</th><th>Scheme</th><th>Data hash</th><th>Verification key</th><th>Gas</th></tr></thead>
+            <tbody>
+            {{ range $dep := $frame.Dependencies }}
+              <tr>
+                <td>{{ $dep.Index }}</td>
+                <td class="text-nowrap">{{ $dep.SchemeName }}</td>
+                <td class="frm-decoded-val">{{ if $dep.SignsTransaction }}<span class="text-muted" style="font-family: var(--bs-body-font-family);">zero: the transaction's signature hash</span>{{ else }}{{ formatHexBytes $dep.DataHash }}{{ end }}</td>
+                <td class="frm-decoded-val">{{ formatHexBytes $dep.VerificationKey }}</td>
+                <td class="text-nowrap text-monospace">{{ formatAddCommas $dep.VerificationGas }}</td>
+              </tr>
             {{ end }}
-            <tr>
-              <th>Gas</th>
-              <td class="text-monospace">
-                {{ formatAddCommas $frame.ExecGasUsed }} / {{ formatAddCommas $frame.ExecGasLimit }} execution
-                &nbsp;·&nbsp;
-                {{ formatAddCommas $frame.StateGasUsed }} / {{ formatAddCommas $frame.StateGasLimit }} state
-              </td>
-            </tr>
-            <tr>
-              <th>Approves</th>
-              <td>
-                {{ if or $frame.ApprovesPayment $frame.ApprovesExecution }}
-                  {{ if $frame.ApprovesPayment }}payment{{ end }}{{ if and $frame.ApprovesPayment $frame.ApprovesExecution }} and {{ end }}{{ if $frame.ApprovesExecution }}execution{{ end }}
-                {{ else }}
-                <span class="text-muted">nothing — this frame only runs</span>
-                {{ end }}
-              </td>
-            </tr>
-            {{ if $frame.HasExpiry }}
-            <tr>
-              <th>Deadline</th>
-              <td>
-                {{ $frame.ExpiryTime.UTC }}
-                <span class="text-muted">— {{ if $.ExpiryPassed }}{{ $.ExpiryMargin }} before the transaction was included, which this frame should have rejected{{ else if $.ExpiryMargin }}{{ $.ExpiryMargin }} after the transaction was included; this frame reverts once it passes, which would make the transaction invalid{{ else }}this frame reverts once it passes, which would make the transaction invalid{{ end }}</span>
-              </td>
-            </tr>
-            {{ end }}
-            {{ if gt $frame.BatchSize 1 }}
-            <tr>
-              <th>Atomic batch</th>
-              <td>
-                one of {{ $frame.BatchSize }} frames that take effect together
-                {{ if $frame.RolledBack }}<span class="text-warning"> — undone, because frame #{{ $frame.BatchFailedIndex }} failed</span>{{ end }}
-              </td>
-            </tr>
-            {{ end }}
-          </tbody>
-        </table>
+            </tbody>
+          </table>
+        </div>
+        {{ end }}
 
         {{ if gt (len $frame.Data) 0 }}
-        <div class="d-flex align-items-center flex-wrap gap-1 mb-1">
-          <span class="text-muted small me-1">Calldata ({{ len $frame.Data }} bytes):</span>
-          <i class="fa fa-copy text-muted" role="button" data-bs-toggle="tooltip" title="Copy calldata" data-clipboard-text="{{ formatHexBytes $frame.Data }}" style="font-size: 0.75rem;"></i>
+        <div class="frm-data-head">
+          <span>{{ if $frame.IsProof }}Frame data, key || msg || proof{{ else if $frame.IsDependency }}Frame data{{ else }}Calldata{{ end }} ({{ len $frame.Data }} bytes):</span>
+          <i class="fa fa-copy" role="button" data-bs-toggle="tooltip" title="Copy" data-clipboard-text="{{ formatHexBytes $frame.Data }}" style="font-size: 0.75rem;"></i>
           {{ if $frame.DecodedCalldata }}
           <div class="btn-group btn-group-sm ms-auto" role="group">
             <button type="button" class="btn btn-outline-secondary btn-xs active" onclick="showFrameDataView({{ $idx }}, 'decoded'); event.stopPropagation();">Decoded</button>
@@ -438,7 +521,7 @@
       <div class="frm-section-head">
         <i class="fas fa-key"></i>
         <span>Nonce keys</span>
-        <span class="frm-section-note">— EIP-8250. Every one of these had to be at sequence {{ formatAddCommas .Nonce }} for the transaction to be valid, and inclusion moved them all on together.</span>
+        <span class="frm-section-note">— EIP-8250. {{ if .NonceSingleUse }}Single use: every one of these had to be unused for the transaction to be valid, and inclusion exhausted them all for good.{{ else }}Every one of these had to be at sequence {{ formatAddCommas .Nonce }} for the transaction to be valid, and inclusion moved them all on together.{{ end }}</span>
       </div>
       <div class="table-responsive">
         <table class="table table-nobr frm-table">
@@ -452,7 +535,7 @@
             {{ range $key := .NonceKeys }}
             <tr>
               <td class="text-muted">{{ $key.Index }}</td>
-              <td class="text-monospace text-break">
+              <td class="text-monospace frm-wrap">
                 {{ $key.Key }}
                 <i class="fa fa-copy text-muted ms-1" role="button" data-bs-toggle="tooltip" title="Copy" data-clipboard-text="{{ $key.Key }}" style="font-size:0.75rem"></i>
               </td>
@@ -487,8 +570,8 @@
             <tr>
               <td class="text-muted">{{ $root.Index }}</td>
               <td class="text-monospace">{{ formatAddCommas $root.Slot }}</td>
-              <td class="text-monospace text-break">{{ formatHexBytes $root.SourceID }}</td>
-              <td class="text-monospace text-break">{{ formatHexBytes $root.Root }}</td>
+              <td class="text-monospace frm-wrap">{{ formatHexBytes $root.SourceID }}</td>
+              <td class="text-monospace frm-wrap">{{ formatHexBytes $root.Root }}</td>
             </tr>
             {{ end }}
           </tbody>

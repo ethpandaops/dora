@@ -497,7 +497,7 @@ func buildTransactionPageDataFromDB(ctx context.Context, pageData *models.Transa
 	} else {
 		pageData.TxTypeName = fmt.Sprintf("Type %d", pageData.TxType)
 	}
-	pageData.Nonce = tx.Nonce
+	pageData.Nonce = uint64(tx.Nonce)
 	pageData.TxIndex = uint32(tx.TxUid & 0xFFFF)
 
 	// Load full transaction data from selected beacon block (must come before
@@ -2112,12 +2112,29 @@ func resolveAuthorizationValidity(
 	}
 }
 
-// frameModeNames names the caller each frame mode runs under.
+// frameModeNames names each frame mode.
 var frameModeNames = map[uint8]string{
-	uint8(txtypes.FrameModeDefault): "Default",
-	uint8(txtypes.FrameModeVerify):  "Verify",
-	uint8(txtypes.FrameModeSender):  "Sender",
-	uint8(txtypes.FrameModeAssert):  "Assert",
+	uint8(txtypes.FrameModeDefault):   "Default",
+	uint8(txtypes.FrameModeVerify):    "Verify",
+	uint8(txtypes.FrameModeSender):    "Sender",
+	uint8(txtypes.FrameModeProof):     "Proof",
+	uint8(txtypes.FrameModeAssert):    "Assert",
+	uint8(txtypes.FrameModeDepVerify): "DEP_VERIFY",
+}
+
+// frameModeInfo says what each mode means for how the frame runs.
+var frameModeInfo = map[uint8]string{
+	uint8(txtypes.FrameModeDefault): "DEFAULT frames run general operations, such as deploying the sender's " +
+		"account or a paymaster settling up. They are entered by ENTRY_POINT.",
+	uint8(txtypes.FrameModeVerify): "VERIFY frames run with STATICCALL semantics and cannot change state. " +
+		"They are entered by ENTRY_POINT.",
+	uint8(txtypes.FrameModeSender): "SENDER frames are entered by the sender, and are the only ones that may " +
+		"carry value.",
+	uint8(txtypes.FrameModeProof): "PROOF frames prove a claim (verifier, key, msg) before any other frame runs.",
+	uint8(txtypes.FrameModeAssert): "ASSERT frames (EIP-7906) check invariants after the operations have run; " +
+		"a failure reverts the execution body.",
+	uint8(txtypes.FrameModeDepVerify): "DEP_VERIFY frames (EIP-8288) run no code. They declare dependencies " +
+		"the block has to prove.",
 }
 
 // frameSpeciesNames turn the mempool rules' species names into readable ones.
@@ -2128,6 +2145,11 @@ var framePredeployNames = map[common.Address]string{
 	txtypes.ExpiryVerifier:    "EXPIRY_VERIFIER",
 	txtypes.NonceManager:      "NONCE_MANAGER",
 	txtypes.RecentRootAddress: "RECENT_ROOTS",
+
+	// Protocol verifiers of PROOF frames; the addresses are provisional devnet ones.
+	txtypes.Secp256k1Verifier:   "SECP256K1_VERIFIER",
+	txtypes.P256Verifier:        "P256_VERIFIER",
+	txtypes.LeanSphincsVerifier: "LEANSPHINCS_VERIFIER",
 }
 
 var frameSpeciesNames = map[txtypes.FrameSpecies]string{
@@ -2139,7 +2161,11 @@ var frameSpeciesNames = map[txtypes.FrameSpecies]string{
 	txtypes.SpeciesUserOp:       "User operation",
 	txtypes.SpeciesPostOp:       "Settlement",
 	txtypes.SpeciesAssert:       "Assertion",
+	txtypes.SpeciesProof:        "Proof",
+	txtypes.SpeciesDepVerify:    "Dependencies",
 	txtypes.SpeciesOther:        "Other",
+
+	txtypes.SpeciesRecentRootVerify: "Recent root check",
 }
 
 // frameSpeciesInfo says what each kind of frame is for. The name on the badge is short
@@ -2170,6 +2196,20 @@ var frameSpeciesInfo = map[txtypes.FrameSpecies]string{
 	txtypes.SpeciesAssert: "Runs after the transaction's operations, reading what they did through TXTRACE and " +
 		"asserting something about it. If it reverts, the whole execution body is reverted with it - not just " +
 		"its own atomic batch - though the transaction still reaches the chain and its fee is still owed.",
+
+	txtypes.SpeciesProof: "Proves a claim before any other frame runs: the verifier at its target attests that the key " +
+		"authorizes the message, a signature over the transaction's signature hash when the message is zero. " +
+		"A protocol verifier is evaluated natively, a contract verifier is called in the pure context, and a claim " +
+		"that does not hold makes the transaction invalid. Other frames test for the claim with HASCLAIM.",
+
+	txtypes.SpeciesDepVerify: "Declares proofs the block has to carry rather than the transaction: each entry names " +
+		"a scheme, what was signed or proven, and the key it verifies under. The frame runs no code and calls " +
+		"nobody; the block is only valid if one recursive proof covers every dependency its transactions " +
+		"declare. A zero data hash stands for the transaction's own signature hash.",
+
+	txtypes.SpeciesRecentRootVerify: "Calls the recent roots predeploy with the roots the transaction relies on. " +
+		"It reverts unless each is still among the recent ones, and a reverting validation frame makes the whole " +
+		"transaction invalid. Checking a root up front is what lets a later frame read it.",
 
 	txtypes.SpeciesOther: "The frame's mode and approval flags match none of the shapes the mempool rules name.",
 }
@@ -2205,14 +2245,13 @@ func buildFramesFromEnvelope(pageData *models.TransactionPageData, frameTx *txty
 	validationLen := frameTx.ValidationPrefixLength()
 
 	for i, protocolFrame := range frameTx.Frames {
-		target := protocolFrame.ResolvedTarget(frameTx.Sender)
-		caller := frameCaller(protocolFrame, frameTx.Sender)
 		species := frameSpecies(protocolFrame, frameTx.Sender, i < validationLen)
 
 		frame := &models.TransactionPageDataFrame{
 			Index:             uint32(i),
 			Mode:              uint8(protocolFrame.Mode),
 			ModeName:          frameModeNames[uint8(protocolFrame.Mode)],
+			ModeInfo:          frameModeInfo[uint8(protocolFrame.Mode)],
 			Species:           frameSpeciesNames[species],
 			SpeciesInfo:       frameSpeciesInfo[species],
 			Flags:             protocolFrame.Flags,
@@ -2220,13 +2259,6 @@ func buildFramesFromEnvelope(pageData *models.TransactionPageData, frameTx *txty
 			ApprovesExecution: protocolFrame.Flags&txtypes.ApproveExecution != 0,
 			AtomicBatch:       protocolFrame.IsAtomicBatch(),
 			IsValidation:      i < validationLen,
-			CallerAddr:        caller.Bytes(),
-			CallerIsSender:    caller == frameTx.Sender,
-			CallerLabel:       framePredeployNames[caller],
-			TargetAddr:        target.Bytes(),
-			HasTarget:         true,
-			TargetIsSender:    target == frameTx.Sender,
-			TargetLabel:       framePredeployNames[target],
 			DataLen:           uint32(len(protocolFrame.Data)),
 			Data:              protocolFrame.Data,
 			ExecGasLimit:      protocolFrame.Limits.Execution,
@@ -2244,7 +2276,29 @@ func buildFramesFromEnvelope(pageData *models.TransactionPageData, frameTx *txty
 			frame.Amount = weiToEth(protocolFrame.Value.ToBig())
 		}
 
-		if len(protocolFrame.Data) >= 4 {
+		// A dependency frame runs no code, so it has no caller, no target and no calldata
+		// to name a method from.
+		if protocolFrame.IsDependency() {
+			applyFrameDependencies(frame, protocolFrame)
+			frames = append(frames, frame)
+
+			continue
+		}
+
+		target := protocolFrame.ResolvedTarget(frameTx.Sender)
+		caller := frameCaller(protocolFrame, frameTx.Sender)
+
+		frame.CallerAddr = caller.Bytes()
+		frame.CallerIsSender = caller == frameTx.Sender
+		frame.CallerLabel = framePredeployNames[caller]
+		frame.TargetAddr = target.Bytes()
+		frame.HasTarget = true
+		frame.TargetIsSender = target == frameTx.Sender
+		frame.TargetLabel = framePredeployNames[target]
+
+		if key, msg, proof, ok := protocolFrame.ProofClaim(); ok {
+			applyProofClaim(frame, target, key, msg, proof, protocolFrame.IsProofCommitted())
+		} else if len(protocolFrame.Data) >= 4 && !protocolFrame.IsProof() {
 			frame.MethodID = protocolFrame.Data[:4]
 		}
 
@@ -2443,17 +2497,55 @@ func frameSpecies(frame *txtypes.Frame, sender common.Address, inValidationPrefi
 	return species
 }
 
+// applyProofClaim fills in a PROOF frame's claim. Like DEFAULT and VERIFY frames, a proof
+// frame is entered by ENTRY_POINT: a protocol verifier is evaluated natively and a
+// contract verifier is called in the pure context.
+func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte, committed bool) {
+	frame.IsProof = true
+	frame.ProofKey = key.Bytes()
+	frame.ProofMsg = msg.Bytes()
+	frame.ProofMsgIsSigHash = msg == (common.Hash{})
+	frame.ProofLen = uint64(len(proof))
+	frame.ProofCommitted = committed
+
+	if name, ok := txtypes.ProtocolVerifierName(verifier); ok {
+		frame.ProofVerifierName = name
+	} else {
+		frame.ProofVerifierName = "contract"
+	}
+}
+
+// applyFrameDependencies fills in the triples an EIP-8288 dependency frame declares.
+func applyFrameDependencies(frame *models.TransactionPageDataFrame, protocolFrame *txtypes.Frame) {
+	deps := protocolFrame.Dependencies()
+
+	frame.IsDependency = true
+	frame.Dependencies = make([]*models.TransactionPageDataFrameDependency, 0, len(deps))
+
+	for i, dep := range deps {
+		frame.Dependencies = append(frame.Dependencies, &models.TransactionPageDataFrameDependency{
+			Index:            uint32(i),
+			Scheme:           uint8(dep.Scheme),
+			SchemeName:       dep.Scheme.String(),
+			DataHash:         dep.DataHash.Bytes(),
+			VerificationKey:  dep.VerificationKey.Bytes(),
+			SignsTransaction: dep.SignsTransaction(),
+			VerificationGas:  dep.Scheme.VerificationGas(),
+		})
+	}
+}
+
 // frameCaller is the account a frame's call comes from.
 //
-// Only a SENDER frame is entered by the sender. DEFAULT and VERIFY frames are entered by
-// the ENTRY_POINT predeploy, which is what lets a paymaster or a verifier run without the
-// sender calling it - and why the sender does not appear as the caller of most frames.
+// Only a SENDER frame is entered by the sender. DEFAULT, VERIFY, PROOF and ASSERT frames
+// are entered by the ENTRY_POINT predeploy, which is what lets a paymaster or a verifier
+// run without the sender calling it - and why the sender does not appear as the caller of
+// most frames. A DEP_VERIFY frame makes no call and is not asked about here.
 func frameCaller(frame *txtypes.Frame, sender common.Address) common.Address {
 	if frame.Mode == txtypes.FrameModeSender {
 		return sender
 	}
 
-	// DEFAULT, VERIFY and ASSERT frames are all entered by the predeploy.
 	return txtypes.EntryPoint
 }
 
@@ -2578,6 +2670,29 @@ func attributeInternalTxsToFrames(pageData *models.TransactionPageData) {
 	for _, itx := range pageData.InternalTxs {
 		if itx.Depth == 0 {
 			current++
+
+			frame := executed[current]
+
+			// Proof and dependency frames carry claims or dependency declarations where a
+			// call carries calldata, so their leading bytes are not a method selector. A
+			// dependency frame also enters no code and calls nobody, so any placeholder
+			// addresses the client reported on its root are discarded.
+			switch {
+			case frame.IsProof:
+				itx.MethodID = nil
+				itx.MethodName = frame.ProofVerifierName + " proof"
+				itx.MethodSignature = ""
+				itx.DecodedCalldata = nil
+			case frame.IsDependency:
+				itx.MethodID = nil
+				itx.MethodName = "dependencies"
+				itx.MethodSignature = ""
+				itx.DecodedCalldata = nil
+				itx.FromAddr = nil
+				itx.FromIsContract = false
+				itx.ToAddr = nil
+				itx.ToIsContract = false
+			}
 		}
 
 		if current < 0 {
@@ -2601,7 +2716,7 @@ func resolveFrameCalldata(ctx context.Context, pageData *models.TransactionPageD
 	sigSet := make(map[types.TxSignatureBytes]struct{}, len(pageData.Frames))
 
 	for _, frame := range pageData.Frames {
-		if len(frame.Data) < 4 || !frame.HasTarget {
+		if len(frame.Data) < 4 || !frame.HasTarget || frame.IsProof {
 			continue
 		}
 
@@ -2626,6 +2741,13 @@ func resolveFrameCalldata(ctx context.Context, pageData *models.TransactionPageD
 
 	for _, frame := range pageData.Frames {
 		if len(frame.Data) < 4 || !frame.HasTarget {
+			continue
+		}
+
+		// A proof frame's data is a claim and a proof, not calldata.
+		if frame.IsProof {
+			frame.MethodName = "proof"
+
 			continue
 		}
 
@@ -2892,8 +3014,9 @@ func frameShapeLabel(tx *txtypes.FrameTx) string {
 	for i := 0; i < prefixLen; i++ {
 		found := tx.Frames[i].Species(tx.Sender)
 
-		// An expiry check may lead any of the shapes and is not part of them.
-		if found == txtypes.SpeciesExpiryVerify {
+		// Proof frames and an expiry check may lead any of the shapes and are not part
+		// of them.
+		if found == txtypes.SpeciesExpiryVerify || found == txtypes.SpeciesProof {
 			continue
 		}
 
@@ -2937,6 +3060,7 @@ func frameShapeLabel(tx *txtypes.FrameTx) string {
 func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes.FrameTx) {
 	pageData.IsFrameTx = true
 	pageData.NonceIsAccount = frameTx.UsesLegacyNonce()
+	pageData.NonceSingleUse = frameTx.UsesSingleUseNonce()
 
 	buildFrameSignatures(pageData, frameTx)
 	buildFrameRecentRoots(pageData, frameTx)
@@ -2945,8 +3069,6 @@ func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes
 	// independently, so this is a property of the transaction rather than of the chain.
 	pageData.FrameExtensions = frameTx.Extensions.String()
 	pageData.FrameHasKeyedNonces = frameTx.HasKeyedNonces()
-
-	pageData.FrameLegacyFees = frameTx.LegacyFees
 
 	if maxFee := frameTx.GetMaxFee(); maxFee != nil {
 		maxFeeFloat, _ := new(big.Float).Quo(new(big.Float).SetInt(maxFee), big.NewFloat(1e18)).Float64()
@@ -2988,11 +3110,11 @@ func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes
 	}
 }
 
-// frameSigSchemeNames name the signature schemes EIP-8141 validates.
-var frameSigSchemeNames = map[uint8]string{
-	uint8(txtypes.SigSchemeArbitrary): "Arbitrary",
-	uint8(txtypes.SigSchemeSecp256k1): "secp256k1",
-	uint8(txtypes.SigSchemeP256):      "P256",
+// frameProofSchemeNames name the signature scheme each protocol verifier checks.
+var frameProofSchemeNames = map[common.Address]string{
+	txtypes.Secp256k1Verifier:   "secp256k1",
+	txtypes.P256Verifier:        "P256",
+	txtypes.LeanSphincsVerifier: "leanSPHINCS",
 }
 
 // shortNonceKey abbreviates a nonce key for inline use.
@@ -3011,54 +3133,126 @@ func shortNonceKey(hex string) string {
 	return hex[:8] + "\u2026" + hex[len(hex)-4:]
 }
 
-// buildFrameSignatures lists the authorisations the protocol checked before any frame ran.
+// buildFrameSignatures lists the claims the transaction's PROOF frames prove before any
+// other frame runs, and the dependencies its DEP_VERIFY frames leave to the block.
 //
 // A frame transaction does not recover its sender from a signature - the sender is an
 // explicit field - so the list is not a formality: it is where an account other than the
 // sender agrees to be charged, which is the whole mechanism behind a sponsored
 // transaction and is otherwise invisible on the page.
 func buildFrameSignatures(pageData *models.TransactionPageData, frameTx *txtypes.FrameTx) {
-	if len(frameTx.Signatures) == 0 {
-		return
-	}
+	signatures := make([]*models.TransactionPageDataSignature, 0, frameTx.ProofCount())
 
-	signatures := make([]*models.TransactionPageDataSignature, 0, len(frameTx.Signatures))
+	for i, frame := range frameTx.Frames {
+		if frame.IsDependency() {
+			signatures = append(signatures, frameDependencySignatures(uint32(i), frame)...)
 
-	for i, entry := range frameTx.Signatures {
-		if entry == nil {
 			continue
 		}
 
-		scheme := uint8(entry.Scheme)
+		key, msg, proof, ok := frame.ProofClaim()
+		if !ok {
+			continue
+		}
 
+		verifier := frame.ResolvedTarget(frameTx.Sender)
+
+		// A proof frame is charged its whole execution budget, whatever its verifier
+		// consumes.
 		sig := &models.TransactionPageDataSignature{
-			Index:      uint32(i),
-			Scheme:     scheme,
-			SchemeName: frameSigSchemeNames[scheme],
-			Msg:        entry.Msg,
-			Signature:  entry.Signature,
+			Index:           uint32(i),
+			SchemeName:      frameProofSchemeNames[verifier],
+			Signature:       proof,
+			VerificationGas: frame.Limits.Execution,
+			Parts:           decodeFrameSignature(verifier, proof),
 		}
 
 		if sig.SchemeName == "" {
-			sig.SchemeName = fmt.Sprintf("scheme 0x%x", scheme)
+			sig.SchemeName = "contract"
 		}
 
-		if gas, err := entry.VerificationGas(); err == nil {
-			sig.VerificationGas = gas
+		// A zero msg stands for the transaction's canonical signature hash.
+		if msg != (common.Hash{}) {
+			sig.Msg = msg.Bytes()
 		}
 
-		sig.Parts = decodeFrameSignature(entry.Scheme, entry.Signature)
-
-		if signer, ok := entry.ResolvedSigner(frameTx.Sender); ok {
+		if signer, ok := frameProofSigner(verifier, key); ok {
 			sig.SignerAddr = signer.Bytes()
 			sig.HasSigner = true
 			sig.SignerIsSender = signer == frameTx.Sender
+		} else {
+			keyPart := &models.TransactionPageDataSignaturePart{Name: "key", Value: key.Bytes()}
+			if verifier == txtypes.LeanSphincsVerifier {
+				keyPart.Note = "public key, PK.seed || PK.root"
+			}
+
+			// A protocol verifier evaluates the proof itself, so the claim is a checked
+			// signature under a public key rather than whatever a contract makes of it.
+			if _, known := frameProofSchemeNames[verifier]; known {
+				sig.Role = "a public key's signature, checked by the protocol; names no account"
+			}
+
+			sig.Parts = append([]*models.TransactionPageDataSignaturePart{keyPart}, sig.Parts...)
 		}
 
 		signatures = append(signatures, sig)
 	}
 
-	pageData.Signatures = signatures
+	if len(signatures) > 0 {
+		pageData.Signatures = signatures
+	}
+}
+
+// frameDependencySignatures lists what an EIP-8288 dependency frame declares. The
+// signatures and proofs behind the declarations travel in the mempool and are folded into
+// the block's one recursive proof, so there are no signature bytes to show - only what
+// was signed and the key it verifies under.
+func frameDependencySignatures(frameIndex uint32, frame *txtypes.Frame) []*models.TransactionPageDataSignature {
+	deps := frame.Dependencies()
+	signatures := make([]*models.TransactionPageDataSignature, 0, len(deps))
+
+	for _, dep := range deps {
+		keyPart := &models.TransactionPageDataSignaturePart{Name: "key", Value: dep.VerificationKey.Bytes()}
+
+		switch dep.Scheme {
+		case txtypes.DepSchemeLeanSphincs:
+			keyPart.Note = "public key, PK.seed || PK.root"
+		case txtypes.DepSchemeLeanStark:
+			keyPart.Note = "hash of the verification key"
+		}
+
+		sig := &models.TransactionPageDataSignature{
+			Index:           frameIndex,
+			SchemeName:      dep.Scheme.String(),
+			Role:            "a dependency the block proves; its signature never reaches the chain",
+			VerificationGas: dep.Scheme.VerificationGas(),
+			Parts:           []*models.TransactionPageDataSignaturePart{keyPart},
+		}
+
+		// A zero data hash stands for the transaction's canonical signature hash.
+		if !dep.SignsTransaction() {
+			sig.Msg = dep.DataHash.Bytes()
+		}
+
+		signatures = append(signatures, sig)
+	}
+
+	return signatures
+}
+
+// frameProofSigner is the account a claim's key names. The secp256k1 and P256 verifiers
+// take an address left-padded to 32 bytes; a leanSPHINCS key is the public key itself,
+// and what a contract verifier's key means is its own business.
+func frameProofSigner(verifier common.Address, key common.Hash) (common.Address, bool) {
+	if verifier != txtypes.Secp256k1Verifier && verifier != txtypes.P256Verifier {
+		return common.Address{}, false
+	}
+
+	if !bytes.Equal(key[:12], make([]byte, 12)) {
+		return common.Address{}, false
+	}
+
+	return common.BytesToAddress(key[12:]), true
 }
 
 // buildTxSignature records the single ECDSA signature every type but a frame transaction
@@ -3076,7 +3270,6 @@ func buildTxSignature(pageData *models.TransactionPageData, ethTx *txtypes.Trans
 	pad := func(n *big.Int) []byte { return common.LeftPadBytes(n.Bytes(), 32) }
 
 	sig := &models.TransactionPageDataSignature{
-		Scheme:     uint8(txtypes.SigSchemeSecp256k1),
 		SchemeName: "secp256k1",
 		Role:       "the sender, whose address is recovered from it",
 		Parts: []*models.TransactionPageDataSignaturePart{
@@ -3092,55 +3285,53 @@ func buildTxSignature(pageData *models.TransactionPageData, ethTx *txtypes.Trans
 		sig.SignerIsSender = true
 	}
 
-	if gas, err := (&txtypes.FrameSignature{Scheme: txtypes.SigSchemeSecp256k1}).VerificationGas(); err == nil {
-		sig.VerificationGas = gas
-	}
-
 	// The canonical encoding is r || s || v here, which is the order the raw bytes are
-	// shown in - and the opposite of a frame transaction's entries.
+	// shown in - and the opposite of a secp256k1 proof in a frame transaction.
 	sig.Signature = append(append(pad(r), pad(sVal)...), common.LeftPadBytes(v.Bytes(), 1)...)
 
 	pageData.Signatures = []*models.TransactionPageDataSignature{sig}
 	pageData.SignaturesRecoverSender = true
 }
 
-// decodeFrameSignature splits an entry's raw bytes into the fields its scheme defines.
+// decodeFrameSignature splits a protocol verifier's proof into the fields its scheme
+// defines.
 //
-// EIP-8141 orders a secp256k1 entry as v || r || s, with v first - the opposite of
+// EIP-8141 orders a secp256k1 proof as v || r || s, with v first - the opposite of
 // go-ethereum's r || s || v - so the bytes cannot be read by eye without splitting them.
 // Bytes that are not the length the scheme expects are left whole rather than carved up
 // into fields that would be wrong.
-func decodeFrameSignature(scheme txtypes.FrameSigScheme, sig []byte) []*models.TransactionPageDataSignaturePart {
+func decodeFrameSignature(verifier common.Address, proof []byte) []*models.TransactionPageDataSignaturePart {
 	part := func(name string, value []byte, note string) *models.TransactionPageDataSignaturePart {
 		return &models.TransactionPageDataSignaturePart{Name: name, Value: value, Note: note}
 	}
 
-	switch scheme {
-	case txtypes.SigSchemeSecp256k1:
-		if len(sig) != 65 {
+	switch verifier {
+	case txtypes.Secp256k1Verifier:
+		if len(proof) != txtypes.Secp256k1ProofLength {
 			return nil
 		}
 
 		return []*models.TransactionPageDataSignaturePart{
-			part("v", sig[0:1], "recovery id, 0 or 1"),
-			part("r", sig[1:33], ""),
-			part("s", sig[33:65], ""),
+			part("v", proof[0:1], "recovery id, 0 or 1"),
+			part("r", proof[1:33], ""),
+			part("s", proof[33:65], ""),
 		}
 
-	case txtypes.SigSchemeP256:
-		if len(sig) != 128 {
+	case txtypes.P256Verifier:
+		if len(proof) != txtypes.P256ProofLength {
 			return nil
 		}
 
 		return []*models.TransactionPageDataSignaturePart{
-			part("r", sig[0:32], ""),
-			part("s", sig[32:64], ""),
-			part("qx", sig[64:96], ""),
-			part("qy", sig[96:128], ""),
+			part("r", proof[0:32], ""),
+			part("s", proof[32:64], ""),
+			part("qx", proof[64:96], ""),
+			part("qy", proof[96:128], ""),
 		}
 
 	default:
-		// An arbitrary entry is witness data with no shape the protocol knows.
+		// A leanSPHINCS signature has no fields worth naming, and a contract verifier's
+		// proof has no shape the protocol knows.
 		return nil
 	}
 }
@@ -3161,7 +3352,7 @@ func applySignatureRoles(pageData *models.TransactionPageData) {
 
 		switch {
 		case !sig.HasSigner:
-			sig.Role = "witness for contract code, not checked by the protocol"
+			sig.Role = "a claim for contract code to test with HASCLAIM"
 		case sig.SignerIsSender:
 			sig.Role = "the sender, authorising the transaction"
 		case sponsored && common.BytesToAddress(sig.SignerAddr) == payer:

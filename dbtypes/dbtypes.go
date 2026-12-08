@@ -1,5 +1,10 @@
 package dbtypes
 
+import (
+	"database/sql/driver"
+	"fmt"
+)
+
 type ExplorerState struct {
 	Key   string `db:"key"`
 	Value string `db:"value"`
@@ -641,13 +646,40 @@ const (
 	ElBlockDataStateChanges = 0x08
 )
 
+// ElNonce is a transaction nonce as el_transactions stores it.
+//
+// The column is a signed 64-bit integer and a nonce uses the whole unsigned range: the
+// single-use form of an EIP-8250 keyed nonce is a sequence of 2^64-1. The value is stored
+// as its two's-complement bit pattern, so every nonce a transaction can carry round-trips
+// unchanged and the ones below 2^63 read as the number they are.
+type ElNonce uint64
+
+// Value implements driver.Valuer.
+func (n ElNonce) Value() (driver.Value, error) {
+	return int64(n), nil
+}
+
+// Scan implements sql.Scanner.
+func (n *ElNonce) Scan(src any) error {
+	switch v := src.(type) {
+	case int64:
+		*n = ElNonce(v)
+	case nil:
+		*n = 0
+	default:
+		return fmt.Errorf("cannot scan %T into a nonce", src)
+	}
+
+	return nil
+}
+
 type ElTransaction struct {
 	TxUid       uint64  `db:"tx_uid"` // block_uid << 16 | tx_index
 	BlockUid    uint64  `db:"block_uid"`
 	TxHash      []byte  `db:"tx_hash"`
 	FromID      uint64  `db:"from_id"`
 	ToID        uint64  `db:"to_id"`
-	Nonce       uint64  `db:"nonce"`
+	Nonce       ElNonce `db:"nonce"`
 	RevertID    uint32  `db:"revert_id"` // 0 = success, 1 = reverted/unknown, >=10 = el_revert_reason id
 	Amount      float64 `db:"amount"`
 	AmountRaw   []byte  `db:"amount_raw"`

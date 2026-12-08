@@ -56,7 +56,7 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 		t.Fatalf("above-floor non-frame tx should not be bound: (%v, %d)", page.FloorBound, page.FloorWasteGas)
 	}
 
-	// Frame tx with empty InputData (bytes in VERIFY frame + PQ signature witness) cross-checked against spamoor.
+	// Frame tx with empty InputData (bytes in VERIFY frame + PQ proof witness in a PROOF frame) cross-checked against spamoor.
 	pqSig := make([]byte, 500)
 	for i := range pqSig {
 		pqSig[i] = 0xab
@@ -66,11 +66,9 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 		NonceSeq: 0,
 		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
 		Frames: []*txtypes.Frame{
+			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000, false),
 			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
 			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
-		},
-		Signatures: []*txtypes.FrameSignature{
-			{Scheme: txtypes.SigSchemeArbitrary, Signature: pqSig},
 		},
 	}
 
@@ -79,7 +77,7 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 
 	framePage := &models.TransactionPageData{
 		IsFrameTx:           true,
-		FrameCount:          2,
+		FrameCount:          3,
 		FrameResultsMissing: false,
 		FrameExecGasUsed:    5_000,
 		FrameStateGasUsed:   60_000,
@@ -87,8 +85,8 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 	}
 	applyFrameCalldataCosts(framePage, ftx)
 
-	if framePage.CalldataTotalBytes != 564 {
-		t.Fatalf("frame CalldataTotalBytes = %d, want 564", framePage.CalldataTotalBytes)
+	if framePage.CalldataTotalBytes != 628 {
+		t.Fatalf("frame CalldataTotalBytes = %d, want 628", framePage.CalldataTotalBytes)
 	}
 	if framePage.CalldataAmsterdamFloor != wantFloor || framePage.CalldataFloorGas != wantFloor {
 		t.Fatalf("frame floor = (%d, %d), want %d", framePage.CalldataAmsterdamFloor, framePage.CalldataFloorGas, wantFloor)
@@ -120,11 +118,9 @@ func TestFinalizeTransactionPageEvaluatesFloorAfterBlockdbReceiptOrder(t *testin
 		NonceSeq: 1,
 		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
 		Frames: []*txtypes.Frame{
+			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000, false),
 			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
 			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
-		},
-		Signatures: []*txtypes.FrameSignature{
-			{Scheme: txtypes.SigSchemeArbitrary, Signature: pqSig},
 		},
 	}
 	wantFloor := ftx.CalldataFloorGas()
@@ -132,11 +128,12 @@ func TestFinalizeTransactionPageEvaluatesFloorAfterBlockdbReceiptOrder(t *testin
 
 	page := &models.TransactionPageData{
 		IsFrameTx:           true,
-		FrameCount:          2,
+		FrameCount:          3,
 		FrameResultsMissing: true,
 		Frames: []*models.TransactionPageDataFrame{
 			{Index: 0},
 			{Index: 1},
+			{Index: 2},
 		},
 	}
 	// Step 1: decode envelope before receipt metadata (GasUsed=0 => not bound yet).
@@ -147,7 +144,8 @@ func TestFinalizeTransactionPageEvaluatesFloorAfterBlockdbReceiptOrder(t *testin
 
 	// Step 2: blockdb receipt meta populates frame results and GasUsed later.
 	applyFrameResults(page, []bdbtypes.FrameReceiptEntry{
-		{Status: 1, ExecGasUsed: 3_000, StateGasUsed: 0},
+		{Status: 1, ExecGasUsed: 1_000, StateGasUsed: 0},
+		{Status: 1, ExecGasUsed: 2_000, StateGasUsed: 0},
 		{Status: 1, ExecGasUsed: 2_000, StateGasUsed: 60_000},
 	})
 	page.GasUsed = wantFloor + 60_000
