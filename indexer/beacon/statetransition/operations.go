@@ -186,7 +186,7 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 
 	// pq: a preregistered key only accepts the deposit it was bound to
 	if s.isPQ() {
-		if i := validatorPreregistrationIndex(s, xmssKey(computeDepositPubkey(deposit.Pubkey))); i >= 0 {
+		if i := validatorPreregistrationIndex(s, xmssKey(ComputeDepositPubkey(deposit.Pubkey))); i >= 0 {
 			preregistration := s.ValidatorPreregistrations[i]
 			if !bytes.Equal(deposit.WithdrawalCredentials, preregistration.WithdrawalCredentials) {
 				return
@@ -238,7 +238,7 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 	pubkey := request.Pubkey
 
 	if s.isPQ() {
-		pubkey = computeDepositPubkey(request.Pubkey)
+		pubkey = ComputeDepositPubkey(request.Pubkey)
 
 		// a preregistered key only accepts the deposit it was bound to
 		if i := builderPreregistrationIndex(s, xmssKey(pubkey)); i >= 0 {
@@ -1124,7 +1124,7 @@ func builderPreregistrationIndex(s *stateAccessor, pubkey pq.XMSSPubKey) int {
 // isPendingValidator implements is_pending_validator (pq).
 func isPendingValidator(s *stateAccessor, pubkey pq.XMSSPubKey) bool {
 	for _, deposit := range s.PendingDeposits {
-		if xmssKey(computeDepositPubkey(deposit.Pubkey)) == pubkey {
+		if xmssKey(ComputeDepositPubkey(deposit.Pubkey)) == pubkey {
 			return true
 		}
 	}

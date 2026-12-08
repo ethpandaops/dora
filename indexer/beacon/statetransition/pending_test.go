@@ -83,7 +83,7 @@ func TestPQLegacyDepositCreatesExitedValidator(t *testing.T) {
 	}
 
 	created := s.Validators[1]
-	if validatorKey(created) != computeDepositPubkey(legacy) || isLegacyPubkey(validatorKey(created)) {
+	if validatorKey(created) != ComputeDepositPubkey(legacy) || isLegacyPubkey(validatorKey(created)) {
 		t.Errorf("created key = %x", validatorKey(created))
 	}
 

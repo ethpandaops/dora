@@ -2,13 +2,15 @@ package beacon
 
 import (
 	"bytes"
-	"github.com/ethpandaops/dora/types"
 	"math"
 	"slices"
+
+	"github.com/ethpandaops/dora/types"
 
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
 	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
@@ -941,7 +943,19 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		sim.prevState.registeredBuilders = make(map[types.PubKey]bool)
 	}
 
+	// pq builder deposits carry no signature, and a legacy BLS key maps to a derived key
+	chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
+	isPQ := chainSpec.IsPqActive(sim.epochStats.epoch)
+	builderKey := func(deposit *gloas.BuilderDepositRequest) types.PubKey {
+		if isPQ {
+			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey))
+		}
+
+		return types.PubKey(deposit.Pubkey)
+	}
+
 	isTopUp := make([]bool, len(deposits))
+	sigValid := make([]bool, len(deposits))
 	toVerify := make([]depositsig.Input, 0, len(deposits))
 	toVerifyIdx := make([]int, 0, len(deposits))
 
@@ -950,8 +964,13 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 			continue
 		}
 
-		if sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)] || sim.isRegisteredBuilder(types.PubKey(deposit.Pubkey)) {
+		if sim.prevState.registeredBuilders[builderKey(deposit)] || sim.isRegisteredBuilder(builderKey(deposit)) {
 			isTopUp[i] = true
+			continue
+		}
+
+		if isPQ {
+			sigValid[i] = true
 			continue
 		}
 
@@ -964,9 +983,7 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		toVerifyIdx = append(toVerifyIdx, i)
 	}
 
-	sigValid := make([]bool, len(deposits))
 	if len(toVerify) > 0 {
-		chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
 		domain := depositsig.BuilderDomain(chainSpec.GenesisForkVersion)
 		for j, valid := range depositsig.VerifyBatch(toVerify, domain) {
 			sigValid[toVerifyIdx[j]] = valid
@@ -982,13 +999,13 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		}
 
 		switch {
-		case isTopUp[i] || sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)]:
+		case isTopUp[i] || sim.prevState.registeredBuilders[builderKey(deposit)]:
 			results[i] = dbtypes.BuilderDepositRequestResultTopUp
 		case !sigValid[i]:
 			results[i] = dbtypes.BuilderDepositRequestResultInvalidSignature
 		default:
 			results[i] = dbtypes.BuilderDepositRequestResultNewBuilder
-			sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)] = true
+			sim.prevState.registeredBuilders[builderKey(deposit)] = true
 		}
 	}
 }

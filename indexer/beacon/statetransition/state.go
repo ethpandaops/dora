@@ -474,9 +474,9 @@ func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
 	return !types.PubKey(pubkey).IsXMSS()
 }
 
-// computeDepositPubkey implements compute_deposit_pubkey, in the form requests name keys:
+// ComputeDepositPubkey implements compute_deposit_pubkey (pq), in the form requests name keys:
 // a legacy BLS key maps to the XMSS key derived from it.
-func computeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
+func ComputeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
 	if !isLegacyPubkey(pubkey) {
 		return pubkey
 	}
