@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
@@ -20,7 +21,7 @@ const BuilderIndexFlag = beacon.BuilderIndexFlag
 
 type BuilderWithIndex struct {
 	Index      gloas.BuilderIndex
-	Builder    *gloas.Builder
+	Builder    *all.Builder
 	Superseded bool
 }
 
@@ -70,7 +71,7 @@ func (bs *ChainService) GetFilteredBuilderSet(ctx context.Context, filter *dbtyp
 
 	// 1. Current occupants from the in-memory cache (never superseded).
 	if includeCurrent {
-		bs.beaconIndexer.StreamActiveBuilderDataForRoot(canonicalHead.Root, false, &currentEpoch, func(index gloas.BuilderIndex, flags uint16, activeData *beacon.BuilderData, builder *gloas.Builder) error {
+		bs.beaconIndexer.StreamActiveBuilderDataForRoot(canonicalHead.Root, false, &currentEpoch, func(index gloas.BuilderIndex, flags uint16, activeData *beacon.BuilderData, builder *all.Builder) error {
 			if builder == nil {
 				return nil
 			}
@@ -202,7 +203,7 @@ func builderSortFn(orderBy dbtypes.BuilderOrder, balances []phase0.Gwei) func(a,
 }
 
 // GetBuilderByIndex returns the builder by index
-func (bs *ChainService) GetBuilderByIndex(index gloas.BuilderIndex) *gloas.Builder {
+func (bs *ChainService) GetBuilderByIndex(index gloas.BuilderIndex) *all.Builder {
 	return bs.beaconIndexer.GetBuilderByIndex(index, nil)
 }
 
@@ -216,8 +217,8 @@ func (bs *ChainService) GetBuilderIndexByPubkey(pubkey phase0.BLSPubKey) (gloas.
 // indexes (cache first, then a single batched DB query for misses). Builder indexes can be
 // reused (EIP-8282), so callers compare the returned builder's pubkey against the pubkey they
 // expect to tell whether that pubkey still owns the index or was superseded.
-func (bs *ChainService) GetActiveBuildersByIndexes(ctx context.Context, indexes []gloas.BuilderIndex) map[gloas.BuilderIndex]*gloas.Builder {
-	result := make(map[gloas.BuilderIndex]*gloas.Builder, len(indexes))
+func (bs *ChainService) GetActiveBuildersByIndexes(ctx context.Context, indexes []gloas.BuilderIndex) map[gloas.BuilderIndex]*all.Builder {
+	result := make(map[gloas.BuilderIndex]*all.Builder, len(indexes))
 	missing := make([]uint64, 0)
 	seenMissing := make(map[uint64]bool)
 	for _, idx := range indexes {
@@ -266,7 +267,7 @@ func (bs *ChainService) GetBuildersByPubkeys(ctx context.Context, pubkeys [][]by
 		copy(pubkey[:], pk)
 		if idx, found := bs.beaconIndexer.GetBuilderIndexByPubkey(pubkey); found {
 			// the cache only holds current occupants; accept it only if this pubkey still owns the index
-			if b := bs.beaconIndexer.GetBuilderByIndex(idx, nil); b != nil && b.PublicKey == pubkey {
+			if b := bs.beaconIndexer.GetBuilderByIndex(idx, nil); b != nil && phase0.BLSPubKey(b.PublicKey) == pubkey {
 				result[string(pk)] = BuilderWithIndex{Index: idx, Builder: b}
 				continue
 			}
@@ -380,7 +381,7 @@ func (bs *ChainService) GetBuilderBids(ctx context.Context, builderIndex uint64,
 }
 
 // getBuilderStatus determines the status of a builder
-func getBuilderStatus(builder *gloas.Builder, currentEpoch phase0.Epoch, superseded bool) dbtypes.BuilderStatus {
+func getBuilderStatus(builder *all.Builder, currentEpoch phase0.Epoch, superseded bool) dbtypes.BuilderStatus {
 	if superseded {
 		return dbtypes.BuilderStatusSupersededFilter
 	}

@@ -8,7 +8,7 @@ import (
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
-	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/prysmaticlabs/prysm/v5/container/slice"
@@ -350,8 +350,8 @@ type ConsolidationQueueEntry struct {
 	QueuePos         uint64
 	SrcIndex         phase0.ValidatorIndex
 	TgtIndex         phase0.ValidatorIndex
-	SrcValidator     *v1.Validator
-	TgtValidator     *v1.Validator
+	SrcValidator     *v1all.Validator
+	TgtValidator     *v1all.Validator
 	SrcValidatorName string
 	TgtValidatorName string
 }
@@ -439,7 +439,7 @@ func (bs *ChainService) GetConsolidationQueueByFilter(ctx context.Context, filte
 		Indices: validatorIndexes,
 	}, false)
 
-	validatorsMap := map[phase0.ValidatorIndex]*v1.Validator{}
+	validatorsMap := map[phase0.ValidatorIndex]*v1all.Validator{}
 	for idx, validator := range validators {
 		validatorsMap[validator.Index] = &validators[idx]
 	}

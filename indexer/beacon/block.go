@@ -33,7 +33,7 @@ type Block struct {
 	forkChecked           bool
 	headerMutex           sync.Mutex
 	headerChan            chan bool
-	header                *phase0.SignedBeaconBlockHeader
+	header                *all.SignedBeaconBlockHeader
 	blockMutex            sync.Mutex
 	blockChan             chan bool
 	block                 *all.SignedBeaconBlock
@@ -236,7 +236,7 @@ func (block *Block) SetSeenBy(client *Client, recvDelay int32) {
 }
 
 // GetHeader returns the signed beacon block header of this block.
-func (block *Block) GetHeader() *phase0.SignedBeaconBlockHeader {
+func (block *Block) GetHeader() *all.SignedBeaconBlockHeader {
 	if block.header != nil {
 		return block.header
 	}
@@ -245,7 +245,7 @@ func (block *Block) GetHeader() *phase0.SignedBeaconBlockHeader {
 }
 
 // AwaitHeader waits for the signed beacon block header of this block to be available.
-func (block *Block) AwaitHeader(ctx context.Context, timeout time.Duration) *phase0.SignedBeaconBlockHeader {
+func (block *Block) AwaitHeader(ctx context.Context, timeout time.Duration) *all.SignedBeaconBlockHeader {
 	if block.isDisposed {
 		return nil
 	}
@@ -378,7 +378,7 @@ func (block *Block) GetParentRoot() *phase0.Root {
 }
 
 // SetHeader sets the signed beacon block header of this block.
-func (block *Block) SetHeader(header *phase0.SignedBeaconBlockHeader) {
+func (block *Block) SetHeader(header *all.SignedBeaconBlockHeader) {
 	if block.isDisposed {
 		return
 	}
@@ -390,7 +390,7 @@ func (block *Block) SetHeader(header *phase0.SignedBeaconBlockHeader) {
 }
 
 // EnsureHeader ensures that the signed beacon block header of this block is available.
-func (block *Block) EnsureHeader(loadHeader func() (*phase0.SignedBeaconBlockHeader, error)) error {
+func (block *Block) EnsureHeader(loadHeader func() (*all.SignedBeaconBlockHeader, error)) error {
 	if block.isDisposed || block.header != nil {
 		return nil
 	}
@@ -634,7 +634,7 @@ func (block *Block) buildUnfinalizedBlock(ctx context.Context, compress bool) (*
 		return nil, fmt.Errorf("block is disposed")
 	}
 
-	headerSSZ, err := block.header.MarshalSSZ()
+	headerVer, headerSSZ, err := MarshalSignedBeaconBlockHeaderSSZ(block.header)
 	if err != nil {
 		return nil, fmt.Errorf("marshal header ssz failed: %v", err)
 	}
@@ -652,7 +652,7 @@ func (block *Block) buildUnfinalizedBlock(ctx context.Context, compress bool) (*
 	unfinalizedBlock := &dbtypes.UnfinalizedBlock{
 		Root:        block.Root[:],
 		Slot:        uint64(block.Slot),
-		HeaderVer:   1,
+		HeaderVer:   headerVer,
 		HeaderSSZ:   headerSSZ,
 		BlockVer:    blockVer,
 		BlockSSZ:    blockSSZ,
@@ -684,7 +684,7 @@ func (block *Block) buildOrphanedBlock(ctx context.Context, compress bool) (*dbt
 		return nil, fmt.Errorf("block is disposed")
 	}
 
-	headerSSZ, err := block.header.MarshalSSZ()
+	headerVer, headerSSZ, err := MarshalSignedBeaconBlockHeaderSSZ(block.header)
 	if err != nil {
 		return nil, fmt.Errorf("marshal header ssz failed: %v", err)
 	}
@@ -696,7 +696,7 @@ func (block *Block) buildOrphanedBlock(ctx context.Context, compress bool) (*dbt
 
 	orphanedBlock := &dbtypes.OrphanedBlock{
 		Root:      block.Root[:],
-		HeaderVer: 1,
+		HeaderVer: headerVer,
 		HeaderSSZ: headerSSZ,
 		BlockVer:  blockVer,
 		BlockSSZ:  blockSSZ,
@@ -721,7 +721,7 @@ func (block *Block) writeToBlockDb(ctx context.Context) error {
 	}
 
 	_, _, err := blockdb.GlobalBlockDb.AddBlockWithCallback(ctx, uint64(block.Slot), block.Root[:], func() (*btypes.BlockData, error) {
-		headerSSZ, err := block.header.MarshalSSZ()
+		headerVer, headerSSZ, err := MarshalSignedBeaconBlockHeaderSSZ(block.header)
 		if err != nil {
 			return nil, fmt.Errorf("marshal header ssz failed: %v", err)
 		}
@@ -732,7 +732,7 @@ func (block *Block) writeToBlockDb(ctx context.Context) error {
 		}
 
 		data := &btypes.BlockData{
-			HeaderVersion: 1,
+			HeaderVersion: headerVer,
 			HeaderData:    headerSSZ,
 			BodyVersion:   version,
 			BodyData:      ssz,

@@ -607,7 +607,7 @@ func (cache *executionProofCache) checkSignatures(entry *proofEntry, proofs []*b
 			ProofType:       proof.ProofType,
 			BeaconBlockRoot: entry.root,
 		}
-		valid, err := envelope.VerifySignature(cache.indexer.dynSsz, specs.DomainExecutionProof, validator.PublicKey, proof.Signature, forkVersion, genesisValidatorsRoot)
+		valid, err := envelope.VerifySignature(cache.indexer.dynSsz, specs.DomainExecutionProof, phase0.BLSPubKey(validator.PublicKey), proof.Signature, forkVersion, genesisValidatorsRoot)
 		if err != nil {
 			cache.indexer.logger.Warnf("error verifying execution proof signature for block 0x%x: %v", entry.root[:], err)
 			continue

@@ -16,6 +16,7 @@ import (
 	eth2client "github.com/ethpandaops/go-eth2-client"
 	"github.com/ethpandaops/go-eth2-client/api"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/http"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
@@ -306,13 +307,13 @@ func (bc *BeaconClient) GetConfigSpecs(ctx context.Context) (map[string]interfac
 	return parsedSpecs, nil
 }
 
-func (bc *BeaconClient) GetLatestBlockHead(ctx context.Context) (*v1.BeaconBlockHeader, error) {
+func (bc *BeaconClient) GetLatestBlockHead(ctx context.Context) (*v1all.BeaconBlockHeader, error) {
 	provider, isProvider := bc.clientSvc.(eth2client.BeaconBlockHeadersProvider)
 	if !isProvider {
 		return nil, fmt.Errorf("get beacon block headers not supported")
 	}
 
-	result, err := provider.BeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
+	result, err := provider.AgnosticBeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
 		Block: "head",
 		Common: api.CommonOpts{
 			Timeout: 0,
@@ -344,13 +345,13 @@ func (bc *BeaconClient) GetFinalityCheckpoints(ctx context.Context) (*v1.Finalit
 	return result.Data, nil
 }
 
-func (bc *BeaconClient) GetBlockHeaderByBlockroot(ctx context.Context, blockroot phase0.Root) (*v1.BeaconBlockHeader, error) {
+func (bc *BeaconClient) GetBlockHeaderByBlockroot(ctx context.Context, blockroot phase0.Root) (*v1all.BeaconBlockHeader, error) {
 	provider, isProvider := bc.clientSvc.(eth2client.BeaconBlockHeadersProvider)
 	if !isProvider {
 		return nil, fmt.Errorf("get beacon block headers not supported")
 	}
 
-	result, err := provider.BeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
+	result, err := provider.AgnosticBeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
 		Block: fmt.Sprintf("0x%x", blockroot),
 		Common: api.CommonOpts{
 			Timeout: 0,
@@ -363,13 +364,13 @@ func (bc *BeaconClient) GetBlockHeaderByBlockroot(ctx context.Context, blockroot
 	return result.Data, nil
 }
 
-func (bc *BeaconClient) GetBlockHeaderBySlot(ctx context.Context, slot phase0.Slot) (*v1.BeaconBlockHeader, error) {
+func (bc *BeaconClient) GetBlockHeaderBySlot(ctx context.Context, slot phase0.Slot) (*v1all.BeaconBlockHeader, error) {
 	provider, isProvider := bc.clientSvc.(eth2client.BeaconBlockHeadersProvider)
 	if !isProvider {
 		return nil, fmt.Errorf("get beacon block headers not supported")
 	}
 
-	result, err := provider.BeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
+	result, err := provider.AgnosticBeaconBlockHeader(ctx, &api.BeaconBlockHeaderOpts{
 		Block: fmt.Sprintf("%d", slot),
 		Common: api.CommonOpts{
 			Timeout: 0,

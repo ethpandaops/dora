@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
@@ -13,11 +15,11 @@ import (
 // depositPubkeyOwner is the on-chain entity a deposit's public key belongs to. At most one of
 // the two is set; both are nil while the deposit has not been applied to anything yet.
 type depositPubkeyOwner struct {
-	Validator      *v1.Validator
+	Validator      *v1all.Validator
 	ValidatorIndex phase0.ValidatorIndex
 	IsProjected    bool
 
-	Builder      *gloas.Builder
+	Builder      *all.Builder
 	BuilderIndex gloas.BuilderIndex
 }
 
@@ -57,7 +59,7 @@ func resolveDepositPubkeyOwner(pubkey phase0.BLSPubKey) depositPubkeyOwner {
 
 // depositValidatorStatus maps a validator state to the label the deposit pages show, together
 // with whether the row should render the liveness (upcheck) indicator.
-func depositValidatorStatus(validator *v1.Validator) (status string, showUpcheck bool) {
+func depositValidatorStatus(validator *v1all.Validator) (status string, showUpcheck bool) {
 	switch {
 	case strings.HasPrefix(validator.Status.String(), "pending"):
 		return "Pending", false
@@ -77,7 +79,7 @@ func depositValidatorStatus(validator *v1.Validator) (status string, showUpcheck
 }
 
 // depositBuilderStatus maps a builder's state to the label the deposit pages show.
-func depositBuilderStatus(builder *gloas.Builder, currentEpoch phase0.Epoch) string {
+func depositBuilderStatus(builder *all.Builder, currentEpoch phase0.Epoch) string {
 	if builder.WithdrawableEpoch <= currentEpoch {
 		return "Exited"
 	}

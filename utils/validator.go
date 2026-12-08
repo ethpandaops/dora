@@ -2,11 +2,12 @@ package utils
 
 import (
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
 // ValidatorToState is a helper that calculates the validator status given a validator struct.
-func ValidatorToState(validator *phase0.Validator,
+func ValidatorToState(validator *all.Validator,
 	balance *phase0.Gwei,
 	currentEpoch phase0.Epoch,
 	farFutureEpoch phase0.Epoch,

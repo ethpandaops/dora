@@ -261,7 +261,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				},
 			})
 			if len(projectedValidators) > 0 {
-				validators = make([]*phase0.Validator, 0, realValidatorCount+len(projectedValidators))
+				validators = make([]*all.Validator, 0, realValidatorCount+len(projectedValidators))
 				validators = append(validators, state.Validators...)
 				validators = append(validators, projectedValidators...)
 
@@ -291,7 +291,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 
 	validatorPubkeyMap := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(state.Validators))
 	for i, v := range state.Validators {
-		validatorPubkeyMap[v.PublicKey] = phase0.ValidatorIndex(i)
+		validatorPubkeyMap[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
 	}
 
 	s.validatorBalances = balances

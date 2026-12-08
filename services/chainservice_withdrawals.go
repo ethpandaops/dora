@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 
@@ -324,7 +325,7 @@ func (bs *ChainService) GetWithdrawalRequestOperationsByFilter(ctx context.Conte
 
 type WithdrawalQueueEntry struct {
 	ValidatorIndex          phase0.ValidatorIndex
-	Validator               *v1.Validator
+	Validator               *v1all.Validator
 	ValidatorName           string
 	WithdrawableEpoch       phase0.Epoch
 	Amount                  phase0.Gwei
@@ -401,7 +402,7 @@ func (bs *ChainService) GetWithdrawalQueueByFilter(ctx context.Context, filter *
 		Indices: validatorIndexes,
 	}, false)
 
-	validatorsMap := map[phase0.ValidatorIndex]*v1.Validator{}
+	validatorsMap := map[phase0.ValidatorIndex]*v1all.Validator{}
 	for idx, validator := range validators {
 		validatorsMap[validator.Index] = &validators[idx]
 	}

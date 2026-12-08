@@ -73,7 +73,7 @@ func upgradeToGloas(s *stateAccessor) []*electra.PendingDeposit {
 	}
 
 	// [New in Gloas:EIP7732] empty builder registry and withdrawal cursor.
-	s.Builders = make([]*gloas.Builder, 0)
+	s.Builders = make([]*all.Builder, 0)
 	s.NextWithdrawalBuilderIndex = 0
 
 	// [New in Gloas:EIP7732] execution_payload_availability: a Bitvector[SLOTS_PER_HISTORICAL_ROOT]
@@ -225,7 +225,7 @@ func onboardBuildersFromPendingDeposits(s *stateAccessor) []*electra.PendingDepo
 
 	validatorPubkeys := make(map[phase0.BLSPubKey]bool, len(s.Validators))
 	for _, v := range s.Validators {
-		validatorPubkeys[v.PublicKey] = true
+		validatorPubkeys[phase0.BLSPubKey(v.PublicKey)] = true
 	}
 
 	sigValid := batchVerifyOnboardingSignatures(s, validatorPubkeys)

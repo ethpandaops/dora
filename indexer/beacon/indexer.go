@@ -400,13 +400,7 @@ func (indexer *Indexer) StartIndexer() {
 			indexer.logger.Warnf("failed restoring metadata for block %v [%x] from db: %v", dbBlock.Slot, dbBlock.Root, err)
 		}
 
-		if dbBlock.HeaderVer != 1 {
-			indexer.logger.Warnf("failed unmarshal unfinalized block header %v [%x] from db: unsupported header version", dbBlock.Slot, dbBlock.Root)
-			return
-		}
-
-		header := &phase0.SignedBeaconBlockHeader{}
-		err = header.UnmarshalSSZ(dbBlock.HeaderSSZ)
+		header, err := UnmarshalSignedBeaconBlockHeaderSSZ(dbBlock.HeaderSSZ)
 		if err != nil {
 			indexer.logger.Warnf("failed unmarshal unfinalized block header %v [%x] from db: %v", dbBlock.Slot, dbBlock.Root, err)
 			return

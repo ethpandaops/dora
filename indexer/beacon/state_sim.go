@@ -20,7 +20,7 @@ type stateSimulator struct {
 	epochStats       *EpochStats
 	epochStatsValues *EpochStatsValues
 	prevState        *stateSimulatorState
-	validatorSet     []*phase0.Validator
+	validatorSet     []*all.Validator
 }
 
 // trackedBuilderWithdrawal pairs a builder pending withdrawal with classification
@@ -53,7 +53,7 @@ type stateSimulatorState struct {
 	builderPendingWithdrawals []trackedBuilderWithdrawal
 	additionalWithdrawals     []phase0.ValidatorIndex
 	pendingConsolidationCount uint64
-	validatorMap              map[phase0.ValidatorIndex]*phase0.Validator
+	validatorMap              map[phase0.ValidatorIndex]*all.Validator
 	blockResults              [][]uint8
 
 	// registeredBuilders holds the pubkeys that builder deposit requests registered during this
@@ -180,7 +180,7 @@ func (sim *stateSimulator) resetState(block *Block) *stateSimulatorState {
 		builderPendingWithdrawals: trackedWithdrawals,
 		pendingConsolidationCount: 0,
 		additionalWithdrawals:     []phase0.ValidatorIndex{},
-		validatorMap:              map[phase0.ValidatorIndex]*phase0.Validator{},
+		validatorMap:              map[phase0.ValidatorIndex]*all.Validator{},
 	}
 	sim.prevState = state
 
@@ -546,16 +546,16 @@ func (sim *stateSimulator) resolveDelayedPaymentBlocks() map[phase0.Slot]uint64 
 	return res
 }
 
-func (sim *stateSimulator) getValidator(index phase0.ValidatorIndex) *phase0.Validator {
+func (sim *stateSimulator) getValidator(index phase0.ValidatorIndex) *all.Validator {
 	if validator, ok := sim.prevState.validatorMap[index]; ok {
 		return validator
 	}
 
-	var validator *phase0.Validator
+	var validator *all.Validator
 
 	if sim.validatorSet != nil && len(sim.validatorSet) > int(index) {
 		valdata := sim.validatorSet[index]
-		validator = &phase0.Validator{
+		validator = &all.Validator{
 			PublicKey:                  valdata.PublicKey,
 			WithdrawalCredentials:      valdata.WithdrawalCredentials,
 			EffectiveBalance:           valdata.EffectiveBalance,
@@ -1005,7 +1005,7 @@ func (sim *stateSimulator) isRegisteredBuilder(pubkey phase0.BLSPubKey) bool {
 	}
 
 	builder := sim.indexer.builderCache.getBuilderByIndexAndRoot(gloas.BuilderIndex(index), sim.epochStats.dependentRoot)
-	if builder == nil || builder.PublicKey != pubkey {
+	if builder == nil || phase0.BLSPubKey(builder.PublicKey) != pubkey {
 		// no builder at that index on this branch, or the index was reused by another pubkey
 		return false
 	}

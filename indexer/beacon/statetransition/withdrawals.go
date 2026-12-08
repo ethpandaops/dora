@@ -2,6 +2,7 @@ package statetransition
 
 import (
 	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -121,7 +122,7 @@ func getBalanceAfterWithdrawals(s *stateAccessor, vidx phase0.ValidatorIndex, wi
 
 // getBuilderBalanceAfterWithdrawals returns the builder balance minus the withdrawals already queued for it.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-get_builder_balance_after_withdrawals
-func getBuilderBalanceAfterWithdrawals(builder *gloas.Builder, builderIdx gloas.BuilderIndex, withdrawals []*capella.Withdrawal) phase0.Gwei {
+func getBuilderBalanceAfterWithdrawals(builder *all.Builder, builderIdx gloas.BuilderIndex, withdrawals []*capella.Withdrawal) phase0.Gwei {
 	validatorIdx := convertBuilderIndexToValidatorIndex(builderIdx)
 	withdrawn := phase0.Gwei(0)
 	for _, w := range withdrawals {
@@ -139,19 +140,19 @@ func getBuilderBalanceAfterWithdrawals(builder *gloas.Builder, builderIdx gloas.
 
 // isFullyWithdrawableValidator checks if a validator is fully withdrawable.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-is_fully_withdrawable_validator
-func isFullyWithdrawableValidator(v *phase0.Validator, balance phase0.Gwei, epoch phase0.Epoch) bool {
+func isFullyWithdrawableValidator(v *all.Validator, balance phase0.Gwei, epoch phase0.Epoch) bool {
 	return hasExecutionWithdrawalCredential(v) && v.WithdrawableEpoch <= epoch && balance > 0
 }
 
 // isPartiallyWithdrawableValidator checks if a validator is partially withdrawable (sweep).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-is_partially_withdrawable_validator
-func isPartiallyWithdrawableValidator(v *phase0.Validator, balance phase0.Gwei, maxEB phase0.Gwei) bool {
+func isPartiallyWithdrawableValidator(v *all.Validator, balance phase0.Gwei, maxEB phase0.Gwei) bool {
 	return hasExecutionWithdrawalCredential(v) && v.EffectiveBalance == maxEB && balance > maxEB
 }
 
 // isEligibleForPartialWithdrawals checks if a validator can process a pending partial withdrawal.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-is_eligible_for_partial_withdrawals
-func isEligibleForPartialWithdrawals(v *phase0.Validator, balance phase0.Gwei, minActivationBalance phase0.Gwei) bool {
+func isEligibleForPartialWithdrawals(v *all.Validator, balance phase0.Gwei, minActivationBalance phase0.Gwei) bool {
 	return v.ExitEpoch == FarFutureEpoch &&
 		v.EffectiveBalance >= minActivationBalance &&
 		balance > minActivationBalance
@@ -299,7 +300,7 @@ func getExpectedWithdrawals(s *stateAccessor) *expectedWithdrawals {
 }
 
 // getWithdrawalAddress extracts the withdrawal address from validator credentials.
-func getWithdrawalAddress(v *phase0.Validator) [20]byte {
+func getWithdrawalAddress(v *all.Validator) [20]byte {
 	var addr [20]byte
 	if len(v.WithdrawalCredentials) >= 32 {
 		copy(addr[:], v.WithdrawalCredentials[12:32])

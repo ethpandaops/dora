@@ -44,10 +44,10 @@ func testSpecs() *consensus.ChainSpec {
 // newTestState builds a Gloas state at the given epoch with validatorCount active
 // 32 ETH validators, all proposal slots assigned to the last validator.
 func newTestState(specs *consensus.ChainSpec, epoch phase0.Epoch, validatorCount int) *stateAccessor {
-	validators := make([]*phase0.Validator, validatorCount)
+	validators := make([]*all.Validator, validatorCount)
 	balances := make([]phase0.Gwei, validatorCount)
 	for i := range validators {
-		validators[i] = &phase0.Validator{
+		validators[i] = &all.Validator{
 			WithdrawalCredentials:      append([]byte{0x01}, make([]byte, 31)...),
 			EffectiveBalance:           32 * gwei,
 			ActivationEligibilityEpoch: 0,

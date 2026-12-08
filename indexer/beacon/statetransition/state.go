@@ -165,13 +165,13 @@ func (s *stateAccessor) previousEpoch() phase0.Epoch {
 
 // isActiveValidator checks if a validator is active at the given epoch.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#is_active_validator
-func isActiveValidator(v *phase0.Validator, epoch phase0.Epoch) bool {
+func isActiveValidator(v *all.Validator, epoch phase0.Epoch) bool {
 	return v.ActivationEpoch <= epoch && epoch < v.ExitEpoch
 }
 
 // isSlashableValidator checks if a validator is slashable at the given epoch.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#is_slashable_validator
-func isSlashableValidator(v *phase0.Validator, epoch phase0.Epoch) bool {
+func isSlashableValidator(v *all.Validator, epoch phase0.Epoch) bool {
 	return !v.Slashed && v.ActivationEpoch <= epoch && epoch < v.WithdrawableEpoch
 }
 
@@ -218,7 +218,7 @@ func (s *stateAccessor) getTotalActiveBalance() phase0.Gwei {
 
 // getMaxEffectiveBalance returns the max effective balance for a validator (Electra+).
 // Modified in Electra: https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-get_max_effective_balance
-func (s *stateAccessor) getMaxEffectiveBalance(v *phase0.Validator) phase0.Gwei {
+func (s *stateAccessor) getMaxEffectiveBalance(v *all.Validator) phase0.Gwei {
 	if hasCompoundingWithdrawalCredential(v) {
 		return phase0.Gwei(s.specs.MaxEffectiveBalanceElectra)
 	}
@@ -226,12 +226,12 @@ func (s *stateAccessor) getMaxEffectiveBalance(v *phase0.Validator) phase0.Gwei 
 }
 
 // hasCompoundingWithdrawalCredential checks for 0x02 withdrawal credential prefix.
-func hasCompoundingWithdrawalCredential(v *phase0.Validator) bool {
+func hasCompoundingWithdrawalCredential(v *all.Validator) bool {
 	return len(v.WithdrawalCredentials) > 0 && v.WithdrawalCredentials[0] == 0x02
 }
 
 // hasExecutionWithdrawalCredential checks for 0x01 or 0x02 withdrawal credential prefix.
-func hasExecutionWithdrawalCredential(v *phase0.Validator) bool {
+func hasExecutionWithdrawalCredential(v *all.Validator) bool {
 	if len(v.WithdrawalCredentials) == 0 {
 		return false
 	}
@@ -240,14 +240,14 @@ func hasExecutionWithdrawalCredential(v *phase0.Validator) bool {
 
 // isEligibleForActivationQueue checks if a validator is eligible to be added to activation queue.
 // Modified in Electra: https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-is_eligible_for_activation_queue
-func isEligibleForActivationQueue(v *phase0.Validator, specs *consensus.ChainSpec) bool {
+func isEligibleForActivationQueue(v *all.Validator, specs *consensus.ChainSpec) bool {
 	return v.ActivationEligibilityEpoch == FarFutureEpoch &&
 		v.EffectiveBalance >= phase0.Gwei(specs.MinActivationBalance)
 }
 
 // isEligibleForActivation checks if a validator is eligible for activation.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#is_eligible_for_activation
-func isEligibleForActivation(v *phase0.Validator, finalizedEpoch phase0.Epoch) bool {
+func isEligibleForActivation(v *all.Validator, finalizedEpoch phase0.Epoch) bool {
 	return v.ActivationEligibilityEpoch <= finalizedEpoch &&
 		v.ActivationEpoch == FarFutureEpoch
 }

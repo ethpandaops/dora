@@ -12,7 +12,7 @@ import (
 
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
-	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -89,7 +89,7 @@ func parseValidatorParamsToPubkeys(ctx context.Context, origParam string, limit 
 			Indices: indices,
 		}, false)
 
-		validatorsMap := map[phase0.ValidatorIndex]v1.Validator{}
+		validatorsMap := map[phase0.ValidatorIndex]v1all.Validator{}
 		for _, validator := range validators {
 			validatorsMap[validator.Index] = validator
 		}

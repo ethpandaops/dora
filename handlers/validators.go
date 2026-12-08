@@ -13,6 +13,7 @@ import (
 	"time"
 
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
@@ -223,11 +224,11 @@ func buildValidatorsPageData(ctx context.Context, pageNumber uint64, pageSize ui
 	pageData.Sorting = sortOrder
 
 	// get latest validator set
-	var validatorSet []v1.Validator
+	var validatorSet []v1all.Validator
 	validatorSetRsp, validatorSetLen := services.GlobalBeaconService.GetFilteredValidatorSet(ctx, &validatorFilter, true)
 	if len(validatorSetRsp) == 0 {
 		cacheTime = 5 * time.Minute
-		validatorSet = []v1.Validator{}
+		validatorSet = []v1all.Validator{}
 	} else {
 		validatorSet = validatorSetRsp
 	}

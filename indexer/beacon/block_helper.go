@@ -9,6 +9,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
 
@@ -317,4 +318,55 @@ func getBlockSize(dynSsz *dynssz.DynSsz, block *all.SignedBeaconBlock) (int, err
 	}
 
 	return dynSsz.SizeSSZ(block)
+}
+
+// Stored header versions.
+const (
+	headerVersionBLS uint64 = 1
+	headerVersionPQ  uint64 = 2
+)
+
+// SSZ sizes of a signed header.
+const (
+	signedHeaderSizeBLS = 112 + phase0.SignatureLength
+	signedHeaderSizePQ  = 112 + pq.XMSSSignatureSize
+)
+
+// MarshalSignedBeaconBlockHeaderSSZ returns the header version and SSZ of a signed header.
+func MarshalSignedBeaconBlockHeaderSSZ(header *all.SignedBeaconBlockHeader) (uint64, []byte, error) {
+	if header == nil {
+		return 0, nil, errors.New("nil signed beacon block header")
+	}
+
+	version := headerVersionBLS
+	if header.Version == spec.DataVersionPQ {
+		version = headerVersionPQ
+	}
+
+	ssz, err := header.MarshalSSZ()
+	if err != nil {
+		return 0, nil, err
+	}
+
+	return version, ssz, nil
+}
+
+// UnmarshalSignedBeaconBlockHeaderSSZ decodes a signed header, BLS or PQ by its size.
+func UnmarshalSignedBeaconBlockHeaderSSZ(ssz []byte) (*all.SignedBeaconBlockHeader, error) {
+	header := &all.SignedBeaconBlockHeader{}
+
+	switch len(ssz) {
+	case signedHeaderSizeBLS:
+		header.Version = spec.DataVersionPhase0
+	case signedHeaderSizePQ:
+		header.Version = spec.DataVersionPQ
+	default:
+		return nil, fmt.Errorf("unexpected signed block header size %d", len(ssz))
+	}
+
+	if err := header.UnmarshalSSZ(ssz); err != nil {
+		return nil, err
+	}
+
+	return header, nil
 }

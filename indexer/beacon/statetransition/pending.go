@@ -3,6 +3,7 @@ package statetransition
 import (
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
 	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	zrnt_common "github.com/protolambda/zrnt/eth2/beacon/common"
@@ -27,7 +28,7 @@ func processPendingDeposits(s *stateAccessor) error {
 	// (51K deposits × 2.2M validators) would take hours.
 	pubkeyIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
 	for i, v := range s.Validators {
-		pubkeyIndex[v.PublicKey] = phase0.ValidatorIndex(i)
+		pubkeyIndex[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
 	}
 
 	// Computed once and reused: the deposit domain is fork-agnostic and depends
@@ -164,10 +165,11 @@ func addValidatorToRegistry(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawa
 // min(amount - amount % EFFECTIVE_BALANCE_INCREMENT, max_effective_balance).
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-get_validator_from_deposit
-func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentials []byte, amount phase0.Gwei) *phase0.Validator {
+func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentials []byte, amount phase0.Gwei) *all.Validator {
 	credentials := append([]byte(nil), withdrawalCredentials...)
-	v := &phase0.Validator{
-		PublicKey:                  pubkey,
+	v := &all.Validator{
+		Version:                    s.Version,
+		PublicKey:                  all.PubKey(pubkey),
 		WithdrawalCredentials:      credentials,
 		EffectiveBalance:           0,
 		Slashed:                    false,

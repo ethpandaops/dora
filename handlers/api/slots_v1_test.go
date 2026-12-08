@@ -150,7 +150,7 @@ func setupSlotsPaginationService(t *testing.T) {
 						return err
 					}
 				} else {
-					header := &phase0.SignedBeaconBlockHeader{Message: &phase0.BeaconBlockHeader{Slot: phase0.Slot(slot), ProposerIndex: phase0.ValidatorIndex(slot % 2)}}
+					header := &all.SignedBeaconBlockHeader{Version: spec.DataVersionPhase0, Message: &phase0.BeaconBlockHeader{Slot: phase0.Slot(slot), ProposerIndex: phase0.ValidatorIndex(slot % 2)}}
 					headerSSZ, err := header.MarshalSSZ()
 					if err != nil {
 						return err
@@ -189,7 +189,7 @@ func setupSlotsPaginationService(t *testing.T) {
 		case "/eth/v1/beacon/headers/head":
 			readyOnce.Do(func() { close(ready) })
 			// Keep client indexing idle; the fixed cache dataset was restored from DB.
-			data = map[string]any{"root": zeroRoot, "canonical": true, "header": &phase0.SignedBeaconBlockHeader{Message: &phase0.BeaconBlockHeader{}}}
+			data = map[string]any{"root": zeroRoot, "canonical": true, "header": &all.SignedBeaconBlockHeader{Version: spec.DataVersionPhase0, Message: &phase0.BeaconBlockHeader{}}}
 		case "/eth/v1/node/syncing":
 			// must report synced: only synced nodes publish the pool's finality checkpoint,
 			// which StartService waits for before starting the indexer.

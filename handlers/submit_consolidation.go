@@ -14,6 +14,7 @@ import (
 
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 
@@ -181,9 +182,9 @@ func buildSubmitConsolidationLoadValidators(ctx context.Context, address string)
 func buildSubmitConsolidationSearchValidators(ctx context.Context, searchTerm string, limit int) []models.SubmitConsolidationPageDataValidator {
 	chainState := services.GlobalBeaconService.GetChainState()
 	chainSpecs := chainState.GetSpecs()
-	var validators []v1.Validator
+	var validators []v1all.Validator
 	if searchTerm == "" {
-		validators = []v1.Validator{}
+		validators = []v1all.Validator{}
 	} else if index, err := strconv.ParseUint(searchTerm, 10, 64); err == nil {
 		validators, _ = services.GlobalBeaconService.GetFilteredValidatorSet(ctx, &dbtypes.ValidatorFilter{
 			MinIndex: &index, MaxIndex: &index, Limit: uint64(limit),
@@ -211,7 +212,7 @@ func buildSubmitConsolidationSearchValidators(ctx context.Context, searchTerm st
 	return result
 }
 
-func submitConsolidationValidatorToModel(validator v1.Validator, chainState *consensus.ChainState, chainSpecs *consensus.ChainSpec) models.SubmitConsolidationPageDataValidator {
+func submitConsolidationValidatorToModel(validator v1all.Validator, chainState *consensus.ChainState, chainSpecs *consensus.ChainSpec) models.SubmitConsolidationPageDataValidator {
 	var status string
 	if strings.HasPrefix(validator.Status.String(), "pending") {
 		status = "Pending"
@@ -232,7 +233,7 @@ func submitConsolidationValidatorToModel(validator v1.Validator, chainState *con
 		validator.Validator.ActivationEpoch+phase0.Epoch(chainSpecs.ShardCommitteePeriod) < chainState.CurrentEpoch()
 	return models.SubmitConsolidationPageDataValidator{
 		Index:          uint64(validator.Index),
-		Pubkey:         validator.Validator.PublicKey.String(),
+		Pubkey:         phase0.BLSPubKey(validator.Validator.PublicKey).String(),
 		Balance:        uint64(validator.Balance),
 		CredType:       fmt.Sprintf("%02x", validator.Validator.WithdrawalCredentials[0]),
 		Status:         status,

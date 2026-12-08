@@ -16,6 +16,7 @@ import (
 	cpebble "github.com/cockroachdb/pebble"
 	dpebble "github.com/ethpandaops/dora/blockdb/pebble"
 	btypes "github.com/ethpandaops/dora/blockdb/types"
+	"github.com/ethpandaops/dora/indexer/beacon"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/minio/minio-go/v7"
@@ -1279,8 +1280,8 @@ func copyCmdBuildS3BlockObject(root []byte, components map[uint16]*pebbleBlockCo
 
 // copyCmdComputeBlockRoot unmarshals the SSZ header and computes the block root.
 func copyCmdComputeBlockRoot(headerData []byte) (phase0.Root, error) {
-	header := &phase0.SignedBeaconBlockHeader{}
-	if err := header.UnmarshalSSZ(headerData); err != nil {
+	header, err := beacon.UnmarshalSignedBeaconBlockHeaderSSZ(headerData)
+	if err != nil {
 		return phase0.Root{}, fmt.Errorf("unmarshal SignedBeaconBlockHeader: %w", err)
 	}
 
@@ -1294,8 +1295,8 @@ func copyCmdComputeBlockRoot(headerData []byte) (phase0.Root, error) {
 
 // copyCmdExtractSlotFromHeader unmarshals the SSZ header and returns the slot.
 func copyCmdExtractSlotFromHeader(headerData []byte) (uint64, error) {
-	header := &phase0.SignedBeaconBlockHeader{}
-	if err := header.UnmarshalSSZ(headerData); err != nil {
+	header, err := beacon.UnmarshalSignedBeaconBlockHeaderSSZ(headerData)
+	if err != nil {
 		return 0, fmt.Errorf("unmarshal SignedBeaconBlockHeader: %w", err)
 	}
 

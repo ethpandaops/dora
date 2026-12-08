@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
@@ -43,7 +44,7 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 	var pageTemplate = templates.GetTemplate(builderTemplateFiles...)
 	data := InitPageData(w, r, "builders", "/builder", "Builder", builderTemplateFiles)
 
-	var builder *gloas.Builder
+	var builder *all.Builder
 	var builderIndex uint64
 	var superseded bool
 
@@ -72,7 +73,7 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(pubkey); found {
 			// builder indexes can be reused (EIP-8282): only accept the cache hit if this pubkey
 			// still owns the index, otherwise fall through to the DB lookup by pubkey below.
-			if b := services.GlobalBeaconService.GetBuilderByIndex(builderIdx); b != nil && b.PublicKey == pubkey {
+			if b := services.GlobalBeaconService.GetBuilderByIndex(builderIdx); b != nil && phase0.BLSPubKey(b.PublicKey) == pubkey {
 				builderIndex = uint64(builderIdx)
 				builder = b
 			}
@@ -125,7 +126,7 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func getBuilderPageData(builder *gloas.Builder, builderIndex uint64, superseded bool, tabView string) (*models.BuilderPageData, error) {
+func getBuilderPageData(builder *all.Builder, builderIndex uint64, superseded bool, tabView string) (*models.BuilderPageData, error) {
 	pageData := &models.BuilderPageData{}
 	// Cache by pubkey, not index: a reused index can point to different builder identities and each
 	// must have its own cached page (the old index-only key mixed superseded and current builders).
@@ -145,7 +146,7 @@ func getBuilderPageData(builder *gloas.Builder, builderIndex uint64, superseded 
 	return pageData, pageErr
 }
 
-func buildBuilderPageData(ctx context.Context, builder *gloas.Builder, builderIndex uint64, superseded bool, tabView string) (*models.BuilderPageData, time.Duration) {
+func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderIndex uint64, superseded bool, tabView string) (*models.BuilderPageData, time.Duration) {
 	logrus.Debugf("builder page called: index=%v pubkey=0x%x superseded=%v", builderIndex, builder.PublicKey[:], superseded)
 
 	chainState := services.GlobalBeaconService.GetChainState()
@@ -201,7 +202,7 @@ func buildBuilderPageData(ctx context.Context, builder *gloas.Builder, builderIn
 		PublicKey:        builder.PublicKey[:],
 		Balance:          uint64(builder.Balance),
 		ExecutionAddress: builder.ExecutionAddress[:],
-		Version:          builder.Version,
+		Version:          builder.BuilderVersion,
 		State:            state,
 		IsSuperseded:     superseded,
 		TabView:          tabView,
@@ -211,7 +212,7 @@ func buildBuilderPageData(ctx context.Context, builder *gloas.Builder, builderIn
 	// Index-keyed names and buildoor links belong to the current occupant of the index, so a
 	// superseded builder is only named by its pubkey.
 	if superseded {
-		pageData.Name = services.GlobalBeaconService.GetBuilderNameByPubkey(builder.PublicKey)
+		pageData.Name = services.GlobalBeaconService.GetBuilderNameByPubkey(phase0.BLSPubKey(builder.PublicKey))
 	} else {
 		pageData.Name = services.GlobalBeaconService.GetBuilderName(builderIndex)
 		pageData.BuildoorURL = services.GlobalBeaconService.GetBuilderURL(builderIndex)

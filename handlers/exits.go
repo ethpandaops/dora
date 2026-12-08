@@ -14,6 +14,7 @@ import (
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
@@ -118,7 +119,7 @@ func buildExitsPageData(ctx context.Context, firstEpoch uint64, pageSize uint64,
 	exitingValidators, _ := services.GlobalBeaconService.GetFilteredValidatorSet(ctx, validatorFilter, false)
 
 	// Filter out consolidating validators and calculate stats
-	nonConsolidatingValidators := make([]*v1.Validator, 0)
+	nonConsolidatingValidators := make([]*v1all.Validator, 0)
 	var exitingAmount uint64
 	var latestExitEpoch phase0.Epoch
 

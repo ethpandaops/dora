@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/jmoiron/sqlx"
@@ -38,7 +39,7 @@ type builderCache struct {
 type builderEntry struct {
 	builderDiffs  []*builderDiff
 	finalChecksum uint64
-	finalBuilder  *gloas.Builder
+	finalBuilder  *all.Builder
 	activeData    *BuilderData
 	statusFlags   uint16
 }
@@ -53,7 +54,7 @@ type BuilderData struct {
 type builderDiff struct {
 	epoch         phase0.Epoch
 	dependentRoot phase0.Root
-	builder       *gloas.Builder
+	builder       *all.Builder
 }
 
 // newBuilderCache initializes a new builder cache instance and starts the persist loop
@@ -69,7 +70,7 @@ func newBuilderCache(indexer *Indexer) *builderCache {
 }
 
 // updateBuilderSet processes builder set updates and maintains the cache state
-func (cache *builderCache) updateBuilderSet(slot phase0.Slot, dependentRoot phase0.Root, builders []*gloas.Builder) {
+func (cache *builderCache) updateBuilderSet(slot phase0.Slot, dependentRoot phase0.Root, builders []*all.Builder) {
 	chainState := cache.indexer.consensusPool.GetChainState()
 	epoch := chainState.EpochOfSlot(slot)
 	currentEpoch := chainState.CurrentEpoch()
@@ -121,7 +122,7 @@ func (cache *builderCache) updateBuilderSet(slot phase0.Slot, dependentRoot phas
 
 	for i := range builders {
 		var parentChecksum uint64
-		var parentBuilder *gloas.Builder
+		var parentBuilder *all.Builder
 		parentEpoch := phase0.Epoch(0)
 
 		aheadDiffIdx := 0
@@ -188,7 +189,7 @@ func (cache *builderCache) updateBuilderSet(slot phase0.Slot, dependentRoot phas
 		// Builder indexes are reused (EIP-8282): a new builder taking over an existing index must
 		// overwrite the mapping so pubkey lookups (deposit/exit indexing, balance crediting, the
 		// detail page) resolve to the current occupant instead of missing entirely.
-		_ = cache.indexer.builderPubkeyCache.Add(builders[i].PublicKey, phase0.ValidatorIndex(uint64(i)))
+		_ = cache.indexer.builderPubkeyCache.Add(phase0.BLSPubKey(builders[i].PublicKey), phase0.ValidatorIndex(uint64(i)))
 
 		if isFinalizedBuilderSet {
 			cachedBuilder.finalBuilder = builders[i]
@@ -263,7 +264,7 @@ func (cache *builderCache) updateBuilderSet(slot phase0.Slot, dependentRoot phas
 }
 
 // checkBuilderEqual compares two builder states for equality
-func (cache *builderCache) checkBuilderEqual(builder1 *gloas.Builder, builder2 *gloas.Builder) bool {
+func (cache *builderCache) checkBuilderEqual(builder1 *all.Builder, builder2 *all.Builder) bool {
 	if builder1 == nil && builder2 == nil {
 		return true
 	}
@@ -271,14 +272,14 @@ func (cache *builderCache) checkBuilderEqual(builder1 *gloas.Builder, builder2 *
 		return false
 	}
 	return bytes.Equal(builder1.PublicKey[:], builder2.PublicKey[:]) &&
-		builder1.Version == builder2.Version &&
+		builder1.BuilderVersion == builder2.BuilderVersion &&
 		bytes.Equal(builder1.ExecutionAddress[:], builder2.ExecutionAddress[:]) &&
 		builder1.DepositEpoch == builder2.DepositEpoch &&
 		builder1.WithdrawableEpoch == builder2.WithdrawableEpoch
 }
 
 // GetBuilderStatusFlags calculates the status flags for a builder
-func GetBuilderStatusFlags(builder *gloas.Builder) uint16 {
+func GetBuilderStatusFlags(builder *all.Builder) uint16 {
 	flags := uint16(0)
 	if builder.WithdrawableEpoch != FarFutureEpoch {
 		flags |= BuilderStatusExited
@@ -348,7 +349,7 @@ func (cache *builderCache) setFinalizedEpoch(epoch phase0.Epoch, dependentRoot p
 }
 
 // BuilderSetStreamer is a callback for streaming builder data
-type BuilderSetStreamer func(index gloas.BuilderIndex, flags uint16, activeData *BuilderData, builder *gloas.Builder) error
+type BuilderSetStreamer func(index gloas.BuilderIndex, flags uint16, activeData *BuilderData, builder *all.Builder) error
 
 // streamBuilderSetForRoot streams the builder set for a given blockRoot
 func (cache *builderCache) streamBuilderSetForRoot(blockRoot phase0.Root, onlyActive bool, epoch *phase0.Epoch, cb BuilderSetStreamer) error {
@@ -367,7 +368,7 @@ func (cache *builderCache) streamBuilderSetForRoot(blockRoot phase0.Root, onlyAc
 		builderData := cachedBuilder.activeData
 		builderEpoch := phase0.Epoch(0)
 
-		var aheadBuilder *gloas.Builder
+		var aheadBuilder *all.Builder
 		aheadEpoch := phase0.Epoch(math.MaxInt64)
 
 		for _, diff := range cachedBuilder.builderDiffs {
@@ -424,10 +425,10 @@ func (cache *builderCache) streamBuilderSetForRoot(blockRoot phase0.Root, onlyAc
 	return nil
 }
 
-// UnwrapDbBuilder converts a dbtypes.Builder to a gloas.Builder
-func UnwrapDbBuilder(dbBuilder *dbtypes.Builder) *gloas.Builder {
-	builder := &gloas.Builder{
-		Version:           dbBuilder.Version,
+// UnwrapDbBuilder converts a dbtypes.Builder to an all.Builder
+func UnwrapDbBuilder(dbBuilder *dbtypes.Builder) *all.Builder {
+	builder := &all.Builder{
+		BuilderVersion:    dbBuilder.Version,
 		Balance:           0, // Balance not persisted
 		DepositEpoch:      phase0.Epoch(db.ConvertInt64ToUint64(dbBuilder.DepositEpoch)),
 		WithdrawableEpoch: phase0.Epoch(db.ConvertInt64ToUint64(dbBuilder.WithdrawableEpoch)),
@@ -449,7 +450,7 @@ func (cache *builderCache) isActiveBuilder(builder *BuilderData) bool {
 }
 
 // getBuilderByIndex returns the builder by index for a given forkId
-func (cache *builderCache) getBuilderByIndex(index gloas.BuilderIndex, overrideForkId *ForkKey) *gloas.Builder {
+func (cache *builderCache) getBuilderByIndex(index gloas.BuilderIndex, overrideForkId *ForkKey) *all.Builder {
 	canonicalHead := cache.indexer.GetCanonicalHead(overrideForkId)
 	if canonicalHead == nil {
 		return nil
@@ -459,7 +460,7 @@ func (cache *builderCache) getBuilderByIndex(index gloas.BuilderIndex, overrideF
 }
 
 // getBuilderByIndexAndRoot returns the builder by index for a given blockRoot
-func (cache *builderCache) getBuilderByIndexAndRoot(index gloas.BuilderIndex, blockRoot phase0.Root) *gloas.Builder {
+func (cache *builderCache) getBuilderByIndexAndRoot(index gloas.BuilderIndex, blockRoot phase0.Root) *all.Builder {
 	cache.cacheMutex.RLock()
 	defer cache.cacheMutex.RUnlock()
 
@@ -490,9 +491,10 @@ func (cache *builderCache) getBuilderByIndexAndRoot(index gloas.BuilderIndex, bl
 		}
 	} else {
 		// Return a copy
-		builder = &gloas.Builder{
-			PublicKey:         builder.PublicKey,
+		builder = &all.Builder{
 			Version:           builder.Version,
+			PublicKey:         builder.PublicKey,
+			BuilderVersion:    builder.BuilderVersion,
 			ExecutionAddress:  builder.ExecutionAddress,
 			Balance:           builder.Balance,
 			DepositEpoch:      builder.DepositEpoch,
@@ -504,14 +506,14 @@ func (cache *builderCache) getBuilderByIndexAndRoot(index gloas.BuilderIndex, bl
 }
 
 // calculateBuilderChecksum generates a CRC64 checksum of all builder fields (except balance)
-func calculateBuilderChecksum(b *gloas.Builder) uint64 {
+func calculateBuilderChecksum(b *all.Builder) uint64 {
 	if b == nil {
 		return 0
 	}
 
 	data := make([]byte, 0, 80)
 	data = append(data, b.PublicKey[:]...)
-	data = append(data, b.Version)
+	data = append(data, b.BuilderVersion)
 	data = append(data, b.ExecutionAddress[:]...)
 	data = append(data, uint64ToBytes(uint64(b.DepositEpoch))...)
 	data = append(data, uint64ToBytes(uint64(b.WithdrawableEpoch))...)
@@ -561,7 +563,7 @@ func (cache *builderCache) prepopulateFromDB() (uint64, error) {
 
 			cache.builderSetCache[dbBuilder.BuilderIndex] = builderEntry
 
-			_ = cache.indexer.builderPubkeyCache.Add(builder.PublicKey, phase0.ValidatorIndex(dbBuilder.BuilderIndex))
+			_ = cache.indexer.builderPubkeyCache.Add(phase0.BLSPubKey(builder.PublicKey), phase0.ValidatorIndex(dbBuilder.BuilderIndex))
 
 			restoreCount++
 		}
@@ -623,7 +625,7 @@ func (cache *builderCache) persistBuilders(tx *sqlx.Tx) (bool, error) {
 		dbBuilder := &dbtypes.Builder{
 			Pubkey:            entry.finalBuilder.PublicKey[:],
 			BuilderIndex:      uint64(index),
-			Version:           entry.finalBuilder.Version,
+			Version:           entry.finalBuilder.BuilderVersion,
 			ExecutionAddress:  entry.finalBuilder.ExecutionAddress[:],
 			DepositEpoch:      db.ConvertUint64ToInt64(uint64(entry.finalBuilder.DepositEpoch)),
 			WithdrawableEpoch: db.ConvertUint64ToInt64(uint64(entry.finalBuilder.WithdrawableEpoch)),

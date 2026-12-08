@@ -147,7 +147,7 @@ func applyDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentia
 // be a top-up for a long-exited validator.
 func findValidatorByPubkeyInRegistry(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.ValidatorIndex {
 	for i, validator := range s.Validators {
-		if validator.PublicKey == pubkey {
+		if phase0.BLSPubKey(validator.PublicKey) == pubkey {
 			index := phase0.ValidatorIndex(i)
 			return &index
 		}
@@ -183,7 +183,7 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 // findBuilderByPubkey returns the builder registry index for a pubkey, if present.
 func findBuilderByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) (uint64, bool) {
 	for i, builder := range s.Builders {
-		if builder.PublicKey == pubkey {
+		if phase0.BLSPubKey(builder.PublicKey) == pubkey {
 			return uint64(i), true
 		}
 	}
@@ -310,9 +310,10 @@ func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 //
 // https://github.com/ethereum/consensus-specs/pull/5359
 func addBuilderToRegistry(s *stateAccessor, pubkey phase0.BLSPubKey, version byte, execAddr bellatrix.ExecutionAddress, amount phase0.Gwei, slot phase0.Slot) {
-	builder := &gloas.Builder{
-		PublicKey:         pubkey,
-		Version:           version,
+	builder := &all.Builder{
+		Version:           s.Version,
+		PublicKey:         all.PubKey(pubkey),
+		BuilderVersion:    version,
 		ExecutionAddress:  execAddr,
 		Balance:           amount,
 		DepositEpoch:      phase0.Epoch(uint64(slot) / s.specs.SlotsPerEpoch),
@@ -343,7 +344,7 @@ func getIndexForNewBuilder(s *stateAccessor) uint64 {
 
 // processProposerSlashing processes a proposer slashing.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#proposer-slashings
-func processProposerSlashing(s *stateAccessor, slashing *phase0.ProposerSlashing) {
+func processProposerSlashing(s *stateAccessor, slashing *all.ProposerSlashing) {
 	if slashing == nil || slashing.SignedHeader1 == nil || slashing.SignedHeader1.Message == nil {
 		return
 	}
@@ -688,7 +689,7 @@ func queueExcessActiveBalance(s *stateAccessor, index phase0.ValidatorIndex) {
 
 	validator := s.Validators[index]
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
-		Pubkey:                validator.PublicKey,
+		Pubkey:                phase0.BLSPubKey(validator.PublicKey),
 		WithdrawalCredentials: append([]byte(nil), validator.WithdrawalCredentials...),
 		Amount:                excess,
 		Signature:             blsG2PointAtInfinity,
@@ -985,7 +986,7 @@ func findValidatorByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.Va
 		for i, v := range s.Validators {
 			// Active now, or exited recently enough to still be on a sync committee.
 			if isActiveValidator(v, epoch) || v.ExitEpoch >= cutoff {
-				s.caches.pubkeyCache[v.PublicKey] = phase0.ValidatorIndex(i)
+				s.caches.pubkeyCache[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
 			}
 		}
 	}

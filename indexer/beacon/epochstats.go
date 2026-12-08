@@ -14,6 +14,7 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon/duties"
 	"github.com/ethpandaops/dora/utils"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -380,7 +381,7 @@ func (es *EpochStats) loadValuesFromDb(ctx context.Context, chainState *consensu
 // processState processes the epoch state and computes proposer and attester duties.
 // It runs in a separate goroutine, so it recovers from panics to avoid taking down
 // the whole process if any of the derived computations hit unexpected data.
-func (es *EpochStats) processState(indexer *Indexer, validatorSet []*phase0.Validator, loadDuration time.Duration) {
+func (es *EpochStats) processState(indexer *Indexer, validatorSet []*all.Validator, loadDuration time.Duration) {
 	defer utils.HandleSubroutinePanic("indexer.beacon.EpochStats.processState", nil)
 
 	// Only process states that have been fully loaded. A dependent state whose load was
@@ -443,7 +444,7 @@ func (es *EpochStats) processState(indexer *Indexer, validatorSet []*phase0.Vali
 		// the caller relies on the validator cache instead) or shorter than the dependent
 		// state's registry. Fall back to the validator cache for the dependent root in those
 		// cases rather than indexing out of bounds.
-		var srcValidator *phase0.Validator
+		var srcValidator *all.Validator
 		if int(srcIndex) < len(validatorSet) {
 			srcValidator = validatorSet[srcIndex]
 		} else {
@@ -479,7 +480,7 @@ func (es *EpochStats) processState(indexer *Indexer, validatorSet []*phase0.Vali
 
 		// Fallback path (re-processing an already-loaded state): the slashed flag comes from the
 		// validator cache rather than the raw dependent state, so it may lag by up to an epoch.
-		indexer.validatorCache.streamValidatorSetForRoot(es.dependentRoot, true, &es.epoch, func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *phase0.Validator) error {
+		indexer.validatorCache.streamValidatorSetForRoot(es.dependentRoot, true, &es.epoch, func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *all.Validator) error {
 			if validator != nil && validator.Slashed {
 				values.SlashedIndices = append(values.SlashedIndices, duties.ActiveIndiceIndex(len(values.ActiveIndices)))
 			}
@@ -674,7 +675,7 @@ func (es *EpochStats) precomputeFromParentState(indexer *Indexer, parentState *E
 		values.ActiveIndices = make([]phase0.ValidatorIndex, 0, len(parentStatsValues.ActiveIndices))
 		values.EffectiveBalances = make([]uint32, 0, len(parentStatsValues.ActiveIndices))
 		values.ActiveBalance = 0
-		indexer.validatorCache.streamValidatorSetForRoot(es.dependentRoot, true, &es.epoch, func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *phase0.Validator) error {
+		indexer.validatorCache.streamValidatorSetForRoot(es.dependentRoot, true, &es.epoch, func(index phase0.ValidatorIndex, flags uint16, activeData *ValidatorData, validator *all.Validator) error {
 			if validator != nil && validator.Slashed {
 				values.SlashedIndices = append(values.SlashedIndices, duties.ActiveIndiceIndex(len(values.ActiveIndices)))
 			}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common/lru"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -478,7 +479,7 @@ func (cache *epochCache) loadEpochStats(epochStats *EpochStats) bool {
 		return false
 	}
 
-	var validatorSet []*phase0.Validator
+	var validatorSet []*all.Validator
 	if state != nil {
 		validatorSet = state.Validators
 	}

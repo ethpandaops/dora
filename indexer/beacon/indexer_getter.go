@@ -14,6 +14,8 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/utils"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -214,12 +216,7 @@ func (indexer *Indexer) GetOrphanedBlockByRoot(blockRoot phase0.Root) (*Block, e
 		return nil, nil
 	}
 
-	if orphanedBlock.HeaderVer != 1 {
-		return nil, fmt.Errorf("failed unmarshal orphaned block header [%x] from db: unsupported header version", orphanedBlock.Root)
-	}
-
-	header := &phase0.SignedBeaconBlockHeader{}
-	err := header.UnmarshalSSZ(orphanedBlock.HeaderSSZ)
+	header, err := UnmarshalSignedBeaconBlockHeaderSSZ(orphanedBlock.HeaderSSZ)
 	if err != nil {
 		return nil, fmt.Errorf("failed unmarshal orphaned block header [%x] from db: %v", orphanedBlock.Root, err)
 	}
@@ -406,7 +403,7 @@ func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey phase0.BLSPubKey) (gloas.
 }
 
 // GetValidatorByIndex returns the validator by index for a given forkId.
-func (indexer *Indexer) GetValidatorByIndex(index phase0.ValidatorIndex, overrideForkId *ForkKey) *phase0.Validator {
+func (indexer *Indexer) GetValidatorByIndex(index phase0.ValidatorIndex, overrideForkId *ForkKey) *all.Validator {
 	return indexer.validatorCache.getValidatorByIndex(index, overrideForkId)
 }
 
@@ -482,7 +479,7 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 
 // GetFullValidatorByIndex returns the full validator set entry for a given validator index, including balances and validator status.
 // If an overrideForkId is provided, the validator for the fork is returned.
-func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorIndex, epoch phase0.Epoch, overrideForkId *ForkKey, withBalances bool) *v1.Validator {
+func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorIndex, epoch phase0.Epoch, overrideForkId *ForkKey, withBalances bool) *v1all.Validator {
 	var epochStats *EpochStats
 
 	if withBalances {
@@ -527,7 +524,7 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 
 	hasBalances := epochStats != nil && epochStats.dependentState != nil && epochStats.dependentState.loadingStatus == 2
 
-	var basicValidator *phase0.Validator
+	var basicValidator *all.Validator
 	if hasBalances {
 		basicValidator = indexer.validatorCache.getValidatorByIndexAndRoot(validatorIndex, epochStats.dependentRoot)
 	} else {
@@ -548,7 +545,7 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 
 	state := utils.ValidatorToState(basicValidator, balance, epoch, FarFutureEpoch)
 
-	validatorData := &v1.Validator{
+	validatorData := &v1all.Validator{
 		Index:     validatorIndex,
 		Status:    state,
 		Validator: basicValidator,
@@ -755,7 +752,7 @@ func (indexer *Indexer) GetBuilderSetSize() uint64 {
 }
 
 // GetBuilderByIndex returns the builder by index for the canonical head.
-func (indexer *Indexer) GetBuilderByIndex(index gloas.BuilderIndex, overrideForkId *ForkKey) *gloas.Builder {
+func (indexer *Indexer) GetBuilderByIndex(index gloas.BuilderIndex, overrideForkId *ForkKey) *all.Builder {
 	return indexer.builderCache.getBuilderByIndex(index, overrideForkId)
 }
 

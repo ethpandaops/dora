@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 
+	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	"github.com/sirupsen/logrus"
@@ -258,9 +261,9 @@ func buildSubmitDepositLoadValidators(ctx context.Context, address string) []mod
 }
 
 func buildSubmitDepositSearchValidators(ctx context.Context, searchTerm string, limit int) []models.SubmitDepositPageDataValidator {
-	var validators []v1.Validator
+	var validators []v1all.Validator
 	if searchTerm == "" {
-		validators = []v1.Validator{}
+		validators = []v1all.Validator{}
 	} else if index, err := strconv.ParseUint(searchTerm, 10, 64); err == nil {
 		validators, _ = services.GlobalBeaconService.GetFilteredValidatorSet(ctx, &dbtypes.ValidatorFilter{
 			MinIndex: &index, MaxIndex: &index, Limit: uint64(limit),
@@ -288,7 +291,7 @@ func buildSubmitDepositSearchValidators(ctx context.Context, searchTerm string, 
 	return result
 }
 
-func buildSubmitDepositValidatorModel(validator v1.Validator) models.SubmitDepositPageDataValidator {
+func buildSubmitDepositValidatorModel(validator v1all.Validator) models.SubmitDepositPageDataValidator {
 	var status string
 	if strings.HasPrefix(validator.Status.String(), "pending") {
 		status = "Pending"
@@ -307,7 +310,7 @@ func buildSubmitDepositValidatorModel(validator v1.Validator) models.SubmitDepos
 	}
 	return models.SubmitDepositPageDataValidator{
 		Index:    uint64(validator.Index),
-		Pubkey:   validator.Validator.PublicKey.String(),
+		Pubkey:   phase0.BLSPubKey(validator.Validator.PublicKey).String(),
 		Balance:  uint64(validator.Balance),
 		CredType: fmt.Sprintf("%02x", validator.Validator.WithdrawalCredentials[0]),
 		Status:   status,

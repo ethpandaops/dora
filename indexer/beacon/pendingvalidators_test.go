@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	blsu "github.com/protolambda/bls12-381-util"
@@ -66,7 +67,7 @@ func TestProjectOrderingAndGating(t *testing.T) {
 
 	// One validator already on chain.
 	skExisting, pkExisting := testKeyPair(t, 0x01)
-	realValidators := []*phase0.Validator{{PublicKey: pkExisting}}
+	realValidators := []*all.Validator{{PublicKey: all.PubKey(pkExisting)}}
 
 	skA, pkA := testKeyPair(t, 0x0A)
 	_, pkB := testKeyPair(t, 0x0B)
@@ -92,7 +93,7 @@ func TestProjectOrderingAndGating(t *testing.T) {
 		t.Fatalf("projected %d validators, want %d", len(validators), len(wantPubkeys))
 	}
 	for i, want := range wantPubkeys {
-		if validators[i].PublicKey != want {
+		if phase0.BLSPubKey(validators[i].PublicKey) != want {
 			t.Errorf("validator[%d] pubkey = %x, want %x", i, validators[i].PublicKey, want)
 		}
 		if validators[i].EffectiveBalance != 0 {
@@ -167,7 +168,7 @@ func TestProjectGloasBuilderFilter(t *testing.T) {
 		t.Fatalf("projected %d validators, want %d", len(validators), len(wantPubkeys))
 	}
 	for i, want := range wantPubkeys {
-		if validators[i].PublicKey != want {
+		if phase0.BLSPubKey(validators[i].PublicKey) != want {
 			t.Errorf("validator[%d] pubkey = %x, want %x", i, validators[i].PublicKey, want)
 		}
 		if validators[i].ActivationEpoch != wantActivation[i] {
