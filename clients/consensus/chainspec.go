@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
@@ -57,6 +58,8 @@ type ChainSpecConfig struct {
 	GloasForkEpoch       *uint64        `yaml:"GLOAS_FORK_EPOCH"       check-if-fork:"GloasForkEpoch"`
 	HezeForkVersion      phase0.Version `yaml:"HEZE_FORK_VERSION"      check-if-fork:"HezeForkEpoch"`
 	HezeForkEpoch        *uint64        `yaml:"HEZE_FORK_EPOCH"        check-if-fork:"HezeForkEpoch"`
+	PqForkVersion        phase0.Version `yaml:"PQ_FORK_VERSION"        check-if-fork:"PqForkEpoch"`
+	PqForkEpoch          *uint64        `yaml:"PQ_FORK_EPOCH"          check-if-fork:"PqForkEpoch"`
 
 	// Time parameters
 	SlotDurationMs                  uint64 `yaml:"SLOT_DURATION_MS"`
@@ -144,6 +147,13 @@ type ChainSpecConfig struct {
 	// Heze
 	SlotDurationMsHeze  uint64 `yaml:"SLOT_DURATION_MS_HEZE"  check-if-fork:"HezeForkEpoch"`
 	InclusionListDueBPS uint64 `yaml:"INCLUSION_LIST_DUE_BPS" check-if-fork:"HezeForkEpoch"`
+
+	// PQ
+	AggregationCutoffBps      uint64   `yaml:"AGGREGATION_CUTOFF_BPS"         check-if-fork:"PqForkEpoch"`
+	AggregateDueBpsPq         uint64   `yaml:"AGGREGATE_DUE_BPS_PQ"           check-if-fork:"PqForkEpoch"`
+	AggregatorDelayBps        uint64   `yaml:"AGGREGATOR_DELAY_BPS"           check-if-fork:"PqForkEpoch"`
+	XMaxCommitteeCountPerSlot uint64   `yaml:"X_MAX_COMMITTEE_COUNT_PER_SLOT" check-if-fork:"PqForkEpoch"`
+	XCommitteeCounts          []uint64 `yaml:"X_COMMITTEE_COUNTS"             check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -244,6 +254,12 @@ type ChainSpecPreset struct {
 
 	// Heze
 	InclusionListCommitteeSize uint64 `yaml:"INCLUSION_LIST_COMMITTEE_SIZE" check-if-fork:"HezeForkEpoch"`
+
+	// PQ
+	MaxCommitteesPerSlotPq         uint64 `yaml:"MAX_COMMITTEES_PER_SLOT_PQ"         check-if-fork:"PqForkEpoch"`
+	MinAttestationInclusionDelayPq uint64 `yaml:"MIN_ATTESTATION_INCLUSION_DELAY_PQ" check-if-fork:"PqForkEpoch"`
+	MaxStarkProofSize              uint64 `yaml:"MAX_STARK_PROOF_SIZE"               check-if-fork:"PqForkEpoch"`
+	PreregistrationExpiryEpochs    uint64 `yaml:"PREREGISTRATION_EXPIRY_EPOCHS"      check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {
@@ -384,6 +400,13 @@ func (chain *ChainSpec) CheckMismatch(chain2 *ChainSpec) ([]SpecMismatch, error)
 						Severity: checkSeverity,
 					})
 				}
+			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem().Kind() == reflect.Uint64 {
+				if !slices.Equal(fieldV.Interface().([]uint64), field2V.Interface().([]uint64)) {
+					mismatches = append(mismatches, SpecMismatch{
+						Name:     chainT.Type().Field(i).Name,
+						Severity: checkSeverity,
+					})
+				}
 			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem() == reflect.TypeOf(BlobScheduleEntry{}) {
 				// compare blob schedule entries
 				blobScheduleA := fieldV.Interface().([]BlobScheduleEntry)
@@ -479,6 +502,39 @@ func (chain *ChainSpec) Clone() *ChainSpec {
 	}
 
 	return res
+}
+
+// IsPqActive reports whether the pq fork is active at the given epoch.
+func (chain *ChainSpec) IsPqActive(epoch phase0.Epoch) bool {
+	return chain.PqForkEpoch != nil && uint64(epoch) >= *chain.PqForkEpoch
+}
+
+// committeeCountStageEpochs is the number of epochs each X_COMMITTEE_COUNTS entry lasts.
+const committeeCountStageEpochs = 8
+
+// CommitteeCountPerSlot implements get_committee_count_per_slot.
+func (chain *ChainSpec) CommitteeCountPerSlot(epoch phase0.Epoch, activeValidatorCount uint64) uint64 {
+	maxCommittees := chain.MaxCommitteesPerSlot
+
+	if chain.IsPqActive(epoch) {
+		if len(chain.XCommitteeCounts) > 0 {
+			stage := (uint64(epoch) / committeeCountStageEpochs) % uint64(len(chain.XCommitteeCounts))
+			return chain.XCommitteeCounts[stage]
+		}
+
+		maxCommittees = chain.XMaxCommitteeCountPerSlot
+	}
+
+	committeesPerSlot := activeValidatorCount / chain.SlotsPerEpoch / chain.TargetCommitteeSize
+	if committeesPerSlot > maxCommittees {
+		return maxCommittees
+	}
+
+	if committeesPerSlot == 0 {
+		return 1
+	}
+
+	return committeesPerSlot
 }
 
 // GetSlotDurationMs returns the slot duration in milliseconds in effect at the given epoch.

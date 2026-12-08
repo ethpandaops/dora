@@ -7,7 +7,7 @@ import (
 	"time"
 
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
-	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 
@@ -181,7 +181,7 @@ func (client *Client) runClientLogic() error {
 				client.executionPayloadDispatcher.Fire(evt.Data.(*v1.ExecutionPayloadAvailableEvent))
 
 			case rpc.StreamExecutionPayloadBidEvent:
-				client.executionPayloadBidDispatcher.Fire(evt.Data.(*gloas.SignedExecutionPayloadBid))
+				client.executionPayloadBidDispatcher.Fire(evt.Data.(*all.SignedExecutionPayloadBid))
 
 			case rpc.StreamInclusionListEvent:
 				client.inclusionListDispatcher.Fire(evt.Data.(*v1.InclusionListEvent))

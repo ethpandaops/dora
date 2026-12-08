@@ -222,7 +222,7 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	seed := GetSeed(spec, state, epoch, spec.DomainBeaconAttester)
 
 	validatorCount := state.GetActiveCount()
-	committeesPerSlot := SlotCommitteeCount(spec, validatorCount)
+	committeesPerSlot := spec.CommitteeCountPerSlot(epoch, validatorCount)
 	committeesCount := committeesPerSlot * spec.SlotsPerEpoch
 
 	// Save the shuffled indices in cache, this is only needed once per epoch or once per new committee index.
@@ -260,19 +260,6 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	}
 
 	return attesterDuties, nil
-}
-
-func SlotCommitteeCount(spec *consensus.ChainSpec, activeValidatorCount uint64) uint64 {
-	var committeesPerSlot = activeValidatorCount / spec.SlotsPerEpoch / spec.TargetCommitteeSize
-
-	if committeesPerSlot > spec.MaxCommitteesPerSlot {
-		return spec.MaxCommitteesPerSlot
-	}
-	if committeesPerSlot == 0 {
-		return 1
-	}
-
-	return committeesPerSlot
 }
 
 func ShuffleList(spec *consensus.ChainSpec, input []ActiveIndiceIndex, seed [32]byte) ([]ActiveIndiceIndex, error) {
