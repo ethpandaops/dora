@@ -251,6 +251,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 			}
 			stateEpoch := chainState.EpochOfSlot(state.Slot)
 			projectedValidators, projectedBalances := cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
+				pq:                         state.Version == spec.DataVersionPQ,
 				genesisForkVersion:         specs.GenesisForkVersion,
 				currentEpoch:               stateEpoch,
 				depositBalanceToConsume:    state.DepositBalanceToConsume,

@@ -28,7 +28,7 @@ func processPendingDeposits(s *stateAccessor) error {
 	// (51K deposits × 2.2M validators) would take hours.
 	pubkeyIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
 	for i, v := range s.Validators {
-		pubkeyIndex[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+		pubkeyIndex[validatorKey(v)] = phase0.ValidatorIndex(i)
 	}
 
 	// Computed once and reused: the deposit domain is fork-agnostic and depends
@@ -64,7 +64,7 @@ func processPendingDeposits(s *stateAccessor) error {
 		}
 
 		switch {
-		case isValidatorWithdrawn:
+		case isValidatorWithdrawn || (s.isPQ() && isLegacyPubkey(deposit.Pubkey)):
 			// Deposited balance will never become active. Apply without consuming churn.
 			applyPendingDeposit(s, deposit, pubkeyIndex, depositDomain)
 
@@ -125,6 +125,11 @@ func processPendingDeposits(s *stateAccessor) error {
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-apply_pending_deposit
 func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubkeyIndex map[phase0.BLSPubKey]phase0.ValidatorIndex, depositDomain zrnt_common.BLSDomain) {
+	if s.isPQ() {
+		applyPendingDepositPQ(s, deposit, pubkeyIndex)
+		return
+	}
+
 	if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
 		s.increaseBalance(existingIdx, phase0.Gwei(deposit.Amount))
 		return
@@ -132,7 +137,7 @@ func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubk
 
 	// New in Heze: deposits creating validators with BLS withdrawal credentials are skipped.
 	// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#modified-apply_pending_deposit
-	if s.Version >= spec.DataVersionHeze && len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
+	if isHeze(s.Version) && len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
 		return
 	}
 
@@ -169,7 +174,7 @@ func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdraw
 	credentials := append([]byte(nil), withdrawalCredentials...)
 	v := &all.Validator{
 		Version:                    s.Version,
-		PublicKey:                  all.PubKey(pubkey),
+		PublicKey:                  s.stateKey(pubkey),
 		WithdrawalCredentials:      credentials,
 		EffectiveBalance:           0,
 		Slashed:                    false,

@@ -207,7 +207,7 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 	}
 
 	// Removed in Heze along with the Eth1 bridge (EIP-8015).
-	if s.Version < spec.DataVersionHeze {
+	if !isHeze(s.Version) {
 		processEth1DataReset(s)
 	}
 
@@ -232,12 +232,19 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 	processRandaoMixesReset(s)
 	processHistoricalSummariesUpdate(s)
 	processParticipationFlagUpdates(s)
-	processSyncCommitteeUpdates(s)
+	if !s.isPQ() {
+		processSyncCommitteeUpdates(s)
+	}
 	processProposerLookahead(s)
 
 	// Gloas-only: process PTC window
 	if s.Version >= spec.DataVersionGloas {
 		processPtcWindow(s)
+	}
+
+	if s.isPQ() {
+		processAggregationCommitteeWindow(s)
+		processPreregistrationExpiry(s)
 	}
 
 	return nil

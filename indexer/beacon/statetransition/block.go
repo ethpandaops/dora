@@ -115,7 +115,7 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 	processRandao(s, block)
 
 	// process_eth1_data — removed in Heze along with the Eth1 bridge (EIP-8015)
-	if state.Version < spec.DataVersionHeze {
+	if !isHeze(state.Version) {
 		processEth1Data(s, block)
 	}
 
@@ -123,7 +123,9 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 	processOperations(s, block, parentSlot)
 
 	// process_sync_aggregate
-	processSyncAggregate(s, block)
+	if !s.isPQ() {
+		processSyncAggregate(s, block)
+	}
 
 	return nil
 }
@@ -186,6 +188,11 @@ func processBlockHeader(s *stateAccessor, slot phase0.Slot, proposerIndex phase0
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#randao
 func processRandao(s *stateAccessor, block *all.SignedBeaconBlock) {
 	if block == nil || block.Message == nil || block.Message.Body == nil {
+		return
+	}
+
+	if s.isPQ() {
+		processRandaoPQ(s, block)
 		return
 	}
 

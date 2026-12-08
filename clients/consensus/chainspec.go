@@ -260,6 +260,7 @@ type ChainSpecPreset struct {
 	MinAttestationInclusionDelayPq uint64 `yaml:"MIN_ATTESTATION_INCLUSION_DELAY_PQ" check-if-fork:"PqForkEpoch"`
 	MaxStarkProofSize              uint64 `yaml:"MAX_STARK_PROOF_SIZE"               check-if-fork:"PqForkEpoch"`
 	PreregistrationExpiryEpochs    uint64 `yaml:"PREREGISTRATION_EXPIRY_EPOCHS"      check-if-fork:"PqForkEpoch"`
+	PreregistrationsLimit          uint64 `yaml:"PREREGISTRATIONS_LIMIT"             check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {

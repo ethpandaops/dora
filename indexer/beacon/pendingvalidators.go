@@ -3,10 +3,12 @@ package beacon
 import (
 	"crypto/sha256"
 	"encoding/binary"
-	"github.com/ethpandaops/dora/types"
 	"sync"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -66,7 +68,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	// Resolve signature validity for every creation candidate (deposit whose pubkey
 	// is not yet on chain). Validity depends only on (pubkey, wc, amount, sig),
 	// independent of queue order, so the whole set can be resolved as one batch.
-	sigValid := p.resolveSignatures(deposits, known, domain)
+	sigValid := p.resolveSignatures(deposits, known, domain, in.pq)
 
 	// Estimate the epoch at which each deposit will be processed. The estimate models
 	// the Gloas fork removing still-queued builder deposits, so it both (a) drives the
@@ -100,7 +102,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		}
 
 		created[types.PubKey(deposit.Pubkey)] = struct{}{}
-		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch))
+		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch, in.pq))
 		projectedBalances = append(projectedBalances, 0)
 	}
 
@@ -110,6 +112,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 // pendingProjectionInput carries the chain context the projection needs. It is
 // passed by value so the projector stays decoupled from ChainState and testable.
 type pendingProjectionInput struct {
+	pq                         bool // deposits carry no signature
 	genesisForkVersion         phase0.Version
 	currentEpoch               phase0.Epoch
 	depositBalanceToConsume    phase0.Gwei
@@ -204,7 +207,7 @@ func (e *depositProcessingEstimator) next(amount phase0.Gwei, isBuilder bool) (e
 // resolveSignatures returns per-deposit signature validity (indexed like deposits),
 // consulting the cache and batch-verifying any uncached creation candidates. Top-up
 // deposits (pubkey already on chain) are skipped — their signature is irrelevant.
-func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.PendingDeposit, known map[types.PubKey]struct{}, domain zrnt_common.BLSDomain) []bool {
+func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.PendingDeposit, known map[types.PubKey]struct{}, domain zrnt_common.BLSDomain, isPQ bool) []bool {
 	sigValid := make([]bool, len(deposits))
 	keys := make([][32]byte, len(deposits))
 	isCandidate := make([]bool, len(deposits))
@@ -218,6 +221,10 @@ func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.Pendin
 		deposit := deposits[i]
 		if _, ok := known[types.PubKey(deposit.Pubkey)]; ok {
 			continue // top-up, signature irrelevant
+		}
+		if isPQ {
+			sigValid[i] = types.PubKey(deposit.Pubkey).IsXMSS()
+			continue
 		}
 		isCandidate[i] = true
 		candidateCount++
@@ -292,8 +299,8 @@ func depositIdentity(deposit *electra.PendingDeposit) [32]byte {
 // being eligible), so it unambiguously marks the entry as projected while still
 // surfacing the estimate. When the chain later creates the validator at this index,
 // the real balance and epochs replace the placeholder via the normal cache update.
-func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase0.Epoch) *all.Validator {
-	return &all.Validator{
+func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase0.Epoch, isPQ bool) *all.Validator {
+	validator := &all.Validator{
 		PublicKey:                  all.PubKey(deposit.Pubkey),
 		WithdrawalCredentials:      append([]byte(nil), deposit.WithdrawalCredentials...),
 		EffectiveBalance:           0,
@@ -303,4 +310,12 @@ func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase
 		ExitEpoch:                  FarFutureEpoch,
 		WithdrawableEpoch:          FarFutureEpoch,
 	}
+
+	if isPQ {
+		validator.Version = spec.DataVersionPQ
+		validator.PublicKey = types.PubKey(deposit.Pubkey).StateKey()
+		copy(validator.VRFRoot[:], deposit.Signature[:32])
+	}
+
+	return validator
 }

@@ -40,7 +40,7 @@ func processOperations(s *stateAccessor, block *all.SignedBeaconBlock, parentSlo
 	processAttestations(s, block, parentSlot)
 
 	// Eth1 bridge deposits — the body no longer carries them from Heze on (EIP-8015).
-	if s.Version < spec.DataVersionHeze {
+	if !isHeze(s.Version) {
 		for _, deposit := range body.Deposits {
 			processDeposit(s, deposit)
 		}
@@ -92,6 +92,18 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 		}
 		for _, builderExit := range requests.BuilderExits {
 			processBuilderExitRequest(s, builderExit)
+		}
+	}
+
+	if s.isPQ() {
+		for _, preregistration := range requests.ValidatorPreregistrations {
+			processValidatorPreregistrationRequest(s, preregistration)
+		}
+		for _, preregistration := range requests.BuilderPreregistrations {
+			processBuilderPreregistrationRequest(s, preregistration)
+		}
+		for _, exit := range requests.VoluntaryExits {
+			processVoluntaryExitRequest(s, exit)
 		}
 	}
 }
@@ -147,7 +159,7 @@ func applyDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentia
 // be a top-up for a long-exited validator.
 func findValidatorByPubkeyInRegistry(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.ValidatorIndex {
 	for i, validator := range s.Validators {
-		if phase0.BLSPubKey(validator.PublicKey) == pubkey {
+		if validatorKey(validator) == pubkey {
 			index := phase0.ValidatorIndex(i)
 			return &index
 		}
@@ -171,6 +183,10 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 		s.DepositRequestsStartIndex = deposit.Index
 	}
 
+	if s.isPQ() && !acceptDepositRequestPQ(s, deposit) {
+		return
+	}
+
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
 		Pubkey:                deposit.Pubkey,
 		WithdrawalCredentials: deposit.WithdrawalCredentials,
@@ -183,7 +199,7 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 // findBuilderByPubkey returns the builder registry index for a pubkey, if present.
 func findBuilderByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) (uint64, bool) {
 	for i, builder := range s.Builders {
-		if phase0.BLSPubKey(builder.PublicKey) == pubkey {
+		if builderKey(builder) == pubkey {
 			return uint64(i), true
 		}
 	}
@@ -207,6 +223,10 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 		return
 	}
 
+	if s.isPQ() && !acceptBuilderDepositRequestPQ(s, request.Pubkey, request.WithdrawalCredentials) {
+		return
+	}
+
 	if builderIndex, isBuilder := findBuilderByPubkey(s, request.Pubkey); isBuilder {
 		builder := s.Builders[builderIndex]
 
@@ -221,7 +241,8 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 	}
 
 	// New builder: register only if the builder-deposit signature is valid.
-	if !isValidBuilderDepositSignature(s, request) {
+	// pq builder deposits carry no signature.
+	if !s.isPQ() && !isValidBuilderDepositSignature(s, request) {
 		return
 	}
 
@@ -312,7 +333,7 @@ func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 func addBuilderToRegistry(s *stateAccessor, pubkey phase0.BLSPubKey, version byte, execAddr bellatrix.ExecutionAddress, amount phase0.Gwei, slot phase0.Slot) {
 	builder := &all.Builder{
 		Version:           s.Version,
-		PublicKey:         all.PubKey(pubkey),
+		PublicKey:         s.stateKey(pubkey),
 		BuilderVersion:    version,
 		ExecutionAddress:  execAddr,
 		Balance:           amount,
@@ -449,8 +470,13 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 		if isAttestationSameSlot(s, data) {
 			payloadMatches = true
 		} else {
+			blockSlot := parentSlot
+			if s.isPQ() {
+				blockSlot = getLatestBlockSlot(s, data.Slot, parentSlot)
+			}
+
 			var payloadIndex uint64
-			if s.getAvailabilityBit(parentSlot) {
+			if s.getAvailabilityBit(blockSlot) {
 				payloadIndex = 1
 			}
 			payloadMatches = uint64(data.Index) == payloadIndex
@@ -467,7 +493,12 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 	if isMatchingTarget {
 		participationFlags[TimelyTargetFlagIndex] = true
 	}
-	if isMatchingHead && payloadMatches && inclusionDelay == s.specs.MinAttestationInclusionDelay {
+	minInclusionDelay := s.specs.MinAttestationInclusionDelay
+	if s.isPQ() {
+		minInclusionDelay = s.specs.MinAttestationInclusionDelayPq
+	}
+
+	if isMatchingHead && payloadMatches && inclusionDelay == minInclusionDelay {
 		participationFlags[TimelyHeadFlagIndex] = true
 	}
 
@@ -580,6 +611,10 @@ func processWithdrawalRequest(s *stateAccessor, request *electra.WithdrawalReque
 	if request == nil {
 		return
 	}
+	if s.isPQ() && isLegacyPubkey(request.ValidatorPubkey) {
+		return
+	}
+
 	isFullExitRequest := request.Amount == 0
 
 	// If partial withdrawal queue is full, only full exits are processed.
@@ -687,12 +722,18 @@ func queueExcessActiveBalance(s *stateAccessor, index phase0.ValidatorIndex) {
 	excess := balance - minActivation
 	s.Balances[index] = minActivation
 
+	// the pq placeholder signature is empty
+	signature := blsG2PointAtInfinity
+	if s.isPQ() {
+		signature = phase0.BLSSignature{}
+	}
+
 	validator := s.Validators[index]
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
-		Pubkey:                phase0.BLSPubKey(validator.PublicKey),
+		Pubkey:                validatorKey(validator),
 		WithdrawalCredentials: append([]byte(nil), validator.WithdrawalCredentials...),
 		Amount:                excess,
-		Signature:             blsG2PointAtInfinity,
+		Signature:             signature,
 		Slot:                  0, // GENESIS_SLOT, distinguishes from real deposits
 	})
 }
@@ -701,6 +742,10 @@ func queueExcessActiveBalance(s *stateAccessor, index phase0.ValidatorIndex) {
 // New in Electra: https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-process_consolidation_request
 func processConsolidationRequest(s *stateAccessor, request *electra.ConsolidationRequest) {
 	if request == nil {
+		return
+	}
+
+	if s.isPQ() && (isLegacyPubkey(request.SourcePubkey) || isLegacyPubkey(request.TargetPubkey)) {
 		return
 	}
 
@@ -986,7 +1031,7 @@ func findValidatorByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.Va
 		for i, v := range s.Validators {
 			// Active now, or exited recently enough to still be on a sync committee.
 			if isActiveValidator(v, epoch) || v.ExitEpoch >= cutoff {
-				s.caches.pubkeyCache[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+				s.caches.pubkeyCache[validatorKey(v)] = phase0.ValidatorIndex(i)
 			}
 		}
 	}
