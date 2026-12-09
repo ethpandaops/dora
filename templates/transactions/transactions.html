@@ -200,7 +200,7 @@
                   {{ if $.DisplayFee }}<td class="text-nowrap fee-value">{{ formatTransactionFee .TxFee }}</td>{{ end }}
                   {{ if $.DisplayGasUsed }}<td class="text-nowrap">{{ formatAddCommas .GasUsed }}</td>{{ end }}
                   {{ if $.DisplayType }}<td class="text-nowrap">{{ if eq .TxType 0 }}Legacy{{ else if eq .TxType 1 }}AccessList{{ else if eq .TxType 2 }}DynFee{{ else if eq .TxType 3 }}Blob{{ else if eq .TxType 4 }}SetCode{{ else if eq .TxType 6 }}Frame{{ else }}{{ .TxType }}{{ end }}</td>{{ end }}
-                  {{ if $.DisplayNonce }}<td class="text-nowrap">{{ if .NonceSingleUse }}<span class="text-muted" data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8250 single-use nonce: the transaction carries the maximum sequence, which exhausts every key it names.">single use</span>{{ else }}{{ .Nonce }}{{ end }}</td>{{ end }}
+                  {{ if $.DisplayNonce }}<td class="text-nowrap">{{ .Nonce }}</td>{{ end }}
                   <td class="text-nowrap">
                     {{ if .BlockOrphaned }}
                       {{ if and .Reverted .IsMultiTarget }}

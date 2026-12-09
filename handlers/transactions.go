@@ -18,7 +18,6 @@ import (
 	"github.com/ethpandaops/dora/types/models"
 	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/spamoor/txtypes"
 	"github.com/sirupsen/logrus"
 )
 
@@ -363,7 +362,6 @@ func enrichElTransactionRows(ctx context.Context, dbTxs []*dbtypes.ElTransaction
 			TxType:      tx.TxType & dbtypes.ElTxTypeMask,
 			Reverted:    tx.RevertID > 0,
 		}
-		txData.NonceSingleUse = txData.TxType == txtypes.FrameTxType && txData.Nonce == txtypes.MaxNonceSeq
 		if tx.RevertID > 0 {
 			revertIDMap[tx.RevertID] = append(revertIDMap[tx.RevertID], txData)
 		}

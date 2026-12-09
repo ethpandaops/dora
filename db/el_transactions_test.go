@@ -10,8 +10,7 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 )
 
-// A nonce uses the whole unsigned 64-bit range - the single-use form of an EIP-8250
-// keyed nonce is the maximum - and has to survive a column that holds signed integers.
+// A nonce uses the whole unsigned 64-bit range and has to survive a column that holds signed integers.
 func TestElTransactionNonceRoundTripsTheFullRange(t *testing.T) {
 	newTestDB(t)
 

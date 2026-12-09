@@ -145,10 +145,9 @@ func sampleFrameTx() *txtypes.FrameTx {
 	target := frameTarget
 
 	return &txtypes.FrameTx{
-		ChainID:   uint256.NewInt(0x301824),
-		NonceKeys: []*uint256.Int{uint256.NewInt(0)},
-		NonceSeq:  7,
-		Sender:    common.HexToAddress("0x6df35438a4dfcdbd25c7a364ab77e3cfdce87fc5"),
+		ChainID:  uint256.NewInt(0x301824),
+		NonceSeq: 7,
+		Sender:   common.HexToAddress("0x6df35438a4dfcdbd25c7a364ab77e3cfdce87fc5"),
 		Frames: []*txtypes.Frame{
 			{
 				Mode:   txtypes.FrameModeVerify,

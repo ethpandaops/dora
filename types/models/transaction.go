@@ -158,14 +158,6 @@ type TransactionPageData struct {
 	// receipt being stored, leaves the frames without results.
 	FrameResultsMissing bool `json:"frame_results_missing"`
 
-	// FrameExtensions names which of EIP-8141's extensions the payload used (for example
-	// "8141" or "8141+8250"). Base EIP-8141 always uses the 7-field RLP envelope with an
-	// empty nonce_keys list; EIP-8250 populates nonce_keys. FrameHasKeyedNonces reports
-	// whether keyed nonces are used, as against NonceIsAccount, which asks whether the
-	// sequence is the sender's account nonce.
-	FrameExtensions     string `json:"frame_extensions"`
-	FrameHasKeyedNonces bool   `json:"frame_has_keyed_nonces"`
-
 	// FrameMaxFee is EIP-8141's max_fee in ETH: one budget for execution, state and blob
 	// gas in place of per-gas caps. FrameHasMaxFee is false for a frame transaction whose
 	// envelope is not available, so its budget is unknown.
@@ -222,17 +214,6 @@ type TransactionPageData struct {
 	ExpiryTime   time.Time `json:"expiry_time"`
 	ExpiryMargin string    `json:"expiry_margin"`
 	ExpiryPassed bool      `json:"expiry_passed"`
-
-	// NonceIsAccount reports whether NonceSeq is the sender's ordinary account nonce,
-	// which is only so when the transaction names the zero nonce key alone. Otherwise it
-	// is sequenced in a domain of its own and NonceKeys names which.
-	//
-	// NonceSingleUse marks the single-use form of a keyed nonce: the sequence is the
-	// maximum one, which exhausts every key the transaction names, so there is no
-	// sequence number worth showing.
-	NonceIsAccount bool                           `json:"nonce_is_account"`
-	NonceSingleUse bool                           `json:"nonce_single_use"`
-	NonceKeys      []*TransactionPageDataNonceKey `json:"nonce_keys"`
 
 	Frames []*TransactionPageDataFrame `json:"frames"`
 
@@ -331,15 +312,6 @@ type TransactionPageDataSignaturePart struct {
 
 	// Note carries anything about the field worth saying beside it.
 	Note string `json:"note"`
-}
-
-// TransactionPageDataNonceKey is one EIP-8250 nonce key the transaction selects. A key is
-// an opaque 256-bit identifier rather than a quantity - applications derive them from
-// things like nullifiers - so it is carried as hex, with a short form for inline use.
-type TransactionPageDataNonceKey struct {
-	Index uint32 `json:"index"`
-	Key   string `json:"key"`
-	Short string `json:"short"`
 }
 
 // TransactionPageDataFrameRecentRoot is an EIP-8272 recent root a verifier frame checks,
@@ -481,8 +453,8 @@ type TransactionPageDataStateChangeAccount struct {
 	IsFeeRecipient bool `json:"is_fee_recipient"`
 
 	// PredeployName names the protocol's own account, where the account is one. Storage
-	// on NONCE_MANAGER or RECENT_ROOTS is written by the protocol rather than by any
-	// frame, and says nothing without the name.
+	// on RECENT_ROOTS is written by the protocol rather than by any frame, and says
+	// nothing without the name.
 	PredeployName string `json:"predeploy_name"`
 
 	// High level flags (precomputed from the binary flags)

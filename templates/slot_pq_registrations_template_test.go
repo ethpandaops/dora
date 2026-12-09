@@ -259,12 +259,11 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 		tmpl := parseTemplateSet(t, "transaction/frames.html")
 		var out bytes.Buffer
 		data := &models.TransactionPageData{
-			IsFrameTx:       true,
-			FrameCount:      1,
-			FrameShape:      "Verify + Execute",
-			FrameExtensions: "EIP-8250",
-			HasExpiry:       true,
-			ExpiryTime:      time.Unix(1700001000, 0),
+			IsFrameTx:  true,
+			FrameCount: 1,
+			FrameShape: "Verify + Execute",
+			HasExpiry:  true,
+			ExpiryTime: time.Unix(1700001000, 0),
 			Frames: []*models.TransactionPageDataFrame{{
 				Index:      0,
 				ModeName:   "VERIFY",
@@ -276,8 +275,8 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 		if err := tmpl.ExecuteTemplate(&out, "frames", data); err != nil {
 			t.Fatalf("execute frames template: %v", err)
 		}
-		if !bytes.Contains(out.Bytes(), []byte("EIP-8250")) {
-			t.Fatalf("expected EIP-8250 extension badge in rendered frames template")
+		if !bytes.Contains(out.Bytes(), []byte("Verify + Execute")) {
+			t.Fatalf("expected frame shape badge in rendered frames template")
 		}
 	})
 }

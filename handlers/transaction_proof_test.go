@@ -13,7 +13,7 @@ import (
 // buildProofTestTx constructs a hegota-devnet-0 (EIP-8141@d44d2fd4) 7-field frame
 // transaction: the sender's secp256k1 proof over the signature hash, a P256 proof over an
 // explicit message, then a VERIFY and a SENDER frame.
-func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
+func buildProofTestTx(t *testing.T) []byte {
 	t.Helper()
 
 	sender := common.HexToAddress("0x62d283fe6939c01fc88f02c6d2c9a547cc3e2656")
@@ -30,10 +30,9 @@ func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
 	}
 
 	ftx := &txtypes.FrameTx{
-		ChainID:   uint256.NewInt(1),
-		NonceKeys: nonceKeys,
-		NonceSeq:  0,
-		Sender:    sender,
+		ChainID:  uint256.NewInt(1),
+		NonceSeq: 0,
+		Sender:   sender,
 		Frames: []*txtypes.Frame{
 			txtypes.Secp256k1ProofFrame(sender),
 			p256Frame,
@@ -64,7 +63,7 @@ func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
 }
 
 func TestProofFramesAreDecoded(t *testing.T) {
-	raw := buildProofTestTx(t, nil)
+	raw := buildProofTestTx(t)
 
 	tx := new(txtypes.Transaction)
 	if err := tx.UnmarshalBinary(raw); err != nil {
@@ -72,17 +71,13 @@ func TestProofFramesAreDecoded(t *testing.T) {
 	}
 
 	frameTx := tx.Inner().(*txtypes.FrameTx)
-	if frameTx.Extensions != 0 {
-		t.Fatalf("empty nonce_keys decoded with Extensions = %v, want 0", frameTx.Extensions)
-	}
 
 	pageData := &models.TransactionPageData{}
 	buildFramesFromEnvelope(pageData, frameTx)
 	applyFrameTxEnvelope(pageData, frameTx)
 
-	if pageData.FrameExtensions != "8141" || !pageData.NonceIsAccount || len(pageData.NonceKeys) != 0 {
-		t.Fatalf("base 8141 envelope: extensions=%q nonceIsAccount=%v nonceKeys=%d",
-			pageData.FrameExtensions, pageData.NonceIsAccount, len(pageData.NonceKeys))
+	if !pageData.IsFrameTx {
+		t.Fatalf("expected IsFrameTx to be true")
 	}
 
 	if len(pageData.Frames) != 4 {
@@ -119,22 +114,5 @@ func TestProofFramesAreDecoded(t *testing.T) {
 
 	if pageData.Frames[2].IsProof || pageData.Frames[2].ModeName != "Verify" {
 		t.Fatalf("frame 2: %+v", pageData.Frames[2])
-	}
-
-	// Non-empty nonce_keys decode as EIP-8250 keyed nonces on the same 7-field wire layout.
-	keyedRaw := buildProofTestTx(t, []*uint256.Int{uint256.NewInt(7)})
-	keyedTx := new(txtypes.Transaction)
-	if err := keyedTx.UnmarshalBinary(keyedRaw); err != nil {
-		t.Fatalf("decode keyed: %v", err)
-	}
-	keyedFrameTx := keyedTx.Inner().(*txtypes.FrameTx)
-	if keyedFrameTx.Extensions != txtypes.FrameExtKeyedNonces {
-		t.Fatalf("non-empty nonce_keys decoded with Extensions = %v, want FrameExtKeyedNonces", keyedFrameTx.Extensions)
-	}
-	keyedPage := &models.TransactionPageData{}
-	applyFrameTxEnvelope(keyedPage, keyedFrameTx)
-	if keyedPage.FrameExtensions != "8141+8250" || keyedPage.NonceIsAccount || len(keyedPage.NonceKeys) != 1 || keyedPage.NonceKeys[0].Key != "0x7" {
-		t.Fatalf("keyed 8141+8250 envelope: extensions=%q nonceIsAccount=%v nonceKeys=%+v",
-			keyedPage.FrameExtensions, keyedPage.NonceIsAccount, keyedPage.NonceKeys)
 	}
 }

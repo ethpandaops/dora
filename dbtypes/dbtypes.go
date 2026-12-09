@@ -637,10 +637,9 @@ const (
 
 // ElNonce is a transaction nonce as el_transactions stores it.
 //
-// The column is a signed 64-bit integer and a nonce uses the whole unsigned range: the
-// single-use form of an EIP-8250 keyed nonce is a sequence of 2^64-1. The value is stored
-// as its two's-complement bit pattern, so every nonce a transaction can carry round-trips
-// unchanged and the ones below 2^63 read as the number they are.
+// The column is a signed 64-bit integer while a transaction nonce is unsigned 64-bit.
+// The value is stored as its two's-complement bit pattern, so every nonce a transaction
+// can carry round-trips unchanged and the ones below 2^63 read as the number they are.
 type ElNonce uint64
 
 // Value implements driver.Valuer.
