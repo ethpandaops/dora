@@ -828,7 +828,7 @@ func TestHezePQRegistrationIndexedMatchesScan(t *testing.T) {
 		t.Fatalf("newAccessor scan: %v", err)
 	}
 
-	pqIdx := newValidatorPQRegistrationIndex(sIdx)
+	pqIdx := newValidatorPQRegistrationIndex(sIdx, requests)
 	for _, req := range requests {
 		processValidatorPQRegistrationRequestWithIndex(sIdx, req, pqIdx)
 		processValidatorPQRegistrationRequest(sScan, req)
@@ -843,5 +843,139 @@ func TestHezePQRegistrationIndexedMatchesScan(t *testing.T) {
 		if a.ValidatorIndex != b.ValidatorIndex || a.PQData != b.PQData {
 			t.Fatalf("entry[%d] mismatch: indexed=%+v scan=%+v", i, a, b)
 		}
+	}
+}
+
+// TestHezePQRegistrationIndexDemandDrivenAndPrefixReuse verifies that
+// newValidatorPQRegistrationIndex only populates map entries needed by the
+// block's request batch (never O(N_validators) or O(N_registrations)) while
+// remaining semantically identical to the unindexed scan across pre-existing
+// registrations, unrelated prefix conflicts, and same-block self-updates that
+// free a prefix for a later validator.
+func TestHezePQRegistrationIndexDemandDrivenAndPrefixReuse(t *testing.T) {
+	specs := testHezeSpecs(1)
+	ds := dynssz.GetGlobalDynSsz()
+	st := NewStateTransition(specs, ds)
+
+	buildState := func() *all.BeaconState {
+		state := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+		// Add 60 unrelated validators and pre-existing registrations not referenced by the batch.
+		for i := 0; i < 60; i++ {
+			var pk all.PubKey
+			pk[0] = 0x80
+			pk[1] = byte(i + 1)
+			wc := make([]byte, 32)
+			wc[0] = 0x02
+			wc[31] = byte(i + 1)
+			valIdx := phase0.ValidatorIndex(len(state.Validators))
+			state.Validators = append(state.Validators, &all.Validator{
+				Version:               spec.DataVersionHeze,
+				PublicKey:             pk,
+				WithdrawalCredentials: wc,
+				EffectiveBalance:      32_000_000_000,
+				ExitEpoch:             FarFutureEpoch,
+				WithdrawableEpoch:     FarFutureEpoch,
+			})
+			state.Balances = append(state.Balances, 32_000_000_000)
+
+			var pq [64]byte
+			pq[0] = 0x70
+			pq[1] = byte(i + 1)
+			state.ValidatorPQRegistrations = append(state.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
+				ValidatorIndex: valIdx,
+				PQData:         pq,
+			})
+		}
+
+		// Pre-existing registration for validator 0 (held prior to this block).
+		var preExisting0 [64]byte
+		preExisting0[0], preExisting0[32] = 0xa0, 0x01
+		state.ValidatorPQRegistrations = append(state.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
+			ValidatorIndex: 0,
+			PQData:         preExisting0,
+		})
+		return state
+	}
+
+	var preExisting0Claim, pqV0Step1, pqV0Step2, pqUnrelatedConflict, pqV3Fresh [64]byte
+	preExisting0Claim[0], preExisting0Claim[32] = 0xa0, 0x99 // same 32B prefix as validator 0's pre-existing registration
+	pqV0Step1[0], pqV0Step1[32] = 0xa1, 0x01
+	pqV0Step2[0], pqV0Step2[32] = 0xa2, 0x01
+	pqUnrelatedConflict[0], pqUnrelatedConflict[1], pqUnrelatedConflict[32] = 0x70, 0x05, 0xff // collides with unrelated validator's pre-existing prefix
+	pqV3Fresh[0], pqV3Fresh[32] = 0xa3, 0x01
+
+	requests := []*heze.ValidatorPQRegistrationRequest{
+		// 1. Validator 1 conflicts with validator 0's pre-existing prefix 0xa0 -> rejected.
+		{SourceAddress: bellatrix.ExecutionAddress{0xbb}, ValidatorPubkey: phase0.BLSPubKey{0x02}, PQData: preExisting0Claim},
+		// 2. Validator 0 updates pre-existing 0xa0 -> 0xa1, freeing 0xa0.
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqV0Step1},
+		// 3. Validator 1 now claims freed prefix 0xa0 -> accepted.
+		{SourceAddress: bellatrix.ExecutionAddress{0xbb}, ValidatorPubkey: phase0.BLSPubKey{0x02}, PQData: preExisting0Claim},
+		// 4. Validator 0 updates a second time in the same block (0xa1 -> 0xa2), freeing 0xa1.
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqV0Step2},
+		// 5. Validator 3 conflicts with an unrelated pre-existing registration (0x70, 0x05) -> rejected.
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqUnrelatedConflict},
+		// 6. Validator 3 claims validator 0's newly freed 0xa1 prefix -> accepted.
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqV0Step1},
+		// 7. Validator 3 self-updates 0xa1 -> 0xa3.
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqV3Fresh},
+	}
+
+	indexedState := buildState()
+	scanState := buildState()
+
+	sIdx, err := st.newAccessor(indexedState)
+	if err != nil {
+		t.Fatalf("newAccessor indexed: %v", err)
+	}
+	sScan, err := st.newAccessor(scanState)
+	if err != nil {
+		t.Fatalf("newAccessor scan: %v", err)
+	}
+
+	pqIdx := newValidatorPQRegistrationIndex(sIdx, requests)
+
+	// Verify demand-driven map sizing: only the 3 batch pubkeys, 2 pre-existing
+	// conflicting/batch prefixes (0xa0 and 0x70/0x05), and 1 pre-existing batch
+	// validator registration (validator 0) should be indexed before processing.
+	if len(pqIdx.pubkeyToIndex) != 3 {
+		t.Fatalf("pubkeyToIndex len = %d, want 3 (must not index all %d validators)", len(pqIdx.pubkeyToIndex), len(sIdx.Validators))
+	}
+	if len(pqIdx.prefixOwner) != 2 {
+		t.Fatalf("prefixOwner len = %d, want 2 (must not index all %d registrations)", len(pqIdx.prefixOwner), len(sIdx.ValidatorPQRegistrations))
+	}
+	if len(pqIdx.regPos) != 1 {
+		t.Fatalf("regPos len = %d, want 1 (only validator 0 had a pre-existing registration)", len(pqIdx.regPos))
+	}
+
+	for _, req := range requests {
+		processValidatorPQRegistrationRequestWithIndex(sIdx, req, pqIdx)
+		processValidatorPQRegistrationRequest(sScan, req)
+	}
+
+	if len(indexedState.ValidatorPQRegistrations) != len(scanState.ValidatorPQRegistrations) {
+		t.Fatalf("len mismatch: indexed=%d scan=%d", len(indexedState.ValidatorPQRegistrations), len(scanState.ValidatorPQRegistrations))
+	}
+	for i := range indexedState.ValidatorPQRegistrations {
+		a := indexedState.ValidatorPQRegistrations[i]
+		b := scanState.ValidatorPQRegistrations[i]
+		if a.ValidatorIndex != b.ValidatorIndex || a.PQData != b.PQData {
+			t.Fatalf("entry[%d] mismatch: indexed=%+v scan=%+v", i, a, b)
+		}
+	}
+
+	// Verify final entries for validators 0, 1, 3.
+	tail := indexedState.ValidatorPQRegistrations[60:]
+	if len(tail) != 3 {
+		t.Fatalf("got %d batch registrations after pre-existing unrelated entries, want 3", len(tail))
+	}
+	if tail[0].ValidatorIndex != 0 || tail[0].PQData != pqV0Step2 {
+		t.Fatalf("validator 0 final reg = %+v, want pqV0Step2", tail[0])
+	}
+	if tail[1].ValidatorIndex != 1 || tail[1].PQData != preExisting0Claim {
+		t.Fatalf("validator 1 final reg = %+v, want preExisting0Claim", tail[1])
+	}
+	if tail[2].ValidatorIndex != 3 || tail[2].PQData != pqV3Fresh {
+		t.Fatalf("validator 3 final reg = %+v, want pqV3Fresh", tail[2])
 	}
 }

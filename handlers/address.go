@@ -177,24 +177,29 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		DataRange:  getElDataRangeInfo(),
 	}
 
-	// Probe live bytecode via EL RPC to detect EIP-7702 (0xef0100) and EIP-7851
-	// (0xef0101, ECDSA deactivated) delegation indicators, and reuse the result
-	// if the Contract tab is requested.
+	// Probe live bytecode via EL RPC only when the account is already marked as
+	// having code in the DB (deployed contract or indexed delegated account) or
+	// when the Contract tab is explicitly requested. Plain EOAs skip the live
+	// eth_getCode call so normal /address/{addr} page loads never block on EL RPC.
 	var fetchedCode []byte
 	var codeFetched bool
-	if ethClient := getReadyEthClient(); ethClient != nil {
-		codeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		code, err := ethClient.CodeAt(codeCtx, common.BytesToAddress(account.Address), nil)
-		cancel()
-		if err == nil {
-			fetchedCode = code
-			codeFetched = true
-			if target, ecdsaDisabled, ok := parseDelegationCode(code); ok {
-				pageData.IsDelegated = true
-				pageData.DelegationTarget = target
-				pageData.DelegationEcdsaRetired = ecdsaDisabled
-				pageData.IsContract = true
+	var contractRpcUnavailable bool
+	if shouldProbeAddressCode(account, tabView) {
+		codeTimeout := 2 * time.Second
+		if tabView == "contract" {
+			codeTimeout = 10 * time.Second
+		}
+		if ethClient := getReadyEthClient(); ethClient != nil {
+			codeCtx, cancel := context.WithTimeout(ctx, codeTimeout)
+			code, err := ethClient.CodeAt(codeCtx, common.BytesToAddress(account.Address), nil)
+			cancel()
+			if err == nil {
+				fetchedCode = code
+				codeFetched = true
+				applyDelegationCode(pageData, code)
 			}
+		} else if tabView == "contract" {
+			contractRpcUnavailable = true
 		}
 	}
 
@@ -306,19 +311,19 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		case "blockfees":
 			loadBlockFeesTab(ctx, pageData, account, chainState, pageSize, urlArgs)
 		case "contract":
-			if codeFetched {
+			if contractRpcUnavailable {
+				pageData.ContractRpcUnavailable = true
+			} else if codeFetched {
 				pageData.ContractBytecode = fetchedCode
-			} else {
-				loadContractTab(ctx, pageData, account)
 			}
 		default:
 			loadTransactionsTab(ctx, pageData, account, chainState, pageSize, urlArgs)
 		}
 	} else if tabView == "contract" {
-		if codeFetched {
+		if contractRpcUnavailable {
+			pageData.ContractRpcUnavailable = true
+		} else if codeFetched {
 			pageData.ContractBytecode = fetchedCode
-		} else {
-			loadContractTab(ctx, pageData, account)
 		}
 	}
 
@@ -416,19 +421,21 @@ func parseDelegationCode(code []byte) (target []byte, ecdsaDisabled bool, ok boo
 	}
 }
 
-// loadContractTab fetches the deployed (runtime) bytecode via eth_getCode.
-func loadContractTab(ctx context.Context, pageData *models.AddressPageData, account *dbtypes.ElAccount) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
+// shouldProbeAddressCode reports whether buildAddressPageData should query
+// live EL bytecode via eth_getCode. Plain EOAs (IsContract=false on non-contract
+// tabs) skip the live RPC so normal address page loads stay DB-only.
+func shouldProbeAddressCode(account *dbtypes.ElAccount, tabView string) bool {
+	return (account != nil && account.IsContract) || tabView == "contract"
+}
 
-	ethClient := getReadyEthClient()
-	if ethClient == nil {
-		pageData.ContractRpcUnavailable = true
-		return
-	}
-
-	if code, err := ethClient.CodeAt(ctx, common.BytesToAddress(account.Address), nil); err == nil {
-		pageData.ContractBytecode = code
+// applyDelegationCode populates delegation fields on pageData when code is an
+// EIP-7702 (0xef0100) or EIP-7851 (0xef0101) delegation designator.
+func applyDelegationCode(pageData *models.AddressPageData, code []byte) {
+	if target, ecdsaDisabled, ok := parseDelegationCode(code); ok {
+		pageData.IsDelegated = true
+		pageData.DelegationTarget = target
+		pageData.DelegationEcdsaRetired = ecdsaDisabled
+		pageData.IsContract = true
 	}
 }
 

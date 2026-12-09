@@ -98,7 +98,7 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 
 	if s.Version >= spec.DataVersionHeze {
 		if len(requests.ValidatorPQRegistrations) > 0 {
-			pqIdx := newValidatorPQRegistrationIndex(s)
+			pqIdx := newValidatorPQRegistrationIndex(s, requests.ValidatorPQRegistrations)
 			for _, reg := range requests.ValidatorPQRegistrations {
 				processValidatorPQRegistrationRequestWithIndex(s, reg, pqIdx)
 			}
@@ -370,31 +370,69 @@ func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKe
 // validatorPQRegistrationIndex caches O(1) lookups across a batch of validator
 // PQ registration requests within a single block so up to 1024 requests do not
 // scan s.Validators or s.ValidatorPQRegistrations linearly per request.
+//
+// All maps are demand-driven and sized to the batch (at most len(requests)
+// entries) rather than the full validator registry or full PQ registration
+// list, avoiding O(N_validators) heap allocations per block.
 type validatorPQRegistrationIndex struct {
 	pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex
 	prefixOwner   map[[32]byte]phase0.ValidatorIndex
 	regPos        map[phase0.ValidatorIndex]int
 }
 
-func newValidatorPQRegistrationIndex(s *stateAccessor) *validatorPQRegistrationIndex {
-	pubkeyToIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
-	for i, validator := range s.Validators {
-		pk := phase0.BLSPubKey(validator.PublicKey)
-		if _, exists := pubkeyToIndex[pk]; !exists {
-			pubkeyToIndex[pk] = phase0.ValidatorIndex(i)
+func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.ValidatorPQRegistrationRequest) *validatorPQRegistrationIndex {
+	neededPubkeys := make(map[phase0.BLSPubKey]struct{}, len(requests))
+	neededPrefixes := make(map[[32]byte]struct{}, len(requests))
+	for _, req := range requests {
+		if req == nil {
+			continue
+		}
+		neededPubkeys[req.ValidatorPubkey] = struct{}{}
+		var prefix [32]byte
+		copy(prefix[:], req.PQData[:32])
+		neededPrefixes[prefix] = struct{}{}
+	}
+
+	pubkeyToIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(neededPubkeys))
+	if len(neededPubkeys) > 0 {
+		for i, validator := range s.Validators {
+			if validator == nil {
+				continue
+			}
+			pk := phase0.BLSPubKey(validator.PublicKey)
+			if _, needed := neededPubkeys[pk]; !needed {
+				continue
+			}
+			if _, exists := pubkeyToIndex[pk]; !exists {
+				pubkeyToIndex[pk] = phase0.ValidatorIndex(i)
+				if len(pubkeyToIndex) == len(neededPubkeys) {
+					break
+				}
+			}
 		}
 	}
 
-	prefixOwner := make(map[[32]byte]phase0.ValidatorIndex, len(s.ValidatorPQRegistrations))
-	regPos := make(map[phase0.ValidatorIndex]int, len(s.ValidatorPQRegistrations))
-	for i, reg := range s.ValidatorPQRegistrations {
-		if reg == nil {
-			continue
+	prefixOwner := make(map[[32]byte]phase0.ValidatorIndex, len(neededPrefixes))
+	regPos := make(map[phase0.ValidatorIndex]int, len(pubkeyToIndex))
+	if len(pubkeyToIndex) > 0 {
+		neededValIndices := make(map[phase0.ValidatorIndex]struct{}, len(pubkeyToIndex))
+		for _, valIdx := range pubkeyToIndex {
+			neededValIndices[valIdx] = struct{}{}
 		}
-		var prefix [32]byte
-		copy(prefix[:], reg.PQData[:32])
-		prefixOwner[prefix] = reg.ValidatorIndex
-		regPos[reg.ValidatorIndex] = i
+
+		for i, reg := range s.ValidatorPQRegistrations {
+			if reg == nil {
+				continue
+			}
+			var prefix [32]byte
+			copy(prefix[:], reg.PQData[:32])
+			if _, needed := neededPrefixes[prefix]; needed {
+				prefixOwner[prefix] = reg.ValidatorIndex
+			}
+			if _, needed := neededValIndices[reg.ValidatorIndex]; needed {
+				regPos[reg.ValidatorIndex] = i
+			}
+		}
 	}
 
 	return &validatorPQRegistrationIndex{
@@ -457,8 +495,10 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		if pos, exists := idx.regPos[*validatorIndex]; exists {
 			var oldPrefix [32]byte
 			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:32])
-			if oldPrefix != reqPrefix && idx.prefixOwner[oldPrefix] == *validatorIndex {
-				delete(idx.prefixOwner, oldPrefix)
+			if oldPrefix != reqPrefix {
+				if owner, ok := idx.prefixOwner[oldPrefix]; ok && owner == *validatorIndex {
+					delete(idx.prefixOwner, oldPrefix)
+				}
 			}
 			s.ValidatorPQRegistrations[pos].PQData = request.PQData
 			idx.prefixOwner[reqPrefix] = *validatorIndex
