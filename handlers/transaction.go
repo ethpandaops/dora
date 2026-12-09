@@ -1733,9 +1733,8 @@ func loadFullTransactionData(ctx context.Context, pageData *models.TransactionPa
 
 	buildTxSignature(pageData, ethTx)
 
-	// A frame transaction's signatures, recent roots, max fee, and expiry deadline live
-	// in the envelope, so they are only available while the block it came in is still
-	// retained.
+	// A frame transaction's nonce domain and expiry deadline live in the envelope, so
+	// they are only available while the block it came in is still retained.
 	if frameTx, ok := ethTx.Inner().(*txtypes.FrameTx); ok {
 		pageData.IsFrameTx = true
 		if len(pageData.Frames) == 0 {
@@ -2145,6 +2144,7 @@ var frameModeInfo = map[uint8]string{
 var framePredeployNames = map[common.Address]string{
 	txtypes.EntryPoint:        "ENTRY_POINT",
 	txtypes.ExpiryVerifier:    "EXPIRY_VERIFIER",
+	txtypes.NonceManager:      "NONCE_MANAGER",
 	txtypes.RecentRootAddress: "RECENT_ROOTS",
 
 	// Protocol verifiers of PROOF frames; the addresses are provisional devnet ones.
@@ -3052,21 +3052,45 @@ func frameShapeLabel(tx *txtypes.FrameTx) string {
 	}
 }
 
-// applyFrameTxEnvelope fills in what only the transaction envelope carries: signatures,
-// recent roots, max fee, and the deadline of an expiry check.
+// applyFrameTxEnvelope fills in what only the transaction envelope carries: whether its
+// nonce is an account nonce, and the deadline of an expiry check.
 //
 // The frames' calldata is not stored relationally, so the deadline is only available
 // while the block the transaction came in is still retained.
 func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes.FrameTx) {
 	pageData.IsFrameTx = true
+	pageData.NonceIsAccount = frameTx.UsesLegacyNonce()
+	pageData.NonceSingleUse = frameTx.UsesSingleUseNonce()
 
 	buildFrameSignatures(pageData, frameTx)
 	buildFrameRecentRoots(pageData, frameTx)
+
+	// Which of EIP-8141's payload extensions this transaction uses (for example
+	// EIP-8250 keyed nonces). EIP-8272 uses a canonical VERIFY frame rather than
+	// a payload extension.
+	pageData.FrameExtensions = frameTx.Extensions.String()
+	pageData.FrameHasKeyedNonces = frameTx.HasKeyedNonces()
 
 	if maxFee := frameTx.GetMaxFee(); maxFee != nil {
 		maxFeeFloat, _ := new(big.Float).Quo(new(big.Float).SetInt(maxFee), big.NewFloat(1e18)).Float64()
 		pageData.FrameMaxFee = maxFeeFloat
 		pageData.FrameHasMaxFee = true
+	}
+
+	if !pageData.NonceIsAccount {
+		pageData.NonceKeys = make([]*models.TransactionPageDataNonceKey, 0, len(frameTx.NonceKeys))
+		for _, key := range frameTx.NonceKeys {
+			if key == nil {
+				continue
+			}
+
+			hex := key.Hex()
+			pageData.NonceKeys = append(pageData.NonceKeys, &models.TransactionPageDataNonceKey{
+				Index: uint32(len(pageData.NonceKeys)),
+				Key:   hex,
+				Short: shortNonceKey(hex),
+			})
+		}
 	}
 
 	for i, frame := range frameTx.Frames {
@@ -3092,6 +3116,22 @@ var frameProofSchemeNames = map[common.Address]string{
 	txtypes.Secp256k1Verifier:   "secp256k1",
 	txtypes.P256Verifier:        "P256",
 	txtypes.LeanSphincsVerifier: "leanSPHINCS",
+}
+
+// shortNonceKey abbreviates a nonce key for inline use.
+//
+// A key is a 256-bit identifier and applications are expected to derive it from something
+// like a nullifier, so the usual case fills the full width. Sixteen of those are allowed
+// in one transaction, which no line can hold; the full value stays available where the
+// keys are listed.
+func shortNonceKey(hex string) string {
+	const inlineLimit = 15
+
+	if len(hex) <= inlineLimit {
+		return hex
+	}
+
+	return hex[:8] + "\u2026" + hex[len(hex)-4:]
 }
 
 // buildFrameSignatures lists the claims the transaction's PROOF frames prove before any

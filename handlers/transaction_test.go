@@ -799,14 +799,16 @@ func TestBatchUnwindIsNotABodyRevert(t *testing.T) {
 	}
 }
 
-// envelopeTx is a minimal EIP-8141 frame transaction carrying nothing beyond the base envelope.
-func envelopeTx() *txtypes.FrameTx {
+// envelopeTx is a frame transaction in a chosen envelope shape, carrying nothing but what
+// the shape itself contributes.
+func envelopeTx(extensions txtypes.FrameExtensions) *txtypes.FrameTx {
 	target := frameTestCallee
 
 	return &txtypes.FrameTx{
-		ChainID:  uint256.NewInt(1),
-		Sender:   frameTestSender,
-		NonceSeq: 4,
+		Extensions: extensions,
+		ChainID:    uint256.NewInt(1),
+		Sender:     frameTestSender,
+		NonceSeq:   4,
 		Frames: []*txtypes.Frame{{
 			Mode:   txtypes.FrameModeSender,
 			Target: &target,
@@ -821,9 +823,105 @@ func envelopeTx() *txtypes.FrameTx {
 	}
 }
 
+// A chain can run EIP-8250 or not, so which envelope extensions a payload used is a
+// property of the transaction. The badge naming them is read off the envelope.
+func TestEnvelopeShapeIsNamedFromTheTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		extensions txtypes.FrameExtensions
+		want       string
+	}{
+		{0, "8141"},
+		{txtypes.FrameExtKeyedNonces, "8141+8250"},
+		{txtypes.FrameExtAll, "8141+8250"},
+	} {
+		pageData := &models.TransactionPageData{}
+		applyFrameTxEnvelope(pageData, envelopeTx(tc.extensions))
+
+		if pageData.FrameExtensions != tc.want {
+			t.Errorf("extensions = %q, want %q", pageData.FrameExtensions, tc.want)
+		}
+
+		if got := pageData.FrameHasKeyedNonces; got != tc.extensions.Has(txtypes.FrameExtKeyedNonces) {
+			t.Errorf("%s: keyed nonces = %v", tc.want, got)
+		}
+	}
+}
+
+// A transaction sequenced in a nonce domain of its own does not run against the sender's
+// account nonce, so the keys it selects are what the sequence number means.
+func TestKeyedNoncesNameTheDomainsTheySequenceIn(t *testing.T) {
+	frameTx := envelopeTx(txtypes.FrameExtKeyedNonces)
+	frameTx.NonceKeys = []*uint256.Int{uint256.NewInt(7), uint256.NewInt(9)}
+
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, frameTx)
+
+	if pageData.NonceIsAccount {
+		t.Error("a transaction selecting key 7 is not sequenced against the account nonce")
+	}
+
+	if len(pageData.NonceKeys) != 2 || pageData.NonceKeys[0].Key != "0x7" || pageData.NonceKeys[1].Key != "0x9" {
+		t.Errorf("nonce keys = %v, want [0x7 0x9]", pageData.NonceKeys)
+	}
+}
+
+// A key is a 256-bit identifier, and applications are meant to derive it from something
+// like a nullifier, so the usual key fills the full width. Sixteen of those are allowed in
+// one transaction, so the inline form is bounded while the full value stays available.
+func TestFullWidthNonceKeysAreAbbreviatedInline(t *testing.T) {
+	full := uint256.MustFromHex("0x6f5d3ab1c2d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e")
+
+	frameTx := envelopeTx(txtypes.FrameExtKeyedNonces)
+	frameTx.NonceKeys = []*uint256.Int{full}
+
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, frameTx)
+
+	key := pageData.NonceKeys[0]
+	if key.Key != full.Hex() {
+		t.Errorf("key = %s, want the full %s", key.Key, full.Hex())
+	}
+
+	if len(key.Short) > 15 {
+		t.Errorf("inline form %q is %d characters, want no more than 15", key.Short, len(key.Short))
+	}
+
+	if !strings.HasPrefix(key.Short, "0x6f5d3a") || !strings.HasSuffix(key.Short, "6d7e") {
+		t.Errorf("inline form = %q, want it to keep both ends of the key", key.Short)
+	}
+}
+
+// A key short enough to read whole is not abbreviated, so nothing is hidden needlessly.
+func TestShortNonceKeysAreNotAbbreviated(t *testing.T) {
+	frameTx := envelopeTx(txtypes.FrameExtKeyedNonces)
+	frameTx.NonceKeys = []*uint256.Int{uint256.NewInt(7)}
+
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, frameTx)
+
+	if got := pageData.NonceKeys[0].Short; got != "0x7" {
+		t.Errorf("inline form = %q, want the key itself", got)
+	}
+}
+
+// The account nonce is selected by an empty key set. It is sequenced no differently from
+// a transaction predating keyed nonces - and the page says nothing about domains for it.
+func TestAccountNonceKeySetNamesNoKeys(t *testing.T) {
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, envelopeTx(txtypes.FrameExtKeyedNonces))
+
+	if !pageData.NonceIsAccount {
+		t.Error("an empty key set is not read as the account nonce")
+	}
+
+	if len(pageData.NonceKeys) != 0 {
+		t.Errorf("nonce keys = %v, want none to be named", pageData.NonceKeys)
+	}
+}
+
 // A max_fee budget is shown as such.
 func TestFrameMaxFeeIsShown(t *testing.T) {
-	budget := envelopeTx()
+	budget := envelopeTx(0)
 	budget.Fees.MaxFee = uint256.NewInt(3e15)
 
 	pageData := &models.TransactionPageData{}
@@ -842,7 +940,7 @@ func TestRecentRootsAreListedAsChecked(t *testing.T) {
 		{SourceID: common.HexToHash("0xcc"), Slot: 1235, Root: common.HexToHash("0xdd")},
 	}
 
-	frameTx := envelopeTx()
+	frameTx := envelopeTx(0)
 	frameTx.Frames = append([]*txtypes.Frame{
 		txtypes.RecentRootVerifyFrame(references, txtypes.RecentRootVerifyGas(len(references))),
 	}, frameTx.Frames...)
@@ -871,7 +969,7 @@ func TestRecentRootsAreListedAsChecked(t *testing.T) {
 // A transaction with no recent root verifier frame has no section to show.
 func TestNoRecentRootsWithoutVerifierFrame(t *testing.T) {
 	pageData := &models.TransactionPageData{}
-	applyFrameTxEnvelope(pageData, envelopeTx())
+	applyFrameTxEnvelope(pageData, envelopeTx(0))
 
 	if pageData.FrameRecentRoots != nil {
 		t.Errorf("roots = %v, want none", pageData.FrameRecentRoots)
@@ -884,6 +982,7 @@ func TestProtocolAccountsAreNamedInStateChanges(t *testing.T) {
 	pageData := &models.TransactionPageData{
 		FromAddr: frameTestSender.Bytes(),
 		StateChanges: []*models.TransactionPageDataStateChangeAccount{
+			{Address: txtypes.NonceManager.Bytes()},
 			{Address: txtypes.RecentRootAddress.Bytes()},
 			{Address: frameTestCallee.Bytes()},
 		},
@@ -891,11 +990,15 @@ func TestProtocolAccountsAreNamedInStateChanges(t *testing.T) {
 
 	annotateStateChangeRoles(pageData)
 
-	if got := pageData.StateChanges[0].PredeployName; got != "RECENT_ROOTS" {
+	if got := pageData.StateChanges[0].PredeployName; got != "NONCE_MANAGER" {
+		t.Errorf("keyed nonce storage = %q, want NONCE_MANAGER", got)
+	}
+
+	if got := pageData.StateChanges[1].PredeployName; got != "RECENT_ROOTS" {
 		t.Errorf("recent root storage = %q, want RECENT_ROOTS", got)
 	}
 
-	if got := pageData.StateChanges[1].PredeployName; got != "" {
+	if got := pageData.StateChanges[2].PredeployName; got != "" {
 		t.Errorf("an ordinary account = %q, want no name", got)
 	}
 }
@@ -989,6 +1092,28 @@ func TestDependenciesAreListedWithTheSignatures(t *testing.T) {
 
 	if dep.Role != "a dependency the block proves; its signature never reaches the chain" {
 		t.Errorf("dependency role rewritten to %q", dep.Role)
+	}
+}
+
+// The single-use form of a keyed nonce carries the maximum sequence, which is a marker
+// rather than a position in a sequence.
+func TestSingleUseNonceIsNamedRatherThanNumbered(t *testing.T) {
+	frameTx := frameTestTx().WithSingleUseNonceKeys([]*uint256.Int{uint256.NewInt(7)})
+
+	pageData := &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, frameTx)
+
+	if !pageData.NonceSingleUse || pageData.NonceIsAccount {
+		t.Errorf("single use %v, account nonce %v", pageData.NonceSingleUse, pageData.NonceIsAccount)
+	}
+
+	sequenced := frameTestTx().WithNonceKeys([]*uint256.Int{uint256.NewInt(7)}, 3)
+
+	pageData = &models.TransactionPageData{}
+	applyFrameTxEnvelope(pageData, sequenced)
+
+	if pageData.NonceSingleUse {
+		t.Error("a keyed nonce at an ordinary sequence is not single use")
 	}
 }
 

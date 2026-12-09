@@ -161,7 +161,7 @@ func ComputeNonFrameEthTxCalldataCosts(ethTx *txtypes.Transaction) CalldataCostB
 
 // ComputeFrameTxCalldataCosts delegates intrinsic and EIP-7976 floor gas calculation
 // directly to spamoor's reference FrameTx.IntrinsicGas() and FrameTx.CalldataFloorGas()
-// so signature verification gas, value costs, and frame calldata
+// so signature verification gas, value costs, keyed-nonce access, and extension calldata
 // match the protocol specification identically across UI and API.
 func ComputeFrameTxCalldataCosts(frameTx *txtypes.FrameTx) CalldataCostBreakdown {
 	if frameTx == nil {

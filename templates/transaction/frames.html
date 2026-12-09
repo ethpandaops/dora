@@ -195,6 +195,9 @@
         {{ if .FrameShape }}
         <span class="badge text-bg-primary" data-bs-toggle="tooltip" data-bs-placement="top" title="Named by the transaction's validation prefix - the leading frames whose success settles who pays">{{ .FrameShape }}</span>
         {{ end }}
+        {{ if .FrameExtensions }}
+        <span class="badge text-bg-light text-dark border" data-bs-toggle="tooltip" data-bs-placement="top" title="Which of EIP-8141's extensions this payload used. Base EIP-8141 carries the 7-field frame envelope with an empty nonce_keys list (account nonce); EIP-8250 populates nonce_keys with keyed sequences.">{{ .FrameExtensions }}</span>
+        {{ end }}
         {{ if .FrameBodyReverted }}
         <span class="badge text-bg-danger" data-bs-toggle="tooltip" data-bs-placement="top" title="An assertion frame failed, which reverts everything after the validation frames. The transaction still reached the chain and the fee was still owed.">
           <i class="fas fa-rotate-left me-1"></i>body reverted
@@ -247,6 +250,12 @@
           <span class="frm-stat-value">{{ formatEthAddressShortLink .PayerAddr false 5 }}</span>
         </div>
         {{ end }}
+        {{ if not .NonceIsAccount }}
+        <div class="frm-stat">
+          <span class="frm-stat-label" data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8250. The transaction is sequenced against the keys it selects rather than the sender's account nonce, so it does not queue behind the sender's other transactions. Every selected key had to be at this sequence, and inclusion moved all of them on together.">Nonce keys</span>
+          <span class="frm-stat-value">{{ len .NonceKeys }} key{{ if ne (len .NonceKeys) 1 }}s{{ end }} <span class="text-muted">{{ if .NonceSingleUse }}single use{{ else }}at sequence {{ formatAddCommas .Nonce }}{{ end }}</span></span>
+        </div>
+        {{ end }}
       </div>
 
       <details class="frm-intro text-muted">
@@ -260,6 +269,8 @@
           <dd class="col-sm-9 col-lg-10">The leading frames approve execution and payment. If one of them reverts the transaction is invalid and never reaches the chain, so every frame shown here got past that point.</dd>
           <dt class="col-sm-3 col-lg-2">Atomic batches</dt>
           <dd class="col-sm-9 col-lg-10">Frames can be batched so they take effect together. If one of a batch fails the whole batch is rolled back and the frames after it are skipped - neither a success nor a failure.</dd>
+          <dt class="col-sm-3 col-lg-2">Envelope</dt>
+          <dd class="col-sm-9 col-lg-10">Base EIP-8141 uses the 7-field frame envelope with an empty <code>nonce_keys</code> list (account nonce). EIP-8250 populates <code>nonce_keys</code> to sequence against keyed nonces instead, and the badge above reports which extensions this payload uses.</dd>
           <dt class="col-sm-3 col-lg-2">Two gas dimensions</dt>
           <dd class="col-sm-9 col-lg-10">Each frame budgets execution gas and, under EIP-8037, state gas. State gas is a final attribution rather than a running total: a later frame can retroactively reduce an earlier one through a refill.</dd>
         </dl>
@@ -502,6 +513,38 @@
     </div>
     {{ end }}
 
+    {{ end }}
+
+    {{/* ---------- EIP-8250 nonce domains ---------- */}}
+    {{ if .NonceKeys }}
+    <div class="frm-section">
+      <div class="frm-section-head">
+        <i class="fas fa-key"></i>
+        <span>Nonce keys</span>
+        <span class="frm-section-note">— EIP-8250. {{ if .NonceSingleUse }}Single use: every one of these had to be unused for the transaction to be valid, and inclusion exhausted them all for good.{{ else }}Every one of these had to be at sequence {{ formatAddCommas .Nonce }} for the transaction to be valid, and inclusion moved them all on together.{{ end }}</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-nobr frm-table">
+          <thead>
+            <tr>
+              <th style="width: 3rem;">#</th>
+              <th>Key</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range $key := .NonceKeys }}
+            <tr>
+              <td class="text-muted">{{ $key.Index }}</td>
+              <td class="text-monospace frm-wrap">
+                {{ $key.Key }}
+                <i class="fa fa-copy text-muted ms-1" role="button" data-bs-toggle="tooltip" title="Copy" data-clipboard-text="{{ $key.Key }}" style="font-size:0.75rem"></i>
+              </td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+    </div>
     {{ end }}
 
     {{/* ---------- EIP-8272 roots the transaction's verifier frames check ---------- */}}

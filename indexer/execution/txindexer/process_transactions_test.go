@@ -104,9 +104,10 @@ func TestProcessTransactionNeverCreatesAContractForAFrameTx(t *testing.T) {
 	}
 }
 
-// Base EIP-8141 frame transactions always sequence against the sender's ordinary account
-// nonce, so processTransaction records their nonce even when a client omits the frames.
-func TestProcessTransactionRecordsAccountNonceOfFrameTx(t *testing.T) {
+// A frame transaction sequences itself by nonce key, and only the zero key aliases the
+// sender's account nonce. One that arrived without its frames does not say which key it
+// used, so its sequence must not be recorded as an account nonce.
+func TestProcessTransactionSkipsTheNonceOfAFrameTxWithoutFrames(t *testing.T) {
 	tx, _, err := decodeBlockTransaction(json.RawMessage(gethStyleFrameTxJSON))
 	if err != nil {
 		t.Fatalf("decode failed: %v", err)
@@ -117,9 +118,8 @@ func TestProcessTransactionRecordsAccountNonceOfFrameTx(t *testing.T) {
 		t.Fatalf("processTransaction failed: %v", err)
 	}
 
-	sender := common.HexToAddress("0x846c1aa48ca796975ebffde156a076c520b356ea")
-	if got := ctx.senderNonces[sender]; got != 0x12ab {
-		t.Errorf("senderNonces[%s] = %#x, want 0x12ab", sender.Hex(), got)
+	if len(ctx.senderNonces) != 0 {
+		t.Errorf("senderNonces = %v, want none recorded", ctx.senderNonces)
 	}
 }
 

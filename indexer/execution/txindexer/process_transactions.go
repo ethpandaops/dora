@@ -385,8 +385,16 @@ func (ctx *txProcessingContext) processTransaction(
 	txNonce := tx.Nonce()
 
 	// Track sender's highest nonce for batch update.
-	if existingNonce, exists := ctx.senderNonces[from]; !exists || txNonce > existingNonce {
-		ctx.senderNonces[from] = txNonce
+	//
+	// EIP-8250 gives a frame transaction one nonce sequence per key it names. Only the
+	// zero key aliases the sender's ordinary account nonce; any other key sequences the
+	// transaction in a domain of its own, and recording that sequence as an account
+	// nonce would corrupt the account index. A frame transaction that arrived without
+	// its frames does not say which of the two it is, so it is left out either way.
+	if !isFrameTx || (frameTx != nil && frameTx.UsesLegacyNonce()) {
+		if existingNonce, exists := ctx.senderNonces[from]; !exists || txNonce > existingNonce {
+			ctx.senderNonces[from] = txNonce
+		}
 	}
 
 	// Calculate gas prices in Gwei (1 Gwei = 10^9 wei)
