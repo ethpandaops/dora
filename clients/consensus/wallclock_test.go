@@ -17,14 +17,6 @@ func newWallclockTestSpecs(slotsPerEpoch uint64, slotDurationMs uint64) *ChainSp
 	return specs
 }
 
-func newWallclockForkTestSpecs(slotsPerEpoch uint64, slotDurationMs uint64, forkEpoch uint64, forkSlotDurationMs uint64) *ChainSpec {
-	specs := newWallclockTestSpecs(slotsPerEpoch, slotDurationMs)
-	specs.HezeForkEpoch = &forkEpoch
-	specs.SlotDurationMsHeze = forkSlotDurationMs
-
-	return specs
-}
-
 func TestWallclockScheduleSegments(t *testing.T) {
 	genesis := time.Unix(1_700_000_000, 0)
 
@@ -35,41 +27,13 @@ func TestWallclockScheduleSegments(t *testing.T) {
 		wantErr  bool
 	}{
 		{
-			name:     "no heze fork",
+			name:     "constant slot duration",
 			specs:    newWallclockTestSpecs(32, 12000),
 			segments: []wallclockSegment{{duration: 12 * time.Second}},
 		},
 		{
-			name:  "heze fork scheduled",
-			specs: newWallclockForkTestSpecs(4, 12000, 2, 10000),
-			segments: []wallclockSegment{
-				{duration: 12 * time.Second},
-				{epoch: 2, slot: 8, offset: 96 * time.Second, duration: 10 * time.Second},
-			},
-		},
-		{
-			name:     "heze fork at genesis",
-			specs:    newWallclockForkTestSpecs(4, 12000, 0, 10000),
-			segments: []wallclockSegment{{duration: 10 * time.Second}},
-		},
-		{
-			name:     "heze fork at far future epoch",
-			specs:    newWallclockForkTestSpecs(4, 12000, math.MaxUint64, 10000),
-			segments: []wallclockSegment{{duration: 12 * time.Second}},
-		},
-		{
-			name:     "heze fork without slot duration",
-			specs:    newWallclockForkTestSpecs(4, 12000, 2, 0),
-			segments: []wallclockSegment{{duration: 12 * time.Second}},
-		},
-		{
-			name:     "heze fork without duration change",
-			specs:    newWallclockForkTestSpecs(4, 12000, 2, 12000),
-			segments: []wallclockSegment{{duration: 12 * time.Second}},
-		},
-		{
 			name:    "no genesis slot duration",
-			specs:   newWallclockForkTestSpecs(4, 0, 2, 6000),
+			specs:   newWallclockTestSpecs(4, 0),
 			wantErr: true,
 		},
 		{
@@ -114,9 +78,9 @@ func TestWallclockScheduleSegments(t *testing.T) {
 func TestWallclockConversions(t *testing.T) {
 	genesis := time.Unix(1_700_000_000, 0)
 
-	// 4 slots per epoch: 12s slots until epoch 2 (slot 8, 96s), then 8s slots
+	// 4 slots per epoch with 12s slots
 	w := &Wallclock{}
-	if err := w.SetupClock(genesis, newWallclockForkTestSpecs(4, 12000, 2, 8000)); err != nil {
+	if err := w.SetupClock(genesis, newWallclockTestSpecs(4, 12000)); err != nil {
 		t.Fatalf("setup failed: %v", err)
 	}
 
@@ -124,9 +88,9 @@ func TestWallclockConversions(t *testing.T) {
 		0:  0,
 		7:  84 * time.Second,
 		8:  96 * time.Second,
-		9:  104 * time.Second,
-		20: 192 * time.Second,
-		25: 232 * time.Second,
+		9:  108 * time.Second,
+		20: 240 * time.Second,
+		25: 300 * time.Second,
 	}
 	for slot, offset := range slotOffsets {
 		if got := w.SlotToTime(slot); !got.Equal(genesis.Add(offset)) {
@@ -149,8 +113,8 @@ func TestWallclockConversions(t *testing.T) {
 	slotDurations := map[phase0.Slot]time.Duration{
 		0:  12 * time.Second,
 		7:  12 * time.Second,
-		8:  8 * time.Second,
-		99: 8 * time.Second,
+		8:  12 * time.Second,
+		99: 12 * time.Second,
 	}
 	for slot, duration := range slotDurations {
 		if got := w.GetSlotDuration(slot); got != duration {
@@ -158,8 +122,8 @@ func TestWallclockConversions(t *testing.T) {
 		}
 	}
 
-	if got := w.EpochToTime(5); !got.Equal(genesis.Add(192 * time.Second)) {
-		t.Errorf("EpochToTime(5) = genesis+%v, want genesis+192s", got.Sub(genesis))
+	if got := w.EpochToTime(5); !got.Equal(genesis.Add(240 * time.Second)) {
+		t.Errorf("EpochToTime(5) = genesis+%v, want genesis+240s", got.Sub(genesis))
 	}
 
 	if got := w.TimeToSlot(genesis.Add(-time.Hour)); got != 0 {
@@ -205,27 +169,6 @@ func TestWallclockScheduleUpdates(t *testing.T) {
 			name:    "unchanged",
 			genesis: genesis,
 			specs:   newWallclockTestSpecs(4, 10000),
-		},
-		{
-			name:    "add future fork",
-			genesis: genesis,
-			specs:   newWallclockForkTestSpecs(4, 10000, 10, 4000),
-		},
-		{
-			name:    "change future fork",
-			genesis: genesis,
-			specs:   newWallclockForkTestSpecs(4, 10000, 12, 2000),
-		},
-		{
-			name:    "remove future fork",
-			genesis: genesis,
-			specs:   newWallclockTestSpecs(4, 10000),
-		},
-		{
-			name:    "add past fork",
-			genesis: genesis,
-			specs:   newWallclockForkTestSpecs(4, 10000, 1, 5000),
-			wantErr: true,
 		},
 		{
 			name:    "change genesis slot duration",

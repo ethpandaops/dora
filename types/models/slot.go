@@ -28,8 +28,6 @@ type SlotPageData struct {
 	AttestersEnabled       bool                    `json:"attesters_enabled"`
 	SystemContracts        []*types.SystemContract `json:"system_contracts"`
 	TransactionDetails     []*SlotPageTransaction  `json:"transaction_details"`
-	InclusionListsEnabled  bool                    `json:"inclusion_lists_enabled"` // Inclusion lists (EIP-7805) are active for this slot; they are loaded lazily
-	InclusionListsCount    uint64                  `json:"inclusion_lists_count"`   // Number of inclusion lists published in this slot
 
 	EnsNameData
 	UpgradeLink  string `json:"upgrade_link"`
@@ -129,7 +127,6 @@ type SlotPageBlockData struct {
 	HasGossipBids                   bool                                      `json:"has_gossip_bids"`                     // At least one bid came from an external builder (self-built bids are not gossiped)
 	PtcVotes                        *SlotPagePtcVotes                         `json:"ptc_votes" ssz-type:"optional"`       // PTC votes included in this block (for previous slot)
 	BuilderPayment                  *SlotPageBuilderPayment                   `json:"builder_payment" ssz-type:"optional"` // Gloas builder-payment vote quorum for this slot
-	InclusionListsUnsatisfied       int64                                     `json:"inclusion_lists_unsatisfied"`         // Transactions of the previous slot's inclusion lists this block's payload left unsatisfied (-1 = not evaluated)
 }
 
 // SlotPageBlockSizes holds the encoded sizes of the block and its payload against their

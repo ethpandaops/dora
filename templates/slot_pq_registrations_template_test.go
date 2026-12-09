@@ -116,7 +116,6 @@ func TestModifiedTemplatesParse(t *testing.T) {
 		"builder/builder.html",
 		"address/address.html",
 		"address/transactions.html",
-		"slot/inclusion_lists.html",
 		"transaction/frames.html",
 	}
 	for _, p := range paths {

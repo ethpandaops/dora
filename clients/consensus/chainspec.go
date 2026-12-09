@@ -57,8 +57,6 @@ type ChainSpecConfig struct {
 	GloasForkEpoch       *uint64        `yaml:"GLOAS_FORK_EPOCH"       check-if-fork:"GloasForkEpoch"`
 	HezeForkVersion      phase0.Version `yaml:"HEZE_FORK_VERSION"      check-if-fork:"HezeForkEpoch"`
 	HezeForkEpoch        *uint64        `yaml:"HEZE_FORK_EPOCH"        check-if-fork:"HezeForkEpoch"`
-	Eip7805ForkVersion   phase0.Version `yaml:"EIP7805_FORK_VERSION"   check-if-fork:"Eip7805ForkEpoch"`
-	Eip7805ForkEpoch     *uint64        `yaml:"EIP7805_FORK_EPOCH"     check-if-fork:"Eip7805ForkEpoch"`
 
 	// Time parameters
 	SlotDurationMs                  uint64 `yaml:"SLOT_DURATION_MS"`
@@ -142,12 +140,6 @@ type ChainSpecConfig struct {
 	BuilderPaymentThresholdDenominator   uint64 `yaml:"BUILDER_PAYMENT_THRESHOLD_DENOMINATOR"      check-if-fork:"GloasForkEpoch"`
 	PayloadDueBps                        uint64 `yaml:"PAYLOAD_DUE_BPS"                            check-if-fork:"GloasForkEpoch"`
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
-
-	// Heze
-	SlotDurationMsHeze uint64 `yaml:"SLOT_DURATION_MS_HEZE" check-if-fork:"HezeForkEpoch"`
-
-	// EIP-7805 (FOCIL)
-	InclusionListDueBPS uint64 `yaml:"INCLUSION_LIST_DUE_BPS" check-if-fork:"Eip7805ForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -249,9 +241,6 @@ type ChainSpecPreset struct {
 	// Heze
 	MaxValidatorPQRegistrationRequestsPerPayload uint64 `yaml:"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD" check-if-fork:"HezeForkEpoch"`
 	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch"`
-
-	// EIP-7805 (FOCIL)
-	InclusionListCommitteeSize uint64 `yaml:"INCLUSION_LIST_COMMITTEE_SIZE" check-if-fork:"Eip7805ForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {
@@ -487,13 +476,4 @@ func (chain *ChainSpec) Clone() *ChainSpec {
 	}
 
 	return res
-}
-
-// GetSlotDurationMs returns the slot duration in milliseconds in effect at the given epoch.
-func (chain *ChainSpec) GetSlotDurationMs(epoch phase0.Epoch) uint64 {
-	if chain.HezeForkEpoch != nil && chain.SlotDurationMsHeze > 0 && uint64(epoch) >= *chain.HezeForkEpoch {
-		return chain.SlotDurationMsHeze
-	}
-
-	return chain.SlotDurationMs
 }

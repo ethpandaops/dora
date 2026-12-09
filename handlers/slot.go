@@ -64,7 +64,6 @@ func Slot(w http.ResponseWriter, r *http.Request) {
 		"slot/arrival.html",
 		"_shared/arrival_chart.html",
 		"slot/ptc_votes.html",
-		"slot/inclusion_lists.html",
 		"slot/block_access_list.html",
 	)
 	var notfoundTemplateFiles = append(layoutTemplateFiles,
@@ -288,15 +287,8 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 	}
 
 	// Get all blocks for this slot (used for multi-block display and proposer fallback)
-	slotBlocks, slotBlockProposers, inclusionListIndex := getSlotBlocks(ctx, slot, blockRoot, blockData)
+	slotBlocks, slotBlockProposers, proofCount := getSlotBlocks(ctx, slot, blockRoot, blockData)
 	pageData.SlotBlocks = slotBlocks
-
-	// The inclusion lists published in this slot are loaded lazily; only their
-	// count from the slots index is known here.
-	if chainState.IsEip7805Enabled(epoch) && !pageData.Future {
-		pageData.InclusionListsEnabled = true
-		pageData.InclusionListsCount = uint64(max(inclusionListIndex.count, 0))
-	}
 
 	if blockData == nil {
 		pageData.Status = uint16(models.SlotStatusMissed)
@@ -343,13 +335,10 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 			blockUid = dbBlock.BlockUid
 		}
 		pageData.Block = getSlotPageBlockData(ctx, blockData, epochStatsValues, blockUid)
-		if pageData.Block != nil && pageData.InclusionListsEnabled {
-			pageData.Block.InclusionListsUnsatisfied = int64(inclusionListIndex.unsatisfied)
-		}
 		// The execution proofs of the block are loaded lazily; only their count from
 		// the slots index is known here.
 		if pageData.Block != nil {
-			pageData.Block.ExecutionProofsCount = uint64(max(inclusionListIndex.proofCount, 0))
+			pageData.Block.ExecutionProofsCount = uint64(max(proofCount, 0))
 		}
 
 		// Expose block transactions to the access-list UI via a stable field.
@@ -426,27 +415,14 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 	return pageData, cacheTimeout
 }
 
-// slotInclusionListIndex holds the per-block index values of the slots table that
-// gate the lazily loaded tabs of a slot page: the inclusion list values and the
-// execution proof count.
-type slotInclusionListIndex struct {
-	// count is the number of inclusion lists published in the slot.
-	count int16
-	// unsatisfied is the number of transactions of the previous slot's lists
-	// that the displayed block left unsatisfied (-1 = not evaluated).
-	unsatisfied int16
-	// proofCount is the number of execution proofs collected for the displayed block.
-	proofCount int16
-}
-
 // getSlotBlocks retrieves all blocks for a given slot and builds the SlotBlocks slice
 // for the multi-block display. Uses GetDbBlocksByFilter which handles both cache and database.
-// It also returns the slot's inclusion list index values, which are stored with the blocks.
-// Also returns a list of proposers from orphaned blocks (used as fallback when proposer is unknown).
-func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byte, currentBlockData *services.CombinedBlockResponse) ([]*models.SlotPageSlotBlock, []uint64, slotInclusionListIndex) {
+// It also returns the execution proof count of the displayed block and a list of proposers
+// from orphaned blocks (used as fallback when proposer is unknown).
+func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byte, currentBlockData *services.CombinedBlockResponse) ([]*models.SlotPageSlotBlock, []uint64, int16) {
 	slotBlocks := make([]*models.SlotPageSlotBlock, 0)
 	orphanedProposers := make([]uint64, 0)
-	inclusionListIndex := slotInclusionListIndex{}
+	var proofCount int16
 	hasCanonicalOrMissed := false
 
 	// Get all blocks for the slot (from cache and database)
@@ -461,9 +437,6 @@ func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byt
 		if dbBlock.Block == nil {
 			// This is a missed slot row (canonical proposer info without a block)
 			hasCanonicalOrMissed = true
-			if dbBlock.IlCount > inclusionListIndex.count {
-				inclusionListIndex.count = dbBlock.IlCount
-			}
 			slotBlocks = append(slotBlocks, &models.SlotPageSlotBlock{
 				BlockRoot: nil, // nil indicates missed
 				Status:    uint16(models.SlotStatusMissed),
@@ -501,12 +474,8 @@ func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byt
 			IsCurrent: isCurrent,
 		})
 
-		if dbBlock.Block.IlCount > inclusionListIndex.count {
-			inclusionListIndex.count = dbBlock.Block.IlCount
-		}
 		if isCurrent {
-			inclusionListIndex.unsatisfied = dbBlock.Block.IlUnsatisfied
-			inclusionListIndex.proofCount = dbBlock.Block.ProofCount
+			proofCount = dbBlock.Block.ProofCount
 		}
 	}
 
@@ -522,7 +491,7 @@ func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byt
 		slotBlocks = append([]*models.SlotPageSlotBlock{missedBlock}, slotBlocks...)
 	}
 
-	return slotBlocks, orphanedProposers, inclusionListIndex
+	return slotBlocks, orphanedProposers, proofCount
 }
 
 func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlockResponse, epochStatsValues *beacon.EpochStatsValues, blockUid uint64) *models.SlotPageBlockData {

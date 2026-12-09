@@ -67,7 +67,6 @@ type MissedSlot struct {
 	Slot     uint64     `db:"slot"`
 	Proposer uint64     `db:"proposer"`
 	Status   SlotStatus `db:"status"`
-	IlCount  int16      `db:"il_count"`
 }
 
 type Slot struct {
@@ -111,8 +110,6 @@ type Slot struct {
 	EthBidValue           uint64        `db:"eth_bid_value"`           // Bid value in Gwei (0 for self-builds and pre-gloas blocks)
 	BuilderPaymentWeight  uint64        `db:"builder_payment_weight"`  // Gloas: same-slot attester balance backing the builder payment quorum (Gwei); 0 pre-gloas
 	BuilderPaymentPercent float32       `db:"builder_payment_percent"` // Gloas: BuilderPaymentWeight as % of the per-slot quorum base (total active balance / slots-per-epoch)
-	IlCount               int16         `db:"il_count"`                // EIP-7805: number of inclusion lists published in this slot
-	IlUnsatisfied         int16         `db:"il_unsatisfied"`          // EIP-7805: transactions of the previous slot's inclusion lists this block's payload left unsatisfied; -1 if not evaluated
 	ProofCount            int16         `db:"proof_count"`             // EIP-8025: number of execution proofs collected for this block
 }
 
@@ -267,26 +264,18 @@ type UnfinalizedDuty struct {
 }
 
 // UnfinalizedMetadataKind identifies what an unfinalized_metadata row holds.
+// Kinds 1, 3, and 4 are retired.
 type UnfinalizedMetadataKind uint8
 
 const (
-	// UnfinalizedMetadataInclusionList is one inclusion list with its gossip
-	// observations; key = validator index (8 bytes) + signature.
-	UnfinalizedMetadataInclusionList UnfinalizedMetadataKind = 1
 	// UnfinalizedMetadataExecutionProof is one execution proof; key = block
 	// root + proof type.
 	UnfinalizedMetadataExecutionProof UnfinalizedMetadataKind = 2
-	// UnfinalizedMetadataInclusionListEval is the evaluation of the slot's
-	// inclusion lists against one block of the following slot; key = block root.
-	UnfinalizedMetadataInclusionListEval UnfinalizedMetadataKind = 3
-	// UnfinalizedMetadataSlotListCount is the inclusion list count of a slot
-	// without a block, which has no block metadata to carry it; key empty.
-	UnfinalizedMetadataSlotListCount UnfinalizedMetadataKind = 4
 )
 
 // UnfinalizedMetadata is the crash copy of one item of the slot metadata
-// (inclusion lists, execution proofs) while the item's slot is still being
-// collected, and the store of the items where no blockdb takes them over.
+// (execution proofs) while the item's slot is still being collected, and the
+// store of the items where no blockdb takes them over.
 type UnfinalizedMetadata struct {
 	Slot uint64                  `db:"slot"`
 	Kind UnfinalizedMetadataKind `db:"kind"`
@@ -294,9 +283,9 @@ type UnfinalizedMetadata struct {
 	Data []byte                  `db:"data"`
 }
 
-// MetadataUnknown is the index value of a block whose slot metadata (inclusion
-// list count, verdict, execution proof count) the writer cannot know: a block
-// rebuilt by the synchronizer. The slots upsert keeps the stored value for it.
+// MetadataUnknown is the index value of a block whose slot metadata (execution
+// proof count) the writer cannot know: a block rebuilt by the synchronizer.
+// The slots upsert keeps the stored value for it.
 const MetadataUnknown int16 = -2
 
 type Blob struct {

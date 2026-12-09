@@ -558,15 +558,6 @@ func (cs *ChainState) IsEip7732Enabled(epoch phase0.Epoch) bool {
 	return cs.specs.GloasForkEpoch != nil && phase0.Epoch(*cs.specs.GloasForkEpoch) <= epoch
 }
 
-func (cs *ChainState) IsEip7805Enabled(epoch phase0.Epoch) bool {
-	if cs.specs == nil {
-		return false
-	}
-
-	return cs.specs.InclusionListCommitteeSize > 0 &&
-		cs.specs.Eip7805ForkEpoch != nil && phase0.Epoch(*cs.specs.Eip7805ForkEpoch) <= epoch
-}
-
 func (cs *ChainState) IsFuluEnabled(epoch phase0.Epoch) bool {
 	if cs.specs == nil {
 		return false
@@ -624,8 +615,6 @@ func (cs *ChainState) GetActivationChurnLimit(epoch phase0.Epoch, totalActiveBal
 		churn = cs.specs.MaxPerEpochActivationChurnLimitGloas
 	}
 
-	churn = cs.scaleChurnToSlotDuration(epoch, churn)
-
 	return churn - churn%cs.specs.EffectiveBalanceIncrement
 }
 
@@ -649,8 +638,6 @@ func (cs *ChainState) GetExitChurnLimit(epoch phase0.Epoch, totalActiveBalance u
 		churn = cs.specs.MinPerEpochChurnLimitElectra
 	}
 
-	churn = cs.scaleChurnToSlotDuration(epoch, churn)
-
 	return churn - churn%cs.specs.EffectiveBalanceIncrement
 }
 
@@ -669,23 +656,10 @@ func (cs *ChainState) GetConsolidationChurnLimit(epoch phase0.Epoch, totalActive
 	}
 
 	if cs.IsEip7732Enabled(epoch) && cs.specs.ConsolidationChurnLimitQuotient > 0 {
-		churnLimit := cs.scaleChurnToSlotDuration(epoch, totalActiveBalance/cs.specs.ConsolidationChurnLimitQuotient)
+		churnLimit := totalActiveBalance / cs.specs.ConsolidationChurnLimitQuotient
 
 		return churnLimit - (churnLimit % cs.specs.EffectiveBalanceIncrement)
 	}
 
 	return cs.GetBalanceChurnLimit(totalActiveBalance) - cs.GetActivationExitChurnLimit(totalActiveBalance)
-}
-
-// scaleChurnToSlotDuration scales a per-epoch churn by the slot duration at the
-// given epoch relative to the genesis slot duration (Heze, EIP-8198).
-func (cs *ChainState) scaleChurnToSlotDuration(epoch phase0.Epoch, churn uint64) uint64 {
-	genesisDurationMs := cs.specs.SlotDurationMs
-	durationMs := cs.specs.GetSlotDurationMs(epoch)
-
-	if genesisDurationMs == 0 || durationMs == genesisDurationMs {
-		return churn
-	}
-
-	return churn * durationMs / genesisDurationMs
 }
