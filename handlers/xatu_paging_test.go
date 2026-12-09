@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	xch "github.com/ethpandaops/xatu/pkg/proto/clickhouse"
+	xch "github.com/ethpandaops/xatu/v2/pkg/proto/clickhouse"
 )
 
 // The paged readers assume a page token is a row offset and that requesting
