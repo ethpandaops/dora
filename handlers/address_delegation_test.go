@@ -2,11 +2,14 @@ package handlers
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 )
 
 func TestParseDelegationCode(t *testing.T) {
@@ -58,30 +61,105 @@ func TestParseDelegationCode(t *testing.T) {
 	}
 }
 
-func TestShouldProbeAddressCode(t *testing.T) {
-	tests := []struct {
-		name    string
-		account *dbtypes.ElAccount
-		tabView string
-		want    bool
-	}{
-		{"plain EOA transactions tab", &dbtypes.ElAccount{ID: 1, IsContract: false}, "transactions", false},
-		{"plain EOA erc20 tab", &dbtypes.ElAccount{ID: 1, IsContract: false}, "erc20", false},
-		{"unknown address transactions tab", &dbtypes.ElAccount{ID: 0, IsContract: false}, "transactions", false},
-		{"nil account transactions tab", nil, "transactions", false},
-		{"contract account transactions tab", &dbtypes.ElAccount{ID: 2, IsContract: true}, "transactions", true},
-		{"contract account contract tab", &dbtypes.ElAccount{ID: 2, IsContract: true}, "contract", true},
-		{"plain EOA explicit contract tab", &dbtypes.ElAccount{ID: 1, IsContract: false}, "contract", true},
-		{"nil account explicit contract tab", nil, "contract", true},
-	}
+func TestProbeAddressCode(t *testing.T) {
+	eoaAddr := common.HexToAddress("0x1111111111111111111111111111111111111111")
+	targetAddr := common.HexToAddress("0xabcdef0123456789abcdef0123456789abcdef01")
+	code7851 := append([]byte{0xef, 0x01, 0x01}, targetAddr.Bytes()...)
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := shouldProbeAddressCode(tc.account, tc.tabView); got != tc.want {
-				t.Fatalf("shouldProbeAddressCode(%+v, %q) = %v, want %v", tc.account, tc.tabView, got, tc.want)
+	t.Run("probes delegated EOA on default tab and caches across non-contract tabs", func(t *testing.T) {
+		cache := expirable.NewLRU[common.Address, addressDelegationStatus](16, nil, time.Minute)
+		calls := 0
+		fetch := func(_ context.Context, _ common.Address) ([]byte, error) {
+			calls++
+			return code7851, nil
+		}
+
+		// First load on default transactions tab (even when DB IsContract=false).
+		status, code, fetched := probeAddressCode(context.Background(), cache, eoaAddr, "transactions", fetch)
+		if calls != 1 || !fetched || !bytes.Equal(code, code7851) {
+			t.Fatalf("first probe: calls=%d fetched=%v code=%x", calls, fetched, code)
+		}
+		pd := &models.AddressPageData{IsContract: false}
+		applyDelegationStatus(pd, status)
+		if !pd.IsDelegated || !pd.DelegationEcdsaRetired || !pd.IsContract || !bytes.Equal(pd.DelegationTarget, targetAddr.Bytes()) {
+			t.Fatalf("unexpected pageData after delegation probe: %+v", pd)
+		}
+
+		// Mutating pageData.DelegationTarget must not corrupt the cached entry.
+		pd.DelegationTarget[0] ^= 0xff
+
+		// Subsequent non-contract tab reuses cached delegation status without RPC.
+		status2, code2, fetched2 := probeAddressCode(context.Background(), cache, eoaAddr, "erc20", fetch)
+		if calls != 1 || fetched2 || code2 != nil {
+			t.Fatalf("cached probe: calls=%d fetched=%v code=%x", calls, fetched2, code2)
+		}
+		pd2 := &models.AddressPageData{IsContract: false}
+		applyDelegationStatus(pd2, status2)
+		if !pd2.IsDelegated || !pd2.DelegationEcdsaRetired || !bytes.Equal(pd2.DelegationTarget, targetAddr.Bytes()) {
+			t.Fatalf("unexpected pageData from cache: %+v", pd2)
+		}
+
+		// Contract tab bypasses short-circuit to fetch full live bytecode.
+		status3, code3, fetched3 := probeAddressCode(context.Background(), cache, eoaAddr, "contract", fetch)
+		if calls != 2 || !fetched3 || !bytes.Equal(code3, code7851) || !status3.isDelegated {
+			t.Fatalf("contract tab probe: calls=%d fetched=%v code=%x status=%+v", calls, fetched3, code3, status3)
+		}
+	})
+
+	t.Run("plain EOA negative result is cached across non-contract tabs", func(t *testing.T) {
+		cache := expirable.NewLRU[common.Address, addressDelegationStatus](16, nil, time.Minute)
+		calls := 0
+		fetch := func(_ context.Context, _ common.Address) ([]byte, error) {
+			calls++
+			return nil, nil
+		}
+
+		status, _, fetched := probeAddressCode(context.Background(), cache, eoaAddr, "transactions", fetch)
+		if calls != 1 || !fetched || status.isDelegated {
+			t.Fatalf("first plain EOA probe: calls=%d fetched=%v status=%+v", calls, fetched, status)
+		}
+
+		status2, _, fetched2 := probeAddressCode(context.Background(), cache, eoaAddr, "nft", fetch)
+		if calls != 1 || fetched2 || status2.isDelegated {
+			t.Fatalf("cached plain EOA probe: calls=%d fetched=%v status=%+v", calls, fetched2, status2)
+		}
+	})
+
+	t.Run("RPC error is not cached", func(t *testing.T) {
+		cache := expirable.NewLRU[common.Address, addressDelegationStatus](16, nil, time.Minute)
+		calls := 0
+		fetch := func(_ context.Context, _ common.Address) ([]byte, error) {
+			calls++
+			if calls == 1 {
+				return nil, errors.New("rpc timeout")
 			}
-		})
-	}
+			return code7851, nil
+		}
+
+		status, _, fetched := probeAddressCode(context.Background(), cache, eoaAddr, "transactions", fetch)
+		if calls != 1 || fetched || status.isDelegated {
+			t.Fatalf("failed probe: calls=%d fetched=%v status=%+v", calls, fetched, status)
+		}
+
+		status2, _, fetched2 := probeAddressCode(context.Background(), cache, eoaAddr, "transactions", fetch)
+		if calls != 2 || !fetched2 || !status2.isDelegated {
+			t.Fatalf("retry after error: calls=%d fetched=%v status=%+v", calls, fetched2, status2)
+		}
+	})
+
+	t.Run("nil fetcher degrades cleanly and still serves cached status", func(t *testing.T) {
+		cache := expirable.NewLRU[common.Address, addressDelegationStatus](16, nil, time.Minute)
+		status, code, fetched := probeAddressCode(context.Background(), cache, eoaAddr, "transactions", nil)
+		if fetched || code != nil || status.isDelegated {
+			t.Fatalf("nil fetcher miss: fetched=%v code=%x status=%+v", fetched, code, status)
+		}
+
+		cache.Add(eoaAddr, delegationStatusFromCode(code7851))
+		status2, _, fetched2 := probeAddressCode(context.Background(), cache, eoaAddr, "transactions", nil)
+		if fetched2 || !status2.isDelegated || !status2.ecdsaDisabled {
+			t.Fatalf("nil fetcher cache hit: fetched=%v status=%+v", fetched2, status2)
+		}
+	})
 }
 
 func TestApplyDelegationCode(t *testing.T) {

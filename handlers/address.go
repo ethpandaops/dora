@@ -16,6 +16,7 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -177,31 +178,29 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		DataRange:  getElDataRangeInfo(),
 	}
 
-	// Probe live bytecode via EL RPC only when the account is already marked as
-	// having code in the DB (deployed contract or indexed delegated account) or
-	// when the Contract tab is explicitly requested. Plain EOAs skip the live
-	// eth_getCode call so normal /address/{addr} page loads never block on EL RPC.
-	var fetchedCode []byte
-	var codeFetched bool
+	// Probe live bytecode via EL RPC to detect EIP-7702 (0xef0100) and EIP-7851
+	// (0xef0101, ECDSA deactivated) delegation indicators even for EOAs whose
+	// el_accounts row was indexed with is_contract=false before they delegated.
+	// Delegation status is cached per address across tabs and pagination; the
+	// Contract tab always fetches live bytecode so full runtime code is shown.
+	var fetchCode func(context.Context, common.Address) ([]byte, error)
 	var contractRpcUnavailable bool
-	if shouldProbeAddressCode(account, tabView) {
-		codeTimeout := 2 * time.Second
-		if tabView == "contract" {
-			codeTimeout = 10 * time.Second
+	if ethClient := getReadyEthClient(); ethClient != nil {
+		fetchCode = func(codeCtx context.Context, addr common.Address) ([]byte, error) {
+			return ethClient.CodeAt(codeCtx, addr, nil)
 		}
-		if ethClient := getReadyEthClient(); ethClient != nil {
-			codeCtx, cancel := context.WithTimeout(ctx, codeTimeout)
-			code, err := ethClient.CodeAt(codeCtx, common.BytesToAddress(account.Address), nil)
-			cancel()
-			if err == nil {
-				fetchedCode = code
-				codeFetched = true
-				applyDelegationCode(pageData, code)
-			}
-		} else if tabView == "contract" {
-			contractRpcUnavailable = true
-		}
+	} else if tabView == "contract" {
+		contractRpcUnavailable = true
 	}
+
+	delegationStatus, fetchedCode, codeFetched := probeAddressCode(
+		ctx,
+		addressDelegationCache,
+		common.BytesToAddress(account.Address),
+		tabView,
+		fetchCode,
+	)
+	applyDelegationStatus(pageData, delegationStatus)
 
 	// If this address is a detected token contract, surface a link to its token page.
 	if token, err := db.GetElTokenByContract(ctx, addressBytes); err == nil && token != nil {
@@ -401,7 +400,23 @@ var (
 	eip7851DelegationPrefix = []byte{0xef, 0x01, 0x01}
 )
 
-const delegationCodeLength = 3 + common.AddressLength
+const (
+	delegationCodeLength       = 3 + common.AddressLength
+	addressDelegationCacheSize = 4096
+	addressDelegationCacheTTL  = 2 * time.Minute
+)
+
+type addressDelegationStatus struct {
+	isDelegated   bool
+	target        []byte
+	ecdsaDisabled bool
+}
+
+var addressDelegationCache = expirable.NewLRU[common.Address, addressDelegationStatus](
+	addressDelegationCacheSize,
+	nil,
+	addressDelegationCacheTTL,
+)
 
 // parseDelegationCode inspects deployed bytecode and detects EIP-7702
 // (0xef0100 || target) and EIP-7851 (0xef0101 || target, ECDSA disabled)
@@ -421,22 +436,74 @@ func parseDelegationCode(code []byte) (target []byte, ecdsaDisabled bool, ok boo
 	}
 }
 
-// shouldProbeAddressCode reports whether buildAddressPageData should query
-// live EL bytecode via eth_getCode. Plain EOAs (IsContract=false on non-contract
-// tabs) skip the live RPC so normal address page loads stay DB-only.
-func shouldProbeAddressCode(account *dbtypes.ElAccount, tabView string) bool {
-	return (account != nil && account.IsContract) || tabView == "contract"
+func delegationStatusFromCode(code []byte) addressDelegationStatus {
+	target, ecdsaDisabled, ok := parseDelegationCode(code)
+	if !ok {
+		return addressDelegationStatus{}
+	}
+	return addressDelegationStatus{
+		isDelegated:   true,
+		target:        target,
+		ecdsaDisabled: ecdsaDisabled,
+	}
+}
+
+// probeAddressCode returns the EIP-7702/7851 delegation status for address and,
+// when live bytecode was fetched via eth_getCode, the raw bytecode. Non-contract
+// tabs reuse the per-address TTL cache so tab switches and pagination do not
+// repeat EL RPC calls; the contract tab always fetches live bytecode and
+// refreshes the cached delegation status.
+func probeAddressCode(
+	ctx context.Context,
+	cache *expirable.LRU[common.Address, addressDelegationStatus],
+	address common.Address,
+	tabView string,
+	fetchCode func(ctx context.Context, addr common.Address) ([]byte, error),
+) (addressDelegationStatus, []byte, bool) {
+	if tabView != "contract" && cache != nil {
+		if cached, ok := cache.Get(address); ok {
+			return cached, nil, false
+		}
+	}
+
+	if fetchCode == nil {
+		return addressDelegationStatus{}, nil, false
+	}
+
+	codeTimeout := 2 * time.Second
+	if tabView == "contract" {
+		codeTimeout = 10 * time.Second
+	}
+
+	codeCtx, cancel := context.WithTimeout(ctx, codeTimeout)
+	code, err := fetchCode(codeCtx, address)
+	cancel()
+	if err != nil {
+		return addressDelegationStatus{}, nil, false
+	}
+
+	status := delegationStatusFromCode(code)
+	if cache != nil {
+		cache.Add(address, status)
+	}
+	return status, code, true
+}
+
+// applyDelegationStatus populates delegation fields on pageData when status
+// carries an EIP-7702 (0xef0100) or EIP-7851 (0xef0101) delegation designator.
+func applyDelegationStatus(pageData *models.AddressPageData, status addressDelegationStatus) {
+	if status.isDelegated {
+		pageData.IsDelegated = true
+		pageData.DelegationTarget = append([]byte(nil), status.target...)
+		pageData.DelegationEcdsaRetired = status.ecdsaDisabled
+		pageData.IsContract = true
+	}
 }
 
 // applyDelegationCode populates delegation fields on pageData when code is an
 // EIP-7702 (0xef0100) or EIP-7851 (0xef0101) delegation designator.
 func applyDelegationCode(pageData *models.AddressPageData, code []byte) {
-	if target, ecdsaDisabled, ok := parseDelegationCode(code); ok {
-		pageData.IsDelegated = true
-		pageData.DelegationTarget = target
-		pageData.DelegationEcdsaRetired = ecdsaDisabled
-		pageData.IsContract = true
-	}
+	applyDelegationStatus(pageData, delegationStatusFromCode(code))
 }
 
 // parseAccountDirection maps the "dir" query value to a direction constant.

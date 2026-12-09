@@ -2,10 +2,14 @@ package handlers
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethpandaops/dora/templates"
+	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/spamoor/txtypes"
 	"github.com/holiman/uint256"
 )
@@ -137,4 +141,87 @@ func TestProofFramesAreDecoded(t *testing.T) {
 		t.Fatalf("keyed 8141+8250 envelope: extensions=%q nonceIsAccount=%v nonceKeys=%+v",
 			keyedPage.FrameExtensions, keyedPage.NonceIsAccount, keyedPage.NonceKeys)
 	}
+}
+
+func TestTransactionNonceRowGuardsEmptyNonceKeys(t *testing.T) {
+	if utils.Config == nil {
+		utils.Config = &types.Config{}
+	}
+
+	tmpl := templates.GetTemplate(
+		"transaction/transaction.html",
+		"transaction/events.html",
+		"transaction/statechanges.html",
+		"transaction/transfers.html",
+		"transaction/internaltxs.html",
+		"transaction/authorizations.html",
+		"transaction/blobs.html",
+		"transaction/frames.html",
+		"transaction/signatures.html",
+	)
+
+	t.Run("frame tx without envelope omits dangling nonce keys text", func(t *testing.T) {
+		page := &models.TransactionPageData{
+			TxHash:         make([]byte, 32),
+			ViewMode:       models.TxViewModeFull,
+			TabView:        "overview",
+			IsFrameTx:      true,
+			Nonce:          42,
+			NonceIsAccount: false,
+			NonceKeys:      nil,
+			Frames: []*models.TransactionPageDataFrame{
+				{Index: 0, ModeName: "Verify"},
+			},
+		}
+
+		var overviewBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&overviewBuf, "page", page); err != nil {
+			t.Fatalf("render transaction page: %v", err)
+		}
+		if strings.Contains(overviewBuf.String(), "in nonce key") {
+			t.Fatalf("unexpected dangling nonce-key suffix when NonceKeys is empty")
+		}
+
+		var framesBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&framesBuf, "frames", page); err != nil {
+			t.Fatalf("render frames tab: %v", err)
+		}
+		if strings.Contains(framesBuf.String(), "0 keys") {
+			t.Fatalf("unexpected 0 keys stat in frames tab when NonceKeys is empty")
+		}
+	})
+
+	t.Run("frame tx with keyed nonces renders nonce key summary", func(t *testing.T) {
+		page := &models.TransactionPageData{
+			TxHash:         make([]byte, 32),
+			ViewMode:       models.TxViewModeFull,
+			TabView:        "overview",
+			IsFrameTx:      true,
+			Nonce:          7,
+			NonceIsAccount: false,
+			NonceKeys: []*models.TransactionPageDataNonceKey{
+				{Index: 0, Key: "0x7", Short: "0x7"},
+			},
+			Frames: []*models.TransactionPageDataFrame{
+				{Index: 0, ModeName: "Verify"},
+			},
+		}
+
+		var overviewBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&overviewBuf, "page", page); err != nil {
+			t.Fatalf("render transaction page: %v", err)
+		}
+		html := overviewBuf.String()
+		if !strings.Contains(html, "in nonce key") || !strings.Contains(html, "0x7") {
+			t.Fatalf("expected keyed nonce suffix with 0x7 in rendered overview")
+		}
+
+		var framesBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&framesBuf, "frames", page); err != nil {
+			t.Fatalf("render frames tab: %v", err)
+		}
+		if !strings.Contains(framesBuf.String(), "1 key") {
+			t.Fatalf("expected 1 key stat in frames tab")
+		}
+	})
 }

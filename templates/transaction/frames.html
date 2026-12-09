@@ -250,7 +250,7 @@
           <span class="frm-stat-value">{{ formatEthAddressShortLink .PayerAddr false 5 }}</span>
         </div>
         {{ end }}
-        {{ if not .NonceIsAccount }}
+        {{ if and (not .NonceIsAccount) (gt (len .NonceKeys) 0) }}
         <div class="frm-stat">
           <span class="frm-stat-label" data-bs-toggle="tooltip" data-bs-placement="top" title="EIP-8250. The transaction is sequenced against the keys it selects rather than the sender's account nonce, so it does not queue behind the sender's other transactions. Every selected key had to be at this sequence, and inclusion moved all of them on together.">Nonce keys</span>
           <span class="frm-stat-value">{{ len .NonceKeys }} key{{ if ne (len .NonceKeys) 1 }}s{{ end }} <span class="text-muted">{{ if .NonceSingleUse }}single use{{ else }}at sequence {{ formatAddCommas .Nonce }}{{ end }}</span></span>
