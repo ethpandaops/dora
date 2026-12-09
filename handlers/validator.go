@@ -213,6 +213,9 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 		pageData.ShowWithdrawAddress = true
 		pageData.WithdrawAddress = validator.Validator.WithdrawalCredentials[12:]
 	}
+	if pqData, ok := services.GlobalBeaconService.GetValidatorPQRegistration(validator.Index); ok {
+		pageData.PQData = pqData[:]
+	}
 
 	// Build the lifecycle timeline (Deposited -> Pending -> Active -> Exited). Post-Electra
 	// deposits are gated by the pending-deposit queue, so the Deposited stage tracks whether

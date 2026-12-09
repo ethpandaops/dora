@@ -2163,6 +2163,8 @@ definitions:
         type: boolean
       name:
         type: string
+      pq_data:
+        type: string
       pubkey:
         type: string
       slashed:
@@ -2279,14 +2281,6 @@ definitions:
     properties:
       base_fee:
         type: integer
-      bid_acknowledged:
-        description: |-
-          BidAcknowledged holds, per committee member, whether the block's
-          execution payload bid acknowledges a list of the member
-          (inclusion_list_bits). Nil if the bid is not available.
-        items:
-          type: boolean
-        type: array
       block_hash:
         type: string
       block_number:

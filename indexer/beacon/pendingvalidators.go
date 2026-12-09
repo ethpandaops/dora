@@ -97,6 +97,9 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		if onboardedAsBuilder {
 			continue // builder deposit onboarded as a builder at the Gloas fork; never a validator
 		}
+		if in.hezeForkEpoch != nil && processingEpoch >= *in.hezeForkEpoch && isBLSWithdrawalCredential(deposit.WithdrawalCredentials) {
+			continue // EIP-8365: Heze+ drops new-validator deposits with 0x00 BLS withdrawal credentials
+		}
 
 		created[deposit.Pubkey] = struct{}{}
 		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch))
@@ -114,6 +117,7 @@ type pendingProjectionInput struct {
 	depositBalanceToConsume    phase0.Gwei
 	maxPendingDepositsPerEpoch uint64
 	gloasForkEpoch             *phase0.Epoch                          // nil if no Gloas fork is scheduled
+	hezeForkEpoch              *phase0.Epoch                          // nil if no Heze fork is scheduled
 	churnLimit                 func(totalActiveBalance uint64) uint64 // per-epoch churn budget deposits consume at currentEpoch
 }
 
@@ -135,6 +139,12 @@ func IsProjectedValidator(v *all.Validator) bool {
 // builder prefix (0xB0).
 func isBuilderWithdrawalCredential(wc []byte) bool {
 	return len(wc) > 0 && wc[0] == 0xB0
+}
+
+// isBLSWithdrawalCredential reports whether the credentials use the legacy BLS
+// withdrawal prefix (0x00), which Heze (EIP-8365) rejects for new validators.
+func isBLSWithdrawalCredential(wc []byte) bool {
+	return len(wc) > 0 && wc[0] == 0x00
 }
 
 // depositProcessingEstimator estimates the epoch at which each pending deposit is

@@ -458,6 +458,7 @@ type SlotPageBuilderPQRegistrationRequest struct {
 	PQData            []byte `json:"pq_data" ssz-size:"32"`
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
+	BuilderName       string `json:"builder_name"`
 	IsInactiveBuilder bool   `json:"is_inactive_builder"` // pubkey is a known builder but its index was reused
 }
 

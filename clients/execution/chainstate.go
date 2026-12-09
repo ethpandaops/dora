@@ -15,12 +15,14 @@ import (
 )
 
 var DefaultSystemContractAddresses = map[string]common.Address{
-	rpc.ConsolidationRequestContract:  common.HexToAddress("0x0000BBdDc7CE488642fb579F8B00f3a590007251"),
-	rpc.WithdrawalRequestContract:     common.HexToAddress("0x00000961Ef480Eb55e80D19ad83579A64c007002"),
-	rpc.BuilderDepositRequestContract: common.HexToAddress("0x0000bFF46984e3725691FA540a8C7589300D8282"),
-	rpc.BuilderExitRequestContract:    common.HexToAddress("0x000064D678505ad48F8cCb093BC65613800E8282"),
-	rpc.BeaconRootsContract:           common.HexToAddress("0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02"),
-	rpc.HistoryStorageContract:        common.HexToAddress("0x0000F90827F1C53a10cb7A02335B175320002935"),
+	rpc.ConsolidationRequestContract:           common.HexToAddress("0x0000BBdDc7CE488642fb579F8B00f3a590007251"),
+	rpc.WithdrawalRequestContract:              common.HexToAddress("0x00000961Ef480Eb55e80D19ad83579A64c007002"),
+	rpc.BuilderDepositRequestContract:          common.HexToAddress("0x0000bFF46984e3725691FA540a8C7589300D8282"),
+	rpc.BuilderExitRequestContract:             common.HexToAddress("0x000064D678505ad48F8cCb093BC65613800E8282"),
+	rpc.ValidatorPQRegistrationRequestContract: common.HexToAddress("0x0000cb477fcdafce22307a89f990bff8f87795aa"),
+	rpc.BuilderPQRegistrationRequestContract:   common.HexToAddress("0x000018973c6addcd2abdde521f97bc7bc5f4b9a3"),
+	rpc.BeaconRootsContract:                    common.HexToAddress("0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02"),
+	rpc.HistoryStorageContract:                 common.HexToAddress("0x0000F90827F1C53a10cb7A02335B175320002935"),
 }
 
 type ChainState struct {

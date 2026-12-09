@@ -153,8 +153,9 @@ func testHezeState(version spec.DataVersion, slot phase0.Slot, specs *consensus.
 		PreviousJustifiedCheckpoint:  &phase0.Checkpoint{},
 		CurrentJustifiedCheckpoint:   &phase0.Checkpoint{},
 		FinalizedCheckpoint:          &phase0.Checkpoint{Epoch: 1},
-		CurrentSyncCommittee:         &altair.SyncCommittee{},
-		NextSyncCommittee:            &altair.SyncCommittee{},
+		JustificationBits:            []byte{0},
+		CurrentSyncCommittee:         &altair.SyncCommittee{Pubkeys: make([]phase0.BLSPubKey, 32)},
+		NextSyncCommittee:            &altair.SyncCommittee{Pubkeys: make([]phase0.BLSPubKey, 32)},
 		LatestBlockHeader:            &phase0.BeaconBlockHeader{Slot: slot},
 		ProposerLookahead:            make([]phase0.ValidatorIndex, (specs.MinSeedLookahead+1)*specs.SlotsPerEpoch),
 		Builders:                     builders,
@@ -215,6 +216,33 @@ func TestUpgradeToHezeDropsEth1AndInitializesPQRegistrations(t *testing.T) {
 	}
 	if state.BuilderPQRegistrations == nil || len(state.BuilderPQRegistrations) != 0 {
 		t.Fatalf("BuilderPQRegistrations not initialized empty")
+	}
+
+	// Verify SSZ encoding, round-trip decoding, and HashTreeRoot of the upgraded Heze state.
+	raw, err := ds.MarshalSSZ(state)
+	if err != nil {
+		t.Fatalf("MarshalSSZ upgraded Heze state: %v", err)
+	}
+	if len(raw) == 0 {
+		t.Fatalf("MarshalSSZ returned empty bytes")
+	}
+	root, err := ds.HashTreeRoot(state)
+	if err != nil {
+		t.Fatalf("HashTreeRoot upgraded Heze state: %v", err)
+	}
+	if root == ([32]byte{}) {
+		t.Fatalf("HashTreeRoot returned zero root")
+	}
+	roundTrip := &all.BeaconState{Version: spec.DataVersionHeze}
+	if err := ds.UnmarshalSSZ(roundTrip, raw); err != nil {
+		t.Fatalf("UnmarshalSSZ upgraded Heze state: %v", err)
+	}
+	roundTripRoot, err := ds.HashTreeRoot(roundTrip)
+	if err != nil {
+		t.Fatalf("HashTreeRoot round-trip Heze state: %v", err)
+	}
+	if roundTripRoot != root {
+		t.Fatalf("round-trip HTR mismatch: got %x, want %x", roundTripRoot, root)
 	}
 }
 
@@ -585,5 +613,67 @@ func TestHezePQRegistrationEdgeCases(t *testing.T) {
 	if len(gloasState.ValidatorPQRegistrations) != 1 || len(gloasState.BuilderPQRegistrations) != 1 {
 		t.Fatalf("Gloas state should ignore PQ registration requests and removals: val=%d bld=%d",
 			len(gloasState.ValidatorPQRegistrations), len(gloasState.BuilderPQRegistrations))
+	}
+}
+
+func TestHezeApplyExecutionRequestsBatchPQUpdatesAndConflicts(t *testing.T) {
+	specs := testHezeSpecs(1)
+	ds := dynssz.GetGlobalDynSsz()
+	st := NewStateTransition(specs, ds)
+
+	state := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+	state.Fork.CurrentVersion = specs.HezeForkVersion
+	state.Fork.Epoch = 1
+
+	var pqA1, pqA2, pqAConflict, pqB, pqC [64]byte
+	pqA1[0], pqA1[32] = 0x11, 0x01
+	pqA2[0], pqA2[32] = 0x11, 0x02 // same first 32 bytes as pqA1
+	pqAConflict[0], pqAConflict[32] = 0x11, 0x99
+	pqB[0], pqB[32] = 0x22, 0x01
+	pqC[0], pqC[32] = 0x33, 0x01
+
+	s, err := st.newAccessor(state)
+	if err != nil {
+		t.Fatalf("newAccessor: %v", err)
+	}
+
+	// Single block batch exercising O(1) index maintenance across multiple requests:
+	// 1. Validator 0 registers pqA1
+	// 2. Validator 0 self-updates suffix to pqA2 (same prefix 0x11)
+	// 3. Validator 1 conflicts with validator 0's prefix 0x11 -> rejected
+	// 4. Validator 0 rotates to new prefix pqB (0x22), freeing prefix 0x11
+	// 5. Validator 1 now claims freed prefix 0x11 (pqAConflict) -> accepted
+	// 6. Validator 3 tries to conflict with validator 0's new prefix 0x22 -> rejected
+	// 7. Validator 3 registers fresh prefix pqC (0x33) -> accepted
+	applyExecutionRequests(s, &all.ExecutionRequests{
+		Version: spec.DataVersionHeze,
+		ValidatorPQRegistrations: []*heze.ValidatorPQRegistrationRequest{
+			{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqA1},
+			{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqA2},
+			{SourceAddress: bellatrix.ExecutionAddress{0xbb}, ValidatorPubkey: phase0.BLSPubKey{0x02}, PQData: pqAConflict},
+			{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqB},
+			{SourceAddress: bellatrix.ExecutionAddress{0xbb}, ValidatorPubkey: phase0.BLSPubKey{0x02}, PQData: pqAConflict},
+			{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqB},
+			{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqC},
+		},
+	})
+
+	if len(state.ValidatorPQRegistrations) != 3 {
+		t.Fatalf("got %d registrations, want 3: %+v", len(state.ValidatorPQRegistrations), state.ValidatorPQRegistrations)
+	}
+	want := []struct {
+		idx  phase0.ValidatorIndex
+		data [64]byte
+	}{
+		{0, pqB},
+		{1, pqAConflict},
+		{3, pqC},
+	}
+	for i, w := range want {
+		got := state.ValidatorPQRegistrations[i]
+		if got.ValidatorIndex != w.idx || got.PQData != w.data {
+			t.Fatalf("reg[%d] = (idx=%d, prefix=%x), want (idx=%d, prefix=%x)",
+				i, got.ValidatorIndex, got.PQData[:4], w.idx, w.data[:4])
+		}
 	}
 }

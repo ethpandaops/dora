@@ -98,15 +98,9 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 
 	if s.Version >= spec.DataVersionHeze {
 		if len(requests.ValidatorPQRegistrations) > 0 {
-			pubkeyToIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
-			for i, validator := range s.Validators {
-				pk := phase0.BLSPubKey(validator.PublicKey)
-				if _, exists := pubkeyToIndex[pk]; !exists {
-					pubkeyToIndex[pk] = phase0.ValidatorIndex(i)
-				}
-			}
+			pqIdx := newValidatorPQRegistrationIndex(s)
 			for _, reg := range requests.ValidatorPQRegistrations {
-				processValidatorPQRegistrationRequestWithMap(s, reg, pubkeyToIndex)
+				processValidatorPQRegistrationRequestWithIndex(s, reg, pqIdx)
 			}
 		}
 		for _, reg := range requests.BuilderPQRegistrations {
@@ -353,22 +347,59 @@ func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKe
 	s.BuilderPQRegistrations = filtered
 }
 
+// validatorPQRegistrationIndex caches O(1) lookups across a batch of validator
+// PQ registration requests within a single block so up to 1024 requests do not
+// scan s.Validators or s.ValidatorPQRegistrations linearly per request.
+type validatorPQRegistrationIndex struct {
+	pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex
+	prefixOwner   map[[32]byte]phase0.ValidatorIndex
+	regPos        map[phase0.ValidatorIndex]int
+}
+
+func newValidatorPQRegistrationIndex(s *stateAccessor) *validatorPQRegistrationIndex {
+	pubkeyToIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
+	for i, validator := range s.Validators {
+		pk := phase0.BLSPubKey(validator.PublicKey)
+		if _, exists := pubkeyToIndex[pk]; !exists {
+			pubkeyToIndex[pk] = phase0.ValidatorIndex(i)
+		}
+	}
+
+	prefixOwner := make(map[[32]byte]phase0.ValidatorIndex, len(s.ValidatorPQRegistrations))
+	regPos := make(map[phase0.ValidatorIndex]int, len(s.ValidatorPQRegistrations))
+	for i, reg := range s.ValidatorPQRegistrations {
+		if reg == nil {
+			continue
+		}
+		var prefix [32]byte
+		copy(prefix[:], reg.PQData[:32])
+		prefixOwner[prefix] = reg.ValidatorIndex
+		regPos[reg.ValidatorIndex] = i
+	}
+
+	return &validatorPQRegistrationIndex{
+		pubkeyToIndex: pubkeyToIndex,
+		prefixOwner:   prefixOwner,
+		regPos:        regPos,
+	}
+}
+
 // processValidatorPQRegistrationRequest implements process_validator_pq_registration_request
 // (Heze/EIP-8483, consensus-specs@5b3e7875).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
 func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
-	processValidatorPQRegistrationRequestWithMap(s, request, nil)
+	processValidatorPQRegistrationRequestWithIndex(s, request, nil)
 }
 
-func processValidatorPQRegistrationRequestWithMap(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest, pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex) {
+func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest, idx *validatorPQRegistrationIndex) {
 	if request == nil {
 		return
 	}
 
 	var validatorIndex *phase0.ValidatorIndex
-	if pubkeyToIndex != nil {
-		if idx, ok := pubkeyToIndex[request.ValidatorPubkey]; ok {
-			validatorIndex = &idx
+	if idx != nil {
+		if i, ok := idx.pubkeyToIndex[request.ValidatorPubkey]; ok {
+			validatorIndex = &i
 		}
 	} else {
 		validatorIndex = findValidatorByPubkeyInRegistry(s, request.ValidatorPubkey)
@@ -393,9 +424,45 @@ func processValidatorPQRegistrationRequestWithMap(s *stateAccessor, request *hez
 		return
 	}
 
+	if idx != nil {
+		var reqPrefix [32]byte
+		copy(reqPrefix[:], request.PQData[:32])
+
+		// Verify the first 32 bytes of the PQ data are not already registered by another validator.
+		if owner, exists := idx.prefixOwner[reqPrefix]; exists && owner != *validatorIndex {
+			return
+		}
+
+		// Overwrite an existing registration for this validator.
+		if pos, exists := idx.regPos[*validatorIndex]; exists {
+			var oldPrefix [32]byte
+			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:32])
+			if oldPrefix != reqPrefix && idx.prefixOwner[oldPrefix] == *validatorIndex {
+				delete(idx.prefixOwner, oldPrefix)
+			}
+			s.ValidatorPQRegistrations[pos].PQData = request.PQData
+			idx.prefixOwner[reqPrefix] = *validatorIndex
+			return
+		}
+
+		pos := len(s.ValidatorPQRegistrations)
+		s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
+			ValidatorIndex: *validatorIndex,
+			PQData:         request.PQData,
+		})
+		idx.regPos[*validatorIndex] = pos
+		idx.prefixOwner[reqPrefix] = *validatorIndex
+		return
+	}
+
 	// Verify the first 32 bytes of the PQ data are not already registered by another validator.
-	for _, reg := range s.ValidatorPQRegistrations {
-		if reg == nil || reg.ValidatorIndex == *validatorIndex {
+	existingPos := -1
+	for i, reg := range s.ValidatorPQRegistrations {
+		if reg == nil {
+			continue
+		}
+		if reg.ValidatorIndex == *validatorIndex {
+			existingPos = i
 			continue
 		}
 		if bytes.Equal(reg.PQData[:32], request.PQData[:32]) {
@@ -404,11 +471,9 @@ func processValidatorPQRegistrationRequestWithMap(s *stateAccessor, request *hez
 	}
 
 	// Overwrite an existing registration for this validator.
-	for _, reg := range s.ValidatorPQRegistrations {
-		if reg != nil && reg.ValidatorIndex == *validatorIndex {
-			reg.PQData = request.PQData
-			return
-		}
+	if existingPos >= 0 {
+		s.ValidatorPQRegistrations[existingPos].PQData = request.PQData
+		return
 	}
 
 	s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{

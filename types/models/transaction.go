@@ -158,10 +158,11 @@ type TransactionPageData struct {
 	// receipt being stored, leaves the frames without results.
 	FrameResultsMissing bool `json:"frame_results_missing"`
 
-	// FrameExtensions names which of EIP-8141's envelope extensions the payload used -
-	// EIP-8250's keyed nonces change the envelope's shape, so the transaction itself says
-	// which shape it is. FrameHasKeyedNonces is the structural question, as against
-	// NonceIsAccount, which asks whether the sequence is the sender's account nonce.
+	// FrameExtensions names which of EIP-8141's extensions the payload used (for example
+	// "8141" or "8141+8250"). Base EIP-8141 always uses the 7-field RLP envelope with an
+	// empty nonce_keys list; EIP-8250 populates nonce_keys. FrameHasKeyedNonces reports
+	// whether keyed nonces are used, as against NonceIsAccount, which asks whether the
+	// sequence is the sender's account nonce.
 	FrameExtensions     string `json:"frame_extensions"`
 	FrameHasKeyedNonces bool   `json:"frame_has_keyed_nonces"`
 

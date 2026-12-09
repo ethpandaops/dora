@@ -211,10 +211,10 @@ func getBlockExecutionExtraData(b *all.SignedBeaconBlock) ([]byte, error) {
 		return nil, errors.New("nil block body")
 	}
 
-	switch b.Version {
-	case spec.DataVersionPhase0, spec.DataVersionAltair:
+	switch {
+	case b.Version < spec.DataVersionBellatrix:
 		return nil, errors.New("no execution payload in pre-bellatrix block")
-	case spec.DataVersionGloas, spec.DataVersionHeze:
+	case b.Version >= spec.DataVersionGloas:
 		// Execution payload is delivered in a separate envelope.
 		return nil, nil
 	}

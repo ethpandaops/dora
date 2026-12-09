@@ -528,19 +528,20 @@ func (bs *ChainService) GetSystemContractAddress(systemContract string) common.A
 
 // GetSystemContractAddresses returns a map of all known system contract
 // addresses to their human-readable labels (with EIP tags). Includes
-// deposit, withdrawal request, consolidation request, beacon roots, and
-// block hash history contracts.
+// deposit, withdrawal request, consolidation request, builder request,
+// PQ registration request (EIP-8483), beacon roots, and block hash history contracts.
 func (bs *ChainService) GetSystemContractAddresses() map[common.Address]string {
-	result := make(map[common.Address]string, 5)
-
 	labels := map[string]string{
-		exerpc.WithdrawalRequestContract:     "Withdrawal Request (EIP-7002)",
-		exerpc.ConsolidationRequestContract:  "Consolidation Request (EIP-7251)",
-		exerpc.BeaconRootsContract:           "Beacon Roots (EIP-4788)",
-		exerpc.HistoryStorageContract:        "Block Hash History (EIP-2935)",
-		exerpc.BuilderDepositRequestContract: "Builder Deposit (EIP-8282)",
-		exerpc.BuilderExitRequestContract:    "Builder Exit (EIP-8282)",
+		exerpc.WithdrawalRequestContract:              "Withdrawal Request (EIP-7002)",
+		exerpc.ConsolidationRequestContract:           "Consolidation Request (EIP-7251)",
+		exerpc.BeaconRootsContract:                    "Beacon Roots (EIP-4788)",
+		exerpc.HistoryStorageContract:                 "Block Hash History (EIP-2935)",
+		exerpc.BuilderDepositRequestContract:          "Builder Deposit (EIP-8282)",
+		exerpc.BuilderExitRequestContract:             "Builder Exit (EIP-8282)",
+		exerpc.ValidatorPQRegistrationRequestContract: "Validator PQ Registration (EIP-8483)",
+		exerpc.BuilderPQRegistrationRequestContract:   "Builder PQ Registration (EIP-8483)",
 	}
+	result := make(map[common.Address]string, len(labels)+2)
 
 	execChainState := bs.GetExecutionChainState()
 	if execChainState != nil {

@@ -112,10 +112,6 @@ type SlotInclusionListTarget struct {
 	Lists []string `json:"lists"`
 	// Transactions holds the outcome per entry of SlotInclusionListsView.Transactions.
 	Transactions []*SlotInclusionListOutcome `json:"transactions"`
-	// BidAcknowledged holds, per committee member, whether the block's
-	// execution payload bid acknowledges a list of the member
-	// (inclusion_list_bits). Nil if the bid is not available.
-	BidAcknowledged []bool `json:"bid_acknowledged,omitempty"`
 }
 
 // SlotInclusionListOutcome is the outcome of one inclusion list transaction
@@ -221,9 +217,8 @@ func (bs *ChainService) getInclusionListCommittee(ctx context.Context, slot phas
 }
 
 // GetSlotInclusionListsView assembles the view of the inclusion lists
-// published in the given slot. Transaction details and the bid cross-check are
-// only resolved if withDetails is set; without it the stored raw transactions
-// and the target blocks are not loaded.
+// published in the given slot. Transaction details are only resolved if
+// withDetails is set; without it the stored raw transactions are not loaded.
 func (bs *ChainService) GetSlotInclusionListsView(ctx context.Context, slot phase0.Slot, withDetails bool) *SlotInclusionListsView {
 	chainState := bs.consensusPool.GetChainState()
 	specs := chainState.GetSpecs()

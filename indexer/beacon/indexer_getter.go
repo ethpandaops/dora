@@ -437,8 +437,9 @@ func (indexer *Indexer) GetValidatorInclusionDistances(lookbackEpochs phase0.Epo
 	return indexer.validatorActivity.getValidatorInclusionDistances(lookbackEpochs)
 }
 
-// GetRecentValidatorBalances returns the most recent validator balances for the given fork.
-func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []phase0.Gwei {
+// getRecentEpochState returns the most recently loaded epochState (within 2 epochs of
+// head) for the given fork, or nil if none is ready.
+func (indexer *Indexer) getRecentEpochState(overrideForkId *ForkKey) *epochState {
 	chainState := indexer.consensusPool.GetChainState()
 
 	canonicalHead := indexer.GetCanonicalHead(overrideForkId)
@@ -448,7 +449,6 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 
 	headEpoch := chainState.EpochOfSlot(canonicalHead.Slot)
 
-	var epochStats *EpochStats
 	for {
 		cEpoch := chainState.EpochOfSlot(canonicalHead.Slot)
 		if headEpoch-cEpoch > 2 {
@@ -466,15 +466,46 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 			continue // retry previous state
 		}
 
-		epochStats = stats
-		break
-	}
+		if stats == nil {
+			return nil
+		}
 
-	if epochStats == nil || epochStats.dependentState == nil {
+		return stats.dependentState
+	}
+}
+
+// GetRecentValidatorBalances returns the most recent validator balances for the given fork.
+func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []phase0.Gwei {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil {
 		return nil
 	}
 
-	return epochStats.dependentState.validatorBalances
+	return state.validatorBalances
+}
+
+// GetValidatorPQRegistration returns the registered 64-byte PQ data (EIP-8483)
+// for a validator from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) ([64]byte, bool) {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil || len(state.validatorPQRegistrations) == 0 {
+		return [64]byte{}, false
+	}
+
+	pqData, ok := state.validatorPQRegistrations[validatorIndex]
+	return pqData, ok
+}
+
+// GetBuilderPQRegistration returns the registered 32-byte PQ data (EIP-8483)
+// for a builder pubkey from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) ([32]byte, bool) {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil || len(state.builderPQRegistrations) == 0 {
+		return [32]byte{}, false
+	}
+
+	pqData, ok := state.builderPQRegistrations[builderPubkey]
+	return pqData, ok
 }
 
 // GetFullValidatorByIndex returns the full validator set entry for a given validator index, including balances and validator status.

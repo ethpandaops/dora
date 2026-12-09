@@ -20,7 +20,7 @@
             </td>
             <td>
               {{- if $req.HasBuilderIndex }}
-                {{ formatBuilderWithIndex $req.BuilderIndex "" }}
+                {{ formatBuilderWithIndex $req.BuilderIndex $req.BuilderName }}
               {{- else if $req.IsInactiveBuilder }}
                 {{ formatInactiveBuilder $req.PublicKey }}
               {{- else }}

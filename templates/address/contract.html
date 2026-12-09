@@ -6,6 +6,17 @@
         <i class="fas fa-triangle-exclamation me-2"></i>Execution RPC is not available — contract bytecode could not be loaded.
       </div>
     {{ else }}
+      {{ if .IsDelegated }}
+      <div class="alert {{ if .DelegationEcdsaRetired }}alert-warning{{ else }}alert-info{{ end }} mb-3">
+        {{ if .DelegationEcdsaRetired }}
+          <i class="fas fa-shield-alt me-2"></i><strong>Delegated / ECDSA Disabled (EIP-7851):</strong>
+          This account's bytecode is a <code>0xef0101</code> delegation designator pointing to {{ formatEthAddressFullLink .DelegationTarget }} with EOA ECDSA signing permanently deactivated.
+        {{ else }}
+          <i class="fas fa-share me-2"></i><strong>Delegated (EIP-7702):</strong>
+          This account's bytecode is a <code>0xef0100</code> delegation designator pointing to {{ formatEthAddressFullLink .DelegationTarget }}.
+        {{ end }}
+      </div>
+      {{ end }}
       <div>
         <div class="d-flex justify-content-between align-items-center mb-2">
           <h5 class="mb-0">Deployed Bytecode</h5>

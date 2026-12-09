@@ -390,6 +390,15 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 	return orderBy == dbtypes.ValidatorOrderBalanceAsc || orderBy == dbtypes.ValidatorOrderBalanceDesc
 }
 
+// GetValidatorPQRegistration returns the registered 64-byte PQ data (EIP-8483)
+// for a validator from the most recent loaded epoch state, if present.
+func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([64]byte, bool) {
+	if bs.beaconIndexer == nil {
+		return [64]byte{}, false
+	}
+	return bs.beaconIndexer.GetValidatorPQRegistration(validatorIndex, nil)
+}
+
 // GetFilteredValidatorSet returns the validators matching the filter in the requested
 // order, merged from the beacon cache and the db, together with the total match count.
 func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbtypes.ValidatorFilter, withBalance bool) ([]v1all.Validator, uint64) {

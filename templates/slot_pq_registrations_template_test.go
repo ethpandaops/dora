@@ -47,6 +47,7 @@ func TestPQRegistrationRequestTemplatesExecute(t *testing.T) {
 				PQData:          append([]byte{0x12}, make([]byte, 31)...),
 				HasBuilderIndex: true,
 				BuilderIndex:    7,
+				BuilderName:     "builder-7",
 			}},
 		},
 	}
@@ -63,7 +64,68 @@ func TestPQRegistrationRequestTemplatesExecute(t *testing.T) {
 	if err := tmpl.ExecuteTemplate(&bldOut, "block_builder_pq_registration_requests", data); err != nil {
 		t.Fatalf("execute builder template: %v", err)
 	}
-	if !bytes.Contains(bldOut.Bytes(), []byte("0xef")) || !bytes.Contains(bldOut.Bytes(), []byte("0x12")) {
-		t.Fatalf("builder PQ registration template missing expected hex output")
+	if !bytes.Contains(bldOut.Bytes(), []byte("0xef")) || !bytes.Contains(bldOut.Bytes(), []byte("0x12")) || !bytes.Contains(bldOut.Bytes(), []byte("builder-7")) {
+		t.Fatalf("builder PQ registration template missing expected output")
+	}
+}
+
+func TestAddressDelegationContractTemplateExecutes(t *testing.T) {
+	if utils.Config == nil {
+		utils.Config = &types.Config{}
+	}
+	body, err := Files.ReadFile("address/contract.html")
+	if err != nil {
+		t.Fatalf("read contract template: %v", err)
+	}
+	tmpl, err := template.New("t").Funcs(template.FuncMap(templateFuncs)).Parse(string(body))
+	if err != nil {
+		t.Fatalf("parse contract template: %v", err)
+	}
+
+	target := make([]byte, 20)
+	target[19] = 0x42
+	for _, tc := range []struct {
+		name    string
+		retired bool
+		want    string
+	}{
+		{"eip7702", false, "Delegated (EIP-7702)"},
+		{"eip7851", true, "Delegated / ECDSA Disabled (EIP-7851)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			data := &models.AddressPageData{
+				IsDelegated:            true,
+				DelegationTarget:       target,
+				DelegationEcdsaRetired: tc.retired,
+				ContractBytecode:       append([]byte{0xef, 0x01, 0x00}, target...),
+			}
+			if err := tmpl.ExecuteTemplate(&out, "addressContract", data); err != nil {
+				t.Fatalf("execute contract template: %v", err)
+			}
+			if !bytes.Contains(out.Bytes(), []byte(tc.want)) {
+				t.Fatalf("expected %q in rendered contract template", tc.want)
+			}
+		})
+	}
+}
+
+func TestModifiedTemplatesParse(t *testing.T) {
+	paths := []string{
+		"validator/validator.html",
+		"builder/builder.html",
+		"address/address.html",
+		"address/transactions.html",
+		"slot/inclusion_lists.html",
+		"transaction/frames.html",
+	}
+	for _, p := range paths {
+		body, err := Files.ReadFile(p)
+		if err != nil {
+			t.Fatalf("read %s: %v", p, err)
+		}
+		if _, err := template.New(p).Funcs(template.FuncMap(templateFuncs)).Parse(string(body)); err != nil {
+			t.Fatalf("parse %s: %v", p, err)
+		}
 	}
 }

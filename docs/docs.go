@@ -6092,6 +6092,9 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "pq_data": {
+                    "type": "string"
+                },
                 "pubkey": {
                     "type": "string"
                 },
@@ -6254,13 +6257,6 @@ const docTemplate = `{
             "properties": {
                 "base_fee": {
                     "type": "integer"
-                },
-                "bid_acknowledged": {
-                    "description": "BidAcknowledged holds, per committee member, whether the block's\nexecution payload bid acknowledges a list of the member\n(inclusion_list_bits). Nil if the bid is not available.",
-                    "type": "array",
-                    "items": {
-                        "type": "boolean"
-                    }
                 },
                 "block_hash": {
                     "type": "string"

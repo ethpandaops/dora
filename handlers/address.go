@@ -177,6 +177,27 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		DataRange:  getElDataRangeInfo(),
 	}
 
+	// Probe live bytecode via EL RPC to detect EIP-7702 (0xef0100) and EIP-7851
+	// (0xef0101, ECDSA deactivated) delegation indicators, and reuse the result
+	// if the Contract tab is requested.
+	var fetchedCode []byte
+	var codeFetched bool
+	if ethClient := getReadyEthClient(); ethClient != nil {
+		codeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		code, err := ethClient.CodeAt(codeCtx, common.BytesToAddress(account.Address), nil)
+		cancel()
+		if err == nil {
+			fetchedCode = code
+			codeFetched = true
+			if target, ecdsaDisabled, ok := parseDelegationCode(code); ok {
+				pageData.IsDelegated = true
+				pageData.DelegationTarget = target
+				pageData.DelegationEcdsaRetired = ecdsaDisabled
+				pageData.IsContract = true
+			}
+		}
+	}
+
 	// If this address is a detected token contract, surface a link to its token page.
 	if token, err := db.GetElTokenByContract(ctx, addressBytes); err == nil && token != nil {
 		pageData.IsToken = true
@@ -285,9 +306,19 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		case "blockfees":
 			loadBlockFeesTab(ctx, pageData, account, chainState, pageSize, urlArgs)
 		case "contract":
-			loadContractTab(ctx, pageData, account)
+			if codeFetched {
+				pageData.ContractBytecode = fetchedCode
+			} else {
+				loadContractTab(ctx, pageData, account)
+			}
 		default:
 			loadTransactionsTab(ctx, pageData, account, chainState, pageSize, urlArgs)
+		}
+	} else if tabView == "contract" {
+		if codeFetched {
+			pageData.ContractBytecode = fetchedCode
+		} else {
+			loadContractTab(ctx, pageData, account)
 		}
 	}
 
@@ -313,8 +344,8 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 	}
 
 	// Collect execution addresses shown on the page for ENS name resolution.
-	ensAddrs := make([][]byte, 0, len(pageData.Transactions)*2+len(pageData.TokenBalances)+2)
-	ensAddrs = append(ensAddrs, pageData.Address, pageData.FundedBy)
+	ensAddrs := make([][]byte, 0, len(pageData.Transactions)*2+len(pageData.TokenBalances)+3)
+	ensAddrs = append(ensAddrs, pageData.Address, pageData.FundedBy, pageData.DelegationTarget)
 	for _, tb := range pageData.TokenBalances {
 		ensAddrs = append(ensAddrs, tb.Contract)
 	}
@@ -356,6 +387,33 @@ func getReadyEthClient() *ethclient.Client {
 		}
 	}
 	return nil
+}
+
+// EIP-7702 (0xef0100 + 20-byte target) and EIP-7851 (0xef0101 + 20-byte target,
+// ECDSA deactivated) delegation designator prefixes.
+var (
+	eip7702DelegationPrefix = []byte{0xef, 0x01, 0x00}
+	eip7851DelegationPrefix = []byte{0xef, 0x01, 0x01}
+)
+
+const delegationCodeLength = 3 + common.AddressLength
+
+// parseDelegationCode inspects deployed bytecode and detects EIP-7702
+// (0xef0100 || target) and EIP-7851 (0xef0101 || target, ECDSA disabled)
+// delegation designators.
+func parseDelegationCode(code []byte) (target []byte, ecdsaDisabled bool, ok bool) {
+	if len(code) != delegationCodeLength {
+		return nil, false, false
+	}
+
+	switch {
+	case bytes.Equal(code[:3], eip7702DelegationPrefix):
+		return append([]byte(nil), code[3:]...), false, true
+	case bytes.Equal(code[:3], eip7851DelegationPrefix):
+		return append([]byte(nil), code[3:]...), true, true
+	default:
+		return nil, false, false
+	}
 }
 
 // loadContractTab fetches the deployed (runtime) bytecode via eth_getCode.

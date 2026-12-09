@@ -184,9 +184,6 @@
           if (member.first_seen !== undefined && member.first_seen !== null) {
             html += ' <span class="text-muted small">' + formatOffset(member.first_seen) + '</span>';
           }
-          if (target && target.bid_acknowledged && member.status !== 'missing' && !target.bid_acknowledged[idx]) {
-            html += ' <i class="fas fa-gavel text-warning"' + tooltipAttrs('The execution payload bid of the block does not acknowledge a list of this member (inclusion_list_bits).') + '></i>';
-          }
           html += '</div>';
         });
         html += '</div></div>';

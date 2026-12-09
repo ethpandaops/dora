@@ -45,6 +45,8 @@ type epochState struct {
 	pendingConsolidations     []*electra.PendingConsolidation
 	proposerLookahead         []phase0.ValidatorIndex
 	latestExecutionHash       phase0.Hash32
+	validatorPQRegistrations  map[phase0.ValidatorIndex][64]byte
+	builderPQRegistrations    map[phase0.BLSPubKey][32]byte
 }
 
 // newEpochState creates a new epochState instance with the root of the state to be loaded.
@@ -248,6 +250,11 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				e := phase0.Epoch(*specs.GloasForkEpoch)
 				gloasForkEpoch = &e
 			}
+			var hezeForkEpoch *phase0.Epoch
+			if specs.HezeForkEpoch != nil {
+				e := phase0.Epoch(*specs.HezeForkEpoch)
+				hezeForkEpoch = &e
+			}
 			stateEpoch := chainState.EpochOfSlot(state.Slot)
 			projectedValidators, projectedBalances := cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
 				genesisForkVersion:         specs.GenesisForkVersion,
@@ -255,6 +262,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				depositBalanceToConsume:    state.DepositBalanceToConsume,
 				maxPendingDepositsPerEpoch: specs.MaxPendingDepositsPerEpoch,
 				gloasForkEpoch:             gloasForkEpoch,
+				hezeForkEpoch:              hezeForkEpoch,
 				churnLimit: func(totalActiveBalance uint64) uint64 {
 					// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
 					return chainState.GetActivationChurnLimit(stateEpoch, totalActiveBalance)
@@ -328,6 +336,27 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 		s.latestExecutionHash = state.LatestExecutionPayloadBid.ParentBlockHash
 	} else {
 		s.latestExecutionHash = state.LatestExecutionPayloadHeader.BlockHash
+	}
+
+	if state.Version >= spec.DataVersionHeze {
+		if len(state.ValidatorPQRegistrations) > 0 {
+			valRegs := make(map[phase0.ValidatorIndex][64]byte, len(state.ValidatorPQRegistrations))
+			for _, reg := range state.ValidatorPQRegistrations {
+				if reg != nil {
+					valRegs[reg.ValidatorIndex] = reg.PQData
+				}
+			}
+			s.validatorPQRegistrations = valRegs
+		}
+		if len(state.BuilderPQRegistrations) > 0 {
+			bldRegs := make(map[phase0.BLSPubKey][32]byte, len(state.BuilderPQRegistrations))
+			for _, reg := range state.BuilderPQRegistrations {
+				if reg != nil {
+					bldRegs[reg.BuilderPubkey] = reg.PQData
+				}
+			}
+			s.builderPQRegistrations = bldRegs
+		}
 	}
 
 	s.proposerLookahead = state.ProposerLookahead

@@ -1512,6 +1512,10 @@ func getSlotPageValidatorPQRegistrations(pageData *models.SlotPageBlockData, reg
 	pageData.ValidatorPQRegistrationRequests = make([]*models.SlotPageValidatorPQRegistrationRequest, 0, len(registrations))
 
 	for _, reg := range registrations {
+		if reg == nil {
+			continue
+		}
+
 		requestData := &models.SlotPageValidatorPQRegistrationRequest{
 			SourceAddress: reg.SourceAddress[:],
 			PublicKey:     reg.ValidatorPubkey[:],
@@ -1540,6 +1544,9 @@ func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.Slo
 	resolvedOk := make([]bool, len(registrations))
 	indexes := make([]gloas.BuilderIndex, 0, len(registrations))
 	for i, reg := range registrations {
+		if reg == nil {
+			continue
+		}
 		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(reg.BuilderPubkey); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
@@ -1549,6 +1556,10 @@ func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.Slo
 	builders := services.GlobalBeaconService.GetActiveBuildersByIndexes(ctx, indexes)
 
 	for i, reg := range registrations {
+		if reg == nil {
+			continue
+		}
+
 		requestData := &models.SlotPageBuilderPQRegistrationRequest{
 			SourceAddress: reg.SourceAddress[:],
 			PublicKey:     reg.BuilderPubkey[:],
@@ -1559,6 +1570,7 @@ func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.Slo
 			if b := builders[resolvedIdx[i]]; b != nil && bytes.Equal(b.PublicKey[:], reg.BuilderPubkey[:]) {
 				requestData.HasBuilderIndex = true
 				requestData.BuilderIndex = uint64(resolvedIdx[i])
+				requestData.BuilderName = services.GlobalBeaconService.GetBuilderName(uint64(resolvedIdx[i]))
 			} else {
 				requestData.IsInactiveBuilder = true
 			}

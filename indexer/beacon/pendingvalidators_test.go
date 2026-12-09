@@ -179,3 +179,67 @@ func TestProjectGloasBuilderFilter(t *testing.T) {
 		}
 	}
 }
+
+// TestProjectHezeBLSWithdrawalFilter verifies EIP-8365: pre-Heze 0x00 deposits
+// project normally, while 0x00 new-validator deposits processed at/after the Heze
+// fork epoch are skipped (still consuming churn) and 0x01/0x02/0xB0 deposits project
+// cleanly without phantom validator index drift.
+func TestProjectHezeBLSWithdrawalFilter(t *testing.T) {
+	domain := depositsig.Domain(phase0.Version{})
+	const amount = phase0.Gwei(32_000_000_000)
+
+	blsWc := make([]byte, 32)
+	blsWc[0] = 0x00
+	execWc := make([]byte, 32)
+	execWc[0] = 0x01
+	compWc := make([]byte, 32)
+	compWc[0] = 0x02
+	builderWc := make([]byte, 32)
+	builderWc[0] = 0xB0
+
+	skPreHezeBLS, pkPreHezeBLS := testKeyPair(t, 0x11)
+	skPostHezeBLS, pkPostHezeBLS := testKeyPair(t, 0x12)
+	skExec, pkExec := testKeyPair(t, 0x13)
+	skComp, pkComp := testKeyPair(t, 0x14)
+	skBld, pkBld := testKeyPair(t, 0x15)
+
+	// One deposit per epoch starting at currentEpoch+1 = 101; Gloas already active at 50,
+	// Heze activates at epoch 102.
+	gloasEpoch := phase0.Epoch(50)
+	hezeEpoch := phase0.Epoch(102)
+
+	deposits := []*electra.PendingDeposit{
+		signedDeposit(skPreHezeBLS, pkPreHezeBLS, blsWc, amount, domain),    // epoch 101 (< Heze) -> projected
+		signedDeposit(skPostHezeBLS, pkPostHezeBLS, blsWc, amount, domain),  // epoch 102 (>= Heze) -> skipped (still consumes churn)
+		signedDeposit(skExec, pkExec, execWc, amount, domain),               // epoch 103 (>= Heze, 0x01) -> projected
+		signedDeposit(skComp, pkComp, compWc, amount, domain),               // epoch 104 (>= Heze, 0x02) -> projected
+		signedDeposit(skBld, pkBld, builderWc, amount, domain),              // epoch 105 (>= Heze, 0xB0 post-Gloas) -> projected
+		signedDeposit(skPostHezeBLS, pkPostHezeBLS, compWc, amount, domain), // epoch 106 (same pubkey, now 0x02) -> projected (earlier 0x00 didn't create it)
+	}
+
+	in := pendingProjectionInput{
+		genesisForkVersion:         phase0.Version{},
+		currentEpoch:               100,
+		maxPendingDepositsPerEpoch: 100,
+		gloasForkEpoch:             &gloasEpoch,
+		hezeForkEpoch:              &hezeEpoch,
+		churnLimit:                 func(uint64) uint64 { return uint64(amount) },
+	}
+
+	p := &pendingValidatorProjector{sigCache: make(map[[32]byte]bool)}
+	validators, _ := p.project(nil, deposits, in)
+
+	wantPubkeys := []phase0.BLSPubKey{pkPreHezeBLS, pkExec, pkComp, pkBld, pkPostHezeBLS}
+	wantActivation := []phase0.Epoch{101, 103, 104, 105, 106}
+	if len(validators) != len(wantPubkeys) {
+		t.Fatalf("projected %d validators, want %d", len(validators), len(wantPubkeys))
+	}
+	for i, want := range wantPubkeys {
+		if phase0.BLSPubKey(validators[i].PublicKey) != want {
+			t.Errorf("validator[%d] pubkey = %x, want %x", i, validators[i].PublicKey, want)
+		}
+		if validators[i].ActivationEpoch != wantActivation[i] {
+			t.Errorf("validator[%d] activation epoch = %d, want %d", i, validators[i].ActivationEpoch, wantActivation[i])
+		}
+	}
+}

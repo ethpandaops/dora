@@ -229,8 +229,8 @@ func (bs *BeaconStream) ensureAncillaryStreams(events uint16) {
 	gloasEvents := events & (StreamExecutionPayloadEvent | StreamExecutionPayloadBidEvent)
 	bs.startAncillaryStream(gloasEvents)
 
-	hezeEvents := events & StreamInclusionListEvent
-	bs.startAncillaryStream(hezeEvents)
+	inclusionListEvents := events & StreamInclusionListEvent
+	bs.startAncillaryStream(inclusionListEvents)
 
 	// fast confirmation is an optional node feature (not fork gated), so it gets its
 	// own stream that silently gives up if the node rejects the topic
