@@ -17,7 +17,7 @@ import (
 	"github.com/ethpandaops/dora/clients/xatu"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types/models"
-	xch "github.com/ethpandaops/xatu/pkg/proto/clickhouse"
+	xch "github.com/ethpandaops/xatu/v2/pkg/proto/clickhouse"
 )
 
 // errorCacheTimeout is how long a failed lookup is remembered, so an outage
