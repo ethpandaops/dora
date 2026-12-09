@@ -97,8 +97,12 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		if onboardedAsBuilder {
 			continue // builder deposit onboarded as a builder at the Gloas fork; never a validator
 		}
-		if in.hezeForkEpoch != nil && processingEpoch >= *in.hezeForkEpoch && isBLSWithdrawalCredential(deposit.WithdrawalCredentials) {
-			continue // EIP-8365: Heze+ drops new-validator deposits with 0x00 BLS withdrawal credentials
+		if in.hezeForkEpoch != nil && processingEpoch > *in.hezeForkEpoch && isBLSWithdrawalCredential(deposit.WithdrawalCredentials) {
+			// EIP-8365: process_pending_deposits runs at the epoch boundary before
+			// upgrade_to_heze, so deposits processed at processingEpoch == hezeForkEpoch
+			// still execute under Gloas rules and create validators; only those processed
+			// in later epochs (processingEpoch > hezeForkEpoch) are skipped.
+			continue
 		}
 
 		created[deposit.Pubkey] = struct{}{}
@@ -201,8 +205,11 @@ func (e *depositProcessingEstimator) next(amount phase0.Gwei, isBuilder bool) (e
 		e.balance += e.churnLimit
 		e.countInEpoch = 0
 	}
-	if isBuilder && e.gloasForkEpoch != nil && !e.gloasActive && e.epoch >= *e.gloasForkEpoch {
-		// onboarded as a builder at the fork; removed from the queue, consumes no churn
+	if isBuilder && e.gloasForkEpoch != nil && !e.gloasActive && e.epoch > *e.gloasForkEpoch {
+		// process_pending_deposits runs at the epoch boundary before upgrade_to_gloas, so
+		// 0xB0 deposits processed at e.epoch == gloasForkEpoch still run under Fulu rules.
+		// Only deposits still queued after that transition (e.epoch > gloasForkEpoch) are
+		// onboarded as builders at the fork, removed from the queue, and consume no churn.
 		return e.epoch, true
 	}
 	e.countInEpoch++

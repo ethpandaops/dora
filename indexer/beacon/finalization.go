@@ -284,7 +284,7 @@ func (indexer *Indexer) finalizeEpoch(epoch phase0.Epoch, justifiedRoot phase0.R
 			if epochStats.dependentState == nil {
 				indexer.epochCache.ensureEpochDependentState(epochStats)
 			}
-			if epochStats.dependentState != nil && epochStats.dependentState.loadingStatus != 2 && epochStats.dependentState.retryCount < 10 {
+			if epochStats.dependentState != nil && epochStats.dependentState.loadingStatus.Load() != 2 && epochStats.dependentState.retryCount < 10 {
 				indexer.logger.Infof("epoch %d state (%v) not yet loaded, waiting for state to be loaded", epoch, dependentRoot.String())
 				t1 := time.Now()
 				epochStats.dependentState.highPriority = true

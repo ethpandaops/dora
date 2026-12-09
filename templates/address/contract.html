@@ -10,7 +10,7 @@
       <div class="alert {{ if .DelegationEcdsaRetired }}alert-warning{{ else }}alert-info{{ end }} mb-3">
         {{ if .DelegationEcdsaRetired }}
           <i class="fas fa-shield-alt me-2"></i><strong>Delegated / ECDSA Disabled (EIP-7851):</strong>
-          This account's bytecode is a <code>0xef0101</code> delegation designator pointing to {{ formatEthAddressFullLink .DelegationTarget }} with EOA ECDSA signing permanently deactivated.
+          This account's bytecode is a <code>0xef0101</code> delegation designator pointing to {{ formatEthAddressFullLink .DelegationTarget }} with EOA ECDSA signing disabled.
         {{ else }}
           <i class="fas fa-share me-2"></i><strong>Delegated (EIP-7702):</strong>
           This account's bytecode is a <code>0xef0100</code> delegation designator pointing to {{ formatEthAddressFullLink .DelegationTarget }}.

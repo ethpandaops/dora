@@ -175,7 +175,7 @@ func (indexer *Indexer) getEpochCacheDebugStats(cacheStats *CacheDebugStats) {
 	}
 
 	for _, state := range indexer.epochCache.stateMap {
-		if state.loadingStatus == 2 {
+		if state.loadingStatus.Load() == 2 {
 			cacheStats.EpochCache.StateLoaded++
 			// validatorBalances and randaoMixes are the large arrays
 			stateDataEstimate += int64(len(state.validatorBalances)) * 8

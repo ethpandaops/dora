@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"net/url"
 	"sort"
 	"strings"
@@ -521,44 +522,65 @@ func (bs *ChainService) GetSystemContractAddress(systemContract string) common.A
 // GetSystemContractAddresses returns a map of all known system contract
 // addresses to their human-readable labels (with EIP tags). Includes
 // deposit, withdrawal request, consolidation request, builder request,
-// PQ registration request (EIP-8483), beacon roots, and block hash history contracts.
+// PQ registration request (EIP-8483, when Heze is scheduled or explicitly
+// provided by eth_config), beacon roots, and block hash history contracts.
 func (bs *ChainService) GetSystemContractAddresses() map[common.Address]string {
+	var specs *consensus.ChainSpec
+	if chainState := bs.GetChainState(); chainState != nil {
+		specs = chainState.GetSpecs()
+	}
+	return resolveSystemContractAddresses(specs, bs.GetExecutionChainState())
+}
+
+func resolveSystemContractAddresses(specs *consensus.ChainSpec, execChainState *execution.ChainState) map[common.Address]string {
 	labels := map[string]string{
-		exerpc.WithdrawalRequestContract:              "Withdrawal Request (EIP-7002)",
-		exerpc.ConsolidationRequestContract:           "Consolidation Request (EIP-7251)",
-		exerpc.BeaconRootsContract:                    "Beacon Roots (EIP-4788)",
-		exerpc.HistoryStorageContract:                 "Block Hash History (EIP-2935)",
-		exerpc.BuilderDepositRequestContract:          "Builder Deposit (EIP-8282)",
-		exerpc.BuilderExitRequestContract:             "Builder Exit (EIP-8282)",
+		exerpc.WithdrawalRequestContract:     "Withdrawal Request (EIP-7002)",
+		exerpc.ConsolidationRequestContract:  "Consolidation Request (EIP-7251)",
+		exerpc.BeaconRootsContract:           "Beacon Roots (EIP-4788)",
+		exerpc.HistoryStorageContract:        "Block Hash History (EIP-2935)",
+		exerpc.BuilderDepositRequestContract: "Builder Deposit (EIP-8282)",
+		exerpc.BuilderExitRequestContract:    "Builder Exit (EIP-8282)",
+	}
+	hezeLabels := map[string]string{
 		exerpc.ValidatorPQRegistrationRequestContract: "Validator PQ Registration (EIP-8483)",
 		exerpc.BuilderPQRegistrationRequestContract:   "Builder PQ Registration (EIP-8483)",
 	}
-	result := make(map[common.Address]string, len(labels)+2)
+	result := make(map[common.Address]string, len(labels)+len(hezeLabels)+2)
 
-	execChainState := bs.GetExecutionChainState()
+	hezeScheduled := specs != nil && specs.HezeForkEpoch != nil && *specs.HezeForkEpoch < math.MaxUint64
+
 	if execChainState != nil {
 		for name, label := range labels {
 			if addr := execChainState.GetSystemContractAddress(name); addr != (common.Address{}) {
 				result[addr] = label
 			}
 		}
+		for name, label := range hezeLabels {
+			if addr := execChainState.GetConfiguredSystemContractAddress(name); addr != (common.Address{}) {
+				result[addr] = label
+			} else if hezeScheduled {
+				if addr := execution.DefaultSystemContractAddresses[name]; addr != (common.Address{}) {
+					result[addr] = label
+				}
+			}
+		}
 	} else {
 		for name, addr := range execution.DefaultSystemContractAddresses {
 			if label, ok := labels[name]; ok {
 				result[addr] = label
+			} else if hezeScheduled {
+				if label, ok := hezeLabels[name]; ok {
+					result[addr] = label
+				}
 			}
 		}
 	}
 
 	// Add deposit contract (from consensus chain spec)
-	chainState := bs.GetChainState()
-	if chainState != nil {
-		specs := chainState.GetSpecs()
-		if specs != nil && len(specs.DepositContractAddress) == 20 {
-			var depositAddr common.Address
-			copy(depositAddr[:], specs.DepositContractAddress)
-			result[depositAddr] = "Deposit Contract"
-		}
+	if specs != nil && len(specs.DepositContractAddress) == 20 {
+		var depositAddr common.Address
+		copy(depositAddr[:], specs.DepositContractAddress)
+		result[depositAddr] = "Deposit Contract"
 	}
 
 	// Well-known static addresses (no on-chain config source)

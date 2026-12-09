@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -3064,8 +3065,9 @@ func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes
 	buildFrameSignatures(pageData, frameTx)
 	buildFrameRecentRoots(pageData, frameTx)
 
-	// Which of EIP-8141's extensions the payload used. A chain can run 8250 and 8272
-	// independently, so this is a property of the transaction rather than of the chain.
+	// Which of EIP-8141's payload extensions this transaction uses (for example
+	// EIP-8250 keyed nonces). EIP-8272 uses a canonical VERIFY frame rather than
+	// a payload extension.
 	pageData.FrameExtensions = frameTx.Extensions.String()
 	pageData.FrameHasKeyedNonces = frameTx.HasKeyedNonces()
 
@@ -3093,7 +3095,7 @@ func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes
 
 	for i, frame := range frameTx.Frames {
 		deadline, ok := frame.ExpiryDeadline()
-		if !ok {
+		if !ok || deadline > math.MaxInt64 {
 			continue
 		}
 

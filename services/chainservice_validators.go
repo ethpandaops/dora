@@ -399,6 +399,15 @@ func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.Validat
 	return bs.beaconIndexer.GetValidatorPQRegistration(validatorIndex, nil)
 }
 
+// GetValidatorPQRegistrations returns the registered 64-byte PQ data (EIP-8483)
+// for a batch of validator indices from the most recent loaded epoch state.
+func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][64]byte {
+	if bs.beaconIndexer == nil {
+		return nil
+	}
+	return bs.beaconIndexer.GetValidatorPQRegistrations(indices, nil)
+}
+
 // GetFilteredValidatorSet returns the validators matching the filter in the requested
 // order, merged from the beacon cache and the db, together with the total match count.
 func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbtypes.ValidatorFilter, withBalance bool) ([]v1all.Validator, uint64) {

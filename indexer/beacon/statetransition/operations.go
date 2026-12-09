@@ -326,25 +326,45 @@ func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 // removeValidatorPQRegistration implements remove_validator_pq_registration (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_validator_pq_registration
 func removeValidatorPQRegistration(s *stateAccessor, validatorIndex phase0.ValidatorIndex) {
-	filtered := make([]*heze.ValidatorPQRegistration, 0, len(s.ValidatorPQRegistrations))
+	write := 0
+	found := false
 	for _, reg := range s.ValidatorPQRegistrations {
-		if reg != nil && reg.ValidatorIndex != validatorIndex {
-			filtered = append(filtered, reg)
+		if reg == nil || reg.ValidatorIndex == validatorIndex {
+			found = true
+			continue
 		}
+		if found {
+			s.ValidatorPQRegistrations[write] = reg
+		}
+		write++
 	}
-	s.ValidatorPQRegistrations = filtered
+	if !found {
+		return
+	}
+	clear(s.ValidatorPQRegistrations[write:])
+	s.ValidatorPQRegistrations = s.ValidatorPQRegistrations[:write]
 }
 
 // removeBuilderPQRegistration implements remove_builder_pq_registration (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_builder_pq_registration
 func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKey) {
-	filtered := make([]*heze.BuilderPQRegistration, 0, len(s.BuilderPQRegistrations))
+	write := 0
+	found := false
 	for _, reg := range s.BuilderPQRegistrations {
-		if reg != nil && reg.BuilderPubkey != builderPubkey {
-			filtered = append(filtered, reg)
+		if reg == nil || reg.BuilderPubkey == builderPubkey {
+			found = true
+			continue
 		}
+		if found {
+			s.BuilderPQRegistrations[write] = reg
+		}
+		write++
 	}
-	s.BuilderPQRegistrations = filtered
+	if !found {
+		return
+	}
+	clear(s.BuilderPQRegistrations[write:])
+	s.BuilderPQRegistrations = s.BuilderPQRegistrations[:write]
 }
 
 // validatorPQRegistrationIndex caches O(1) lookups across a batch of validator

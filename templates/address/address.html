@@ -41,7 +41,7 @@
               <div class="col-md-9">
                 {{ if .IsDelegated }}
                   {{ if .DelegationEcdsaRetired }}
-                  <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip" title="EIP-7851 delegation indicator (0xef0101): account delegates to a contract and its EOA ECDSA key is permanently disabled">Delegated / ECDSA Disabled (EIP-7851)</span>
+                  <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip" title="EIP-7851 delegation indicator (0xef0101): account delegates to a contract with EOA ECDSA signing disabled">Delegated / ECDSA Disabled (EIP-7851)</span>
                   {{ else }}
                   <span class="badge rounded-pill text-bg-info" data-bs-toggle="tooltip" title="EIP-7702 delegation indicator (0xef0100): EOA delegates code execution to a contract">Delegated (EIP-7702)</span>
                   {{ end }}

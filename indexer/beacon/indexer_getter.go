@@ -462,7 +462,7 @@ func (indexer *Indexer) getRecentEpochState(overrideForkId *ForkKey) *epochState
 		canonicalHead = dependentBlock
 
 		stats := indexer.epochCache.getEpochStats(cEpoch, dependentBlock.Root)
-		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus != 2) {
+		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 2) {
 			continue // retry previous state
 		}
 
@@ -494,6 +494,29 @@ func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.Validat
 
 	pqData, ok := state.validatorPQRegistrations[validatorIndex]
 	return pqData, ok
+}
+
+// GetValidatorPQRegistrations returns the registered 64-byte PQ data (EIP-8483)
+// for a batch of validator indices from the most recent loaded epoch state,
+// resolving the epoch state once.
+func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex][64]byte {
+	if len(indices) == 0 {
+		return nil
+	}
+
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil || len(state.validatorPQRegistrations) == 0 {
+		return nil
+	}
+
+	result := make(map[phase0.ValidatorIndex][64]byte)
+	for _, idx := range indices {
+		if pqData, ok := state.validatorPQRegistrations[idx]; ok {
+			result[idx] = pqData
+		}
+	}
+
+	return result
 }
 
 // GetBuilderPQRegistration returns the registered 32-byte PQ data (EIP-8483)
@@ -539,7 +562,7 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 			canonicalHead = dependentBlock
 
 			stats := indexer.epochCache.getEpochStats(cEpoch, dependentBlock.Root)
-			if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus != 2) {
+			if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 2) {
 				continue // retry previous state
 			}
 
@@ -553,7 +576,7 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 		}
 	}
 
-	hasBalances := epochStats != nil && epochStats.dependentState != nil && epochStats.dependentState.loadingStatus == 2
+	hasBalances := epochStats != nil && epochStats.dependentState != nil && epochStats.dependentState.loadingStatus.Load() == 2
 
 	var basicValidator *all.Validator
 	if hasBalances {
@@ -719,7 +742,7 @@ func (indexer *Indexer) GetRecentBuilderBalances(overrideForkId *ForkKey) []phas
 		canonicalHead = dependentBlock
 
 		stats := indexer.epochCache.getEpochStats(cEpoch, dependentBlock.Root)
-		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus != 2) {
+		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 2) {
 			continue // retry previous state
 		}
 

@@ -95,11 +95,17 @@ func getApiValidator(w http.ResponseWriter, r *http.Request) {
 		Indices: queryIndices,
 	}, true)
 
+	validatorIndices := make([]phase0.ValidatorIndex, len(relevantValidators))
+	for i, validator := range relevantValidators {
+		validatorIndices[i] = validator.Index
+	}
+	pqRegistrations := services.GlobalBeaconService.GetValidatorPQRegistrations(validatorIndices)
+
 	data := []*ApiValidatorResponseV1{}
 	for _, validator := range relevantValidators {
 		isOnline := services.GlobalBeaconService.GetValidatorLiveness(validator.Index, 3) > 0
 		var pqDataHex string
-		if pqData, ok := services.GlobalBeaconService.GetValidatorPQRegistration(validator.Index); ok {
+		if pqData, ok := pqRegistrations[validator.Index]; ok {
 			pqDataHex = fmt.Sprintf("0x%x", pqData[:])
 		}
 		data = append(data, &ApiValidatorResponseV1{

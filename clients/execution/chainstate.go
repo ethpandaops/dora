@@ -163,18 +163,26 @@ func (cache *ChainState) getCurrentEthConfig() *rpc.EthConfigFork {
 }
 
 func (cache *ChainState) GetSystemContractAddress(systemContract string) common.Address {
-	var addr *common.Address
-
-	currentConfig := cache.getCurrentEthConfig()
-	if currentConfig != nil {
-		addr = currentConfig.GetSystemContractAddress(systemContract)
-	}
-
-	if addr != nil {
-		return *addr
+	if addr := cache.GetConfiguredSystemContractAddress(systemContract); addr != (common.Address{}) {
+		return addr
 	}
 
 	return DefaultSystemContractAddresses[systemContract]
+}
+
+// GetConfiguredSystemContractAddress returns the address explicitly configured
+// in eth_config for systemContract, or the zero address if not provided.
+func (cache *ChainState) GetConfiguredSystemContractAddress(systemContract string) common.Address {
+	currentConfig := cache.getCurrentEthConfig()
+	if currentConfig == nil {
+		return common.Address{}
+	}
+
+	if addr := currentConfig.GetSystemContractAddress(systemContract); addr != nil {
+		return *addr
+	}
+
+	return common.Address{}
 }
 
 func (cache *ChainState) SetGenesisConfig(genesis *core.Genesis) {

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/ethpandaops/dora/clients/consensus"
+	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
@@ -14,6 +15,9 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
+	blsu "github.com/protolambda/bls12-381-util"
+	zrnt_common "github.com/protolambda/zrnt/eth2/beacon/common"
+	"github.com/protolambda/ztyp/tree"
 )
 
 func testHezeSpecs(hezeForkEpoch uint64) *consensus.ChainSpec {
@@ -22,6 +26,24 @@ func testHezeSpecs(hezeForkEpoch uint64) *consensus.ChainSpec {
 	specs.SlotsPerHistoricalRoot = 64
 	specs.EpochsPerHistoricalVector = 64
 	specs.EpochsPerSlashingVector = 64
+	specs.EpochsPerEth1VotingPeriod = 4
+	specs.EpochsPerSyncCommitteePeriod = 8
+	specs.SyncCommitteeSize = 32
+	specs.HysteresisQuotient = 4
+	specs.HysteresisDownwardMultiplier = 1
+	specs.HysteresisUpwardMultiplier = 5
+	specs.BaseRewardFactor = 64
+	specs.InactivityScoreBias = 4
+	specs.InactivityScoreRecoveryRate = 16
+	specs.InactivityPenaltyQuotientBellatrix = 16777216
+	specs.MinEpochsToInactivityPenalty = 4
+	specs.MinSlashingPenaltyQuotientElectra = 4096
+	specs.ProportionalSlashingMultiplierBellatrix = 3
+	specs.TargetCommitteeSize = 4
+	specs.MaxCommitteesPerSlot = 4
+	specs.ShuffleRoundCount = 10
+	specs.MaxPendingDepositsPerEpoch = 16
+	specs.MaxPendingPartialsPerWithdrawalsSweep = 6
 	specs.MinSeedLookahead = 1
 	specs.MaxSeedLookahead = 4
 	specs.MinValidatorWithdrawbilityDelay = 256
@@ -674,6 +696,152 @@ func TestHezeApplyExecutionRequestsBatchPQUpdatesAndConflicts(t *testing.T) {
 		if got.ValidatorIndex != w.idx || got.PQData != w.data {
 			t.Fatalf("reg[%d] = (idx=%d, prefix=%x), want (idx=%d, prefix=%x)",
 				i, got.ValidatorIndex, got.PQData[:4], w.idx, w.data[:4])
+		}
+	}
+}
+
+func testSignedPendingDeposit(t *testing.T, seed byte, wcPrefix byte, amount phase0.Gwei, genesisForkVersion phase0.Version) *electra.PendingDeposit {
+	t.Helper()
+	var skBytes [32]byte
+	skBytes[31] = seed
+	sk := new(blsu.SecretKey)
+	if err := sk.Deserialize(&skBytes); err != nil {
+		t.Fatalf("deserialize secret key: %v", err)
+	}
+	pk, err := blsu.SkToPk(sk)
+	if err != nil {
+		t.Fatalf("derive public key: %v", err)
+	}
+	pubkey := phase0.BLSPubKey(pk.Serialize())
+	wc := make([]byte, 32)
+	wc[0] = wcPrefix
+	wc[31] = seed
+
+	domain := depositsig.Domain(genesisForkVersion)
+	msg := &zrnt_common.DepositMessage{
+		Pubkey:                zrnt_common.BLSPubkey(pubkey),
+		WithdrawalCredentials: tree.Root(wc),
+		Amount:                zrnt_common.Gwei(amount),
+	}
+	root := zrnt_common.ComputeSigningRoot(msg.HashTreeRoot(tree.GetHashFn()), domain)
+	return &electra.PendingDeposit{
+		Pubkey:                pubkey,
+		WithdrawalCredentials: wc,
+		Amount:                amount,
+		Signature:             phase0.BLSSignature(blsu.Sign(sk, root[:]).Serialize()),
+		Slot:                  1,
+	}
+}
+
+// TestHezeForkCrossingBLSDepositBoundary verifies EIP-8365 across the Gloas->Heze
+// fork boundary: a 0x00 deposit processed at the boundary into HezeForkEpoch F
+// runs before upgrade_to_heze and IS created on chain, whereas a 0x00 deposit
+// processed at epoch F -> F+1 (after upgrade_to_heze) IS skipped.
+func TestHezeForkCrossingBLSDepositBoundary(t *testing.T) {
+	const forkEpoch = uint64(2)
+	specs := testHezeSpecs(forkEpoch)
+	specs.MaxPendingDepositsPerEpoch = 1
+	ds := dynssz.NewDynSsz(map[string]any{
+		"SLOTS_PER_EPOCH":              specs.SlotsPerEpoch,
+		"SLOTS_PER_HISTORICAL_ROOT":    specs.SlotsPerHistoricalRoot,
+		"EPOCHS_PER_HISTORICAL_VECTOR": specs.EpochsPerHistoricalVector,
+		"EPOCHS_PER_SLASHINGS_VECTOR":  specs.EpochsPerSlashingVector,
+		"MIN_SEED_LOOKAHEAD":           specs.MinSeedLookahead,
+		"PTC_SIZE":                     specs.PtcSize,
+		"SYNC_COMMITTEE_SIZE":          uint64(32),
+		"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": specs.MaxValidatorPQRegistrationRequestsPerPayload,
+		"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD":   specs.MaxBuilderPQRegistrationRequestsPerPayload,
+	})
+	st := NewStateTransition(specs, ds)
+
+	// Start at slot 15 (last slot of epoch 1, Gloas) with two finalized 0x00 pending deposits.
+	state := testHezeState(spec.DataVersionGloas, phase0.Slot(forkEpoch*specs.SlotsPerEpoch-1), specs)
+	state.FinalizedCheckpoint = &phase0.Checkpoint{Epoch: 1}
+	depBoundary := testSignedPendingDeposit(t, 0x21, 0x00, 32_000_000_000, specs.GenesisForkVersion)
+	depPostFork := testSignedPendingDeposit(t, 0x22, 0x00, 32_000_000_000, specs.GenesisForkVersion)
+	state.PendingDeposits = []*electra.PendingDeposit{depBoundary, depPostFork}
+	initialValidators := len(state.Validators)
+
+	// Advance across the Gloas -> Heze boundary into epoch F (slot 16).
+	if err := st.PrepareEpochPreState(state, phase0.Epoch(forkEpoch), nil); err != nil {
+		t.Fatalf("PrepareEpochPreState(epoch %d): %v", forkEpoch, err)
+	}
+	if state.Version != spec.DataVersionHeze {
+		t.Fatalf("version after crossing fork = %v, want heze", state.Version)
+	}
+	if len(state.Validators) != initialValidators+1 {
+		t.Fatalf("validator count after boundary transition = %d, want %d (0x00 deposit at boundary must be created)", len(state.Validators), initialValidators+1)
+	}
+	if phase0.BLSPubKey(state.Validators[initialValidators].PublicKey) != depBoundary.Pubkey {
+		t.Fatalf("created validator pubkey = %x, want %x", state.Validators[initialValidators].PublicKey, depBoundary.Pubkey)
+	}
+	if len(state.PendingDeposits) != 1 {
+		t.Fatalf("pending deposits after boundary = %d, want 1", len(state.PendingDeposits))
+	}
+
+	// Advance into epoch F+1 (slot 24): now under Heze rules, the second 0x00 deposit must be skipped.
+	if err := st.PrepareEpochPreState(state, phase0.Epoch(forkEpoch+1), nil); err != nil {
+		t.Fatalf("PrepareEpochPreState(epoch %d): %v", forkEpoch+1, err)
+	}
+	if len(state.Validators) != initialValidators+1 {
+		t.Fatalf("validator count after post-Heze transition = %d, want %d (post-Heze 0x00 deposit must be skipped)", len(state.Validators), initialValidators+1)
+	}
+	if len(state.PendingDeposits) != 0 {
+		t.Fatalf("pending deposits after post-Heze transition = %d, want 0", len(state.PendingDeposits))
+	}
+}
+
+// TestHezePQRegistrationIndexedMatchesScan verifies that the O(1) indexed batch path
+// produces the exact same ValidatorPQRegistrations state as the unindexed scan path.
+func TestHezePQRegistrationIndexedMatchesScan(t *testing.T) {
+	specs := testHezeSpecs(1)
+	ds := dynssz.GetGlobalDynSsz()
+	st := NewStateTransition(specs, ds)
+
+	var pqA1, pqA2, pqAConflict, pqB, pqC [64]byte
+	pqA1[0], pqA1[32] = 0x11, 0x01
+	pqA2[0], pqA2[32] = 0x11, 0x02
+	pqAConflict[0], pqAConflict[32] = 0x11, 0x99
+	pqB[0], pqB[32] = 0x22, 0x01
+	pqC[0], pqC[32] = 0x33, 0x01
+
+	requests := []*heze.ValidatorPQRegistrationRequest{
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqA1},
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqA2},
+		{SourceAddress: bellatrix.ExecutionAddress{0xbb}, ValidatorPubkey: phase0.BLSPubKey{0x02}, PQData: pqAConflict},
+		{SourceAddress: bellatrix.ExecutionAddress{0xcc}, ValidatorPubkey: phase0.BLSPubKey{0x03}, PQData: pqC}, // 0x01 creds -> ignored
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqB},
+		{SourceAddress: bellatrix.ExecutionAddress{0xbb}, ValidatorPubkey: phase0.BLSPubKey{0x02}, PQData: pqAConflict},
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqB},
+		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x04}, PQData: pqC},
+	}
+
+	indexedState := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+	scanState := testHezeState(spec.DataVersionHeze, phase0.Slot(16), specs)
+
+	sIdx, err := st.newAccessor(indexedState)
+	if err != nil {
+		t.Fatalf("newAccessor indexed: %v", err)
+	}
+	sScan, err := st.newAccessor(scanState)
+	if err != nil {
+		t.Fatalf("newAccessor scan: %v", err)
+	}
+
+	pqIdx := newValidatorPQRegistrationIndex(sIdx)
+	for _, req := range requests {
+		processValidatorPQRegistrationRequestWithIndex(sIdx, req, pqIdx)
+		processValidatorPQRegistrationRequest(sScan, req)
+	}
+
+	if len(indexedState.ValidatorPQRegistrations) != len(scanState.ValidatorPQRegistrations) {
+		t.Fatalf("len mismatch: indexed=%d scan=%d", len(indexedState.ValidatorPQRegistrations), len(scanState.ValidatorPQRegistrations))
+	}
+	for i := range indexedState.ValidatorPQRegistrations {
+		a := indexedState.ValidatorPQRegistrations[i]
+		b := scanState.ValidatorPQRegistrations[i]
+		if a.ValidatorIndex != b.ValidatorIndex || a.PQData != b.PQData {
+			t.Fatalf("entry[%d] mismatch: indexed=%+v scan=%+v", i, a, b)
 		}
 	}
 }
