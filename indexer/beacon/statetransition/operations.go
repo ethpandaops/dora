@@ -324,47 +324,35 @@ func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 }
 
 // removeValidatorPQRegistration implements remove_validator_pq_registration (Heze/EIP-8483).
+// Uses swap-and-pop removal per consensus-specs#5978.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_validator_pq_registration
 func removeValidatorPQRegistration(s *stateAccessor, validatorIndex phase0.ValidatorIndex) {
-	write := 0
-	found := false
-	for _, reg := range s.ValidatorPQRegistrations {
-		if reg == nil || reg.ValidatorIndex == validatorIndex {
-			found = true
-			continue
+	regs := s.ValidatorPQRegistrations
+	for i, reg := range regs {
+		if reg != nil && reg.ValidatorIndex == validatorIndex {
+			last := len(regs) - 1
+			regs[i] = regs[last]
+			regs[last] = nil
+			s.ValidatorPQRegistrations = regs[:last]
+			return
 		}
-		if found {
-			s.ValidatorPQRegistrations[write] = reg
-		}
-		write++
 	}
-	if !found {
-		return
-	}
-	clear(s.ValidatorPQRegistrations[write:])
-	s.ValidatorPQRegistrations = s.ValidatorPQRegistrations[:write]
 }
 
 // removeBuilderPQRegistration implements remove_builder_pq_registration (Heze/EIP-8483).
+// Uses swap-and-pop removal per consensus-specs#5978.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_builder_pq_registration
 func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKey) {
-	write := 0
-	found := false
-	for _, reg := range s.BuilderPQRegistrations {
-		if reg == nil || reg.BuilderPubkey == builderPubkey {
-			found = true
-			continue
+	regs := s.BuilderPQRegistrations
+	for i, reg := range regs {
+		if reg != nil && reg.BuilderPubkey == builderPubkey {
+			last := len(regs) - 1
+			regs[i] = regs[last]
+			regs[last] = nil
+			s.BuilderPQRegistrations = regs[:last]
+			return
 		}
-		if found {
-			s.BuilderPQRegistrations[write] = reg
-		}
-		write++
 	}
-	if !found {
-		return
-	}
-	clear(s.BuilderPQRegistrations[write:])
-	s.BuilderPQRegistrations = s.BuilderPQRegistrations[:write]
 }
 
 // validatorPQRegistrationIndex caches O(1) lookups across a batch of validator
@@ -376,20 +364,20 @@ func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKe
 // list, avoiding O(N_validators) heap allocations per block.
 type validatorPQRegistrationIndex struct {
 	pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex
-	prefixOwner   map[[32]byte]phase0.ValidatorIndex
+	prefixOwner   map[[36]byte]phase0.ValidatorIndex
 	regPos        map[phase0.ValidatorIndex]int
 }
 
 func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.ValidatorPQRegistrationRequest) *validatorPQRegistrationIndex {
 	neededPubkeys := make(map[phase0.BLSPubKey]struct{}, len(requests))
-	neededPrefixes := make(map[[32]byte]struct{}, len(requests))
+	neededPrefixes := make(map[[36]byte]struct{}, len(requests))
 	for _, req := range requests {
 		if req == nil {
 			continue
 		}
 		neededPubkeys[req.ValidatorPubkey] = struct{}{}
-		var prefix [32]byte
-		copy(prefix[:], req.PQData[:32])
+		var prefix [36]byte
+		copy(prefix[:], req.PQData[:36])
 		neededPrefixes[prefix] = struct{}{}
 	}
 
@@ -412,7 +400,7 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 		}
 	}
 
-	prefixOwner := make(map[[32]byte]phase0.ValidatorIndex, len(neededPrefixes))
+	prefixOwner := make(map[[36]byte]phase0.ValidatorIndex, len(neededPrefixes))
 	regPos := make(map[phase0.ValidatorIndex]int, len(pubkeyToIndex))
 	if len(pubkeyToIndex) > 0 {
 		neededValIndices := make(map[phase0.ValidatorIndex]struct{}, len(pubkeyToIndex))
@@ -424,8 +412,8 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 			if reg == nil {
 				continue
 			}
-			var prefix [32]byte
-			copy(prefix[:], reg.PQData[:32])
+			var prefix [36]byte
+			copy(prefix[:], reg.PQData[:36])
 			if _, needed := neededPrefixes[prefix]; needed {
 				prefixOwner[prefix] = reg.ValidatorIndex
 			}
@@ -443,7 +431,7 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 }
 
 // processValidatorPQRegistrationRequest implements process_validator_pq_registration_request
-// (Heze/EIP-8483, consensus-specs@5b3e7875).
+// (Heze/EIP-8483, consensus-specs v1.7.0-beta.6).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
 func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
 	processValidatorPQRegistrationRequestWithIndex(s, request, nil)
@@ -472,8 +460,8 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		return
 	}
 
-	// Verify the validator has compounding withdrawal credentials (0x02).
-	if !hasCompoundingWithdrawalCredential(validator) {
+	// Verify the validator has execution withdrawal credentials (0x01 or 0x02).
+	if !hasExecutionWithdrawalCredential(validator) {
 		return
 	}
 
@@ -483,18 +471,18 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 	}
 
 	if idx != nil {
-		var reqPrefix [32]byte
-		copy(reqPrefix[:], request.PQData[:32])
+		var reqPrefix [36]byte
+		copy(reqPrefix[:], request.PQData[:36])
 
-		// Verify the first 32 bytes of the PQ data are not already registered by another validator.
+		// Verify the first 36 bytes of the PQ data are not already registered by another validator.
 		if owner, exists := idx.prefixOwner[reqPrefix]; exists && owner != *validatorIndex {
 			return
 		}
 
 		// Overwrite an existing registration for this validator.
 		if pos, exists := idx.regPos[*validatorIndex]; exists {
-			var oldPrefix [32]byte
-			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:32])
+			var oldPrefix [36]byte
+			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:36])
 			if oldPrefix != reqPrefix {
 				if owner, ok := idx.prefixOwner[oldPrefix]; ok && owner == *validatorIndex {
 					delete(idx.prefixOwner, oldPrefix)
@@ -515,7 +503,7 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		return
 	}
 
-	// Verify the first 32 bytes of the PQ data are not already registered by another validator.
+	// Verify the first 36 bytes of the PQ data are not already registered by another validator.
 	existingPos := -1
 	for i, reg := range s.ValidatorPQRegistrations {
 		if reg == nil {
@@ -525,7 +513,7 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 			existingPos = i
 			continue
 		}
-		if bytes.Equal(reg.PQData[:32], request.PQData[:32]) {
+		if bytes.Equal(reg.PQData[:36], request.PQData[:36]) {
 			return
 		}
 	}
@@ -543,7 +531,7 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 }
 
 // processBuilderPQRegistrationRequest implements process_builder_pq_registration_request
-// (Heze/EIP-8483, consensus-specs@5b3e7875).
+// (Heze/EIP-8483, consensus-specs v1.7.0-beta.6).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_builder_pq_registration_request
 func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.BuilderPQRegistrationRequest) {
 	if request == nil {

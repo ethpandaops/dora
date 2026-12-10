@@ -443,7 +443,7 @@ type SlotPageBuilderExitRequest struct {
 type SlotPageValidatorPQRegistrationRequest struct {
 	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
 	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
-	PQData         []byte `json:"pq_data" ssz-size:"64"`
+	PQData         []byte `json:"pq_data" ssz-size:"72"`
 	Exists         bool   `json:"exists"`
 	ValidatorIndex uint64 `json:"validator_index"`
 	ValidatorName  string `json:"validator_name"`
@@ -452,7 +452,7 @@ type SlotPageValidatorPQRegistrationRequest struct {
 type SlotPageBuilderPQRegistrationRequest struct {
 	SourceAddress     []byte `json:"source_address" ssz-size:"20"`
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
-	PQData            []byte `json:"pq_data" ssz-size:"32"`
+	PQData            []byte `json:"pq_data" ssz-size:"36"`
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	BuilderName       string `json:"builder_name"`

@@ -45,7 +45,7 @@ func TestPQRegistrationRequestTemplatesExecute(t *testing.T) {
 			ValidatorPQRegistrationRequests: []*models.SlotPageValidatorPQRegistrationRequest{{
 				SourceAddress:  make([]byte, 20),
 				PublicKey:      append([]byte{0xab}, make([]byte, 47)...),
-				PQData:         append([]byte{0xcd}, make([]byte, 63)...),
+				PQData:         append([]byte{0xcd}, make([]byte, 71)...),
 				Exists:         true,
 				ValidatorIndex: 42,
 				ValidatorName:  "val-42",
@@ -54,7 +54,7 @@ func TestPQRegistrationRequestTemplatesExecute(t *testing.T) {
 			BuilderPQRegistrationRequests: []*models.SlotPageBuilderPQRegistrationRequest{{
 				SourceAddress:   make([]byte, 20),
 				PublicKey:       append([]byte{0xef}, make([]byte, 47)...),
-				PQData:          append([]byte{0x12}, make([]byte, 31)...),
+				PQData:          append([]byte{0x12}, make([]byte, 35)...),
 				HasBuilderIndex: true,
 				BuilderIndex:    7,
 				BuilderName:     "builder-7",
@@ -142,7 +142,7 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 		}
 
 		var withPQ bytes.Buffer
-		pq := append([]byte{0xde, 0xad}, make([]byte, 62)...)
+		pq := append([]byte{0xde, 0xad}, make([]byte, 70)...)
 		if err := tmpl.ExecuteTemplate(&withPQ, "page", base(pq)); err != nil {
 			t.Fatalf("execute validator page with PQ: %v", err)
 		}
@@ -184,7 +184,7 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 		}
 
 		var withPQ bytes.Buffer
-		pq := append([]byte{0xbe, 0xef}, make([]byte, 30)...)
+		pq := append([]byte{0xbe, 0xef}, make([]byte, 34)...)
 		if err := tmpl.ExecuteTemplate(&withPQ, "page", base(pq)); err != nil {
 			t.Fatalf("execute builder page with PQ: %v", err)
 		}

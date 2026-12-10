@@ -390,18 +390,18 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 	return orderBy == dbtypes.ValidatorOrderBalanceAsc || orderBy == dbtypes.ValidatorOrderBalanceDesc
 }
 
-// GetValidatorPQRegistration returns the registered 64-byte PQ data (EIP-8483)
+// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
 // for a validator from the most recent loaded epoch state, if present.
-func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([64]byte, bool) {
+func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([72]byte, bool) {
 	if bs.beaconIndexer == nil {
-		return [64]byte{}, false
+		return [72]byte{}, false
 	}
 	return bs.beaconIndexer.GetValidatorPQRegistration(validatorIndex, nil)
 }
 
-// GetValidatorPQRegistrations returns the registered 64-byte PQ data (EIP-8483)
+// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
 // for a batch of validator indices from the most recent loaded epoch state.
-func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][64]byte {
+func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][72]byte {
 	if bs.beaconIndexer == nil {
 		return nil
 	}

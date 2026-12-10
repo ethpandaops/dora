@@ -484,22 +484,22 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 	return state.validatorBalances
 }
 
-// GetValidatorPQRegistration returns the registered 64-byte PQ data (EIP-8483)
+// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
 // for a validator from the most recent loaded epoch state, if present.
-func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) ([64]byte, bool) {
+func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) ([72]byte, bool) {
 	state := indexer.getRecentEpochState(overrideForkId)
 	if state == nil || len(state.validatorPQRegistrations) == 0 {
-		return [64]byte{}, false
+		return [72]byte{}, false
 	}
 
 	pqData, ok := state.validatorPQRegistrations[validatorIndex]
 	return pqData, ok
 }
 
-// GetValidatorPQRegistrations returns the registered 64-byte PQ data (EIP-8483)
+// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
 // for a batch of validator indices from the most recent loaded epoch state,
 // resolving the epoch state once.
-func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex][64]byte {
+func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex][72]byte {
 	if len(indices) == 0 {
 		return nil
 	}
@@ -509,7 +509,7 @@ func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIn
 		return nil
 	}
 
-	result := make(map[phase0.ValidatorIndex][64]byte)
+	result := make(map[phase0.ValidatorIndex][72]byte)
 	for _, idx := range indices {
 		if pqData, ok := state.validatorPQRegistrations[idx]; ok {
 			result[idx] = pqData
@@ -519,12 +519,12 @@ func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIn
 	return result
 }
 
-// GetBuilderPQRegistration returns the registered 32-byte PQ data (EIP-8483)
+// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
 // for a builder pubkey from the most recent loaded epoch state, if present.
-func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) ([32]byte, bool) {
+func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) ([36]byte, bool) {
 	state := indexer.getRecentEpochState(overrideForkId)
 	if state == nil || len(state.builderPQRegistrations) == 0 {
-		return [32]byte{}, false
+		return [36]byte{}, false
 	}
 
 	pqData, ok := state.builderPQRegistrations[builderPubkey]

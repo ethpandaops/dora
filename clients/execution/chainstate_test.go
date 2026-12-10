@@ -9,8 +9,8 @@ import (
 )
 
 func TestPQRegistrationSystemContractDefaultsAndEthConfigOverride(t *testing.T) {
-	wantDefaultVal := common.HexToAddress("0x0000cb477fcdafce22307a89f990bff8f87795aa")
-	wantDefaultBld := common.HexToAddress("0x000018973c6addcd2abdde521f97bc7bc5f4b9a3")
+	wantDefaultVal := common.HexToAddress("0x0000A087e18201ADFAb5f03b33Cb571F7E158344")
+	wantDefaultBld := common.HexToAddress("0x00001d225e8c1148b8f9C412a514727f9808ee20")
 
 	cs := newChainState()
 	if got := cs.GetSystemContractAddress(rpc.ValidatorPQRegistrationRequestContract); got != wantDefaultVal {

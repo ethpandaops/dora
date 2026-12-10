@@ -330,11 +330,11 @@ func (bs *ChainService) GetBuilderBalances() []phase0.Gwei {
 	return bs.beaconIndexer.GetRecentBuilderBalances(nil)
 }
 
-// GetBuilderPQRegistration returns the registered 32-byte PQ data (EIP-8483)
+// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
 // for a builder pubkey from the most recent loaded epoch state, if present.
-func (bs *ChainService) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey) ([32]byte, bool) {
+func (bs *ChainService) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey) ([36]byte, bool) {
 	if bs.beaconIndexer == nil {
-		return [32]byte{}, false
+		return [36]byte{}, false
 	}
 	return bs.beaconIndexer.GetBuilderPQRegistration(builderPubkey, nil)
 }

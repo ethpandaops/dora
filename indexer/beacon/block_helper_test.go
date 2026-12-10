@@ -103,9 +103,9 @@ func TestSignedHeaderRoundTripsInBothEncodings(t *testing.T) {
 func TestSignedExecutionPayloadEnvelopeRoundTripsByVersion(t *testing.T) {
 	ds := dynssz.GetGlobalDynSsz()
 
-	var valPQ [64]byte
+	var valPQ [72]byte
 	valPQ[0], valPQ[63] = 0xaa, 0xbb
-	var bldPQ [32]byte
+	var bldPQ [36]byte
 	bldPQ[0], bldPQ[31] = 0xcc, 0xdd
 
 	makeEnvelope := func(version spec.DataVersion) *all.SignedExecutionPayloadEnvelope {
@@ -185,9 +185,9 @@ func TestSignedExecutionPayloadEnvelopeRoundTripsByVersion(t *testing.T) {
 
 func TestHezeSignedBeaconBlockRoundTrip(t *testing.T) {
 	ds := dynssz.GetGlobalDynSsz()
-	var valPQ [64]byte
+	var valPQ [72]byte
 	valPQ[0] = 0xab
-	var bldPQ [32]byte
+	var bldPQ [36]byte
 	bldPQ[0] = 0xcd
 
 	block := &all.SignedBeaconBlock{
