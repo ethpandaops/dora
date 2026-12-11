@@ -140,10 +140,6 @@ type ChainSpecConfig struct {
 	BuilderPaymentThresholdDenominator   uint64 `yaml:"BUILDER_PAYMENT_THRESHOLD_DENOMINATOR"      check-if-fork:"GloasForkEpoch"`
 	PayloadDueBps                        uint64 `yaml:"PAYLOAD_DUE_BPS"                            check-if-fork:"GloasForkEpoch"`
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
-
-	// Heze
-	SlotDurationMsHeze  uint64 `yaml:"SLOT_DURATION_MS_HEZE"  check-if-fork:"HezeForkEpoch"`
-	InclusionListDueBPS uint64 `yaml:"INCLUSION_LIST_DUE_BPS" check-if-fork:"HezeForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -243,7 +239,8 @@ type ChainSpecPreset struct {
 	MaxSignedExecutionPayloadBidSize    uint64 `yaml:"MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE" check-if-fork:"GloasForkEpoch"`
 
 	// Heze
-	InclusionListCommitteeSize uint64 `yaml:"INCLUSION_LIST_COMMITTEE_SIZE" check-if-fork:"HezeForkEpoch"`
+	MaxValidatorPQRegistrationRequestsPerPayload uint64 `yaml:"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD" check-if-fork:"HezeForkEpoch" check-severity:"warning"`
+	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch" check-severity:"warning"`
 }
 
 type ChainSpecDomainTypes struct {
@@ -479,13 +476,4 @@ func (chain *ChainSpec) Clone() *ChainSpec {
 	}
 
 	return res
-}
-
-// GetSlotDurationMs returns the slot duration in milliseconds in effect at the given epoch.
-func (chain *ChainSpec) GetSlotDurationMs(epoch phase0.Epoch) uint64 {
-	if chain.HezeForkEpoch != nil && chain.SlotDurationMsHeze > 0 && uint64(epoch) >= *chain.HezeForkEpoch {
-		return chain.SlotDurationMsHeze
-	}
-
-	return chain.SlotDurationMs
 }

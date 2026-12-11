@@ -105,7 +105,7 @@ func init() {
 	blockdbCopyCmd.Flags().Bool("no-blocks", false, "Skip block data")
 	blockdbCopyCmd.Flags().Bool("no-execdata", false, "Skip execution data")
 	blockdbCopyCmd.Flags().Bool("no-duties", false, "Skip per-epoch duties data")
-	blockdbCopyCmd.Flags().Bool("no-meta", false, "Skip per-slot meta data (bids and inclusion lists)")
+	blockdbCopyCmd.Flags().Bool("no-meta", false, "Skip per-slot meta data (bids and execution proofs)")
 	blockdbCopyCmd.Flags().Bool("no-bids", false, "Skip per-slot meta data")
 	_ = blockdbCopyCmd.Flags().MarkDeprecated("no-bids", "use --no-meta")
 	blockdbCopyCmd.Flags().Int64("min-slot", -1, "Minimum slot to copy (inclusive, -1 = no limit)")

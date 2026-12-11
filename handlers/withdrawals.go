@@ -92,7 +92,7 @@ func buildWithdrawalsPageData(ctx context.Context, firstEpoch uint64, pageSize u
 
 	// Compute total amount withdrawn in last 24h
 	currentSlot := chainState.CurrentSlot()
-	// EIP-8198: slot durations vary, so resolve the 24h window by time.
+	// Resolve the 24h window by wallclock time.
 	minSlot24h := uint64(0)
 	if dayAgo := time.Now().Add(-24 * time.Hour); dayAgo.After(chainState.GetGenesis().GenesisTime) {
 		minSlot24h = uint64(chainState.TimeToSlot(dayAgo))

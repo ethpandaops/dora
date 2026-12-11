@@ -11,13 +11,13 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 )
 
-// The slot metadata (inclusion lists, execution proofs) is collected in memory
-// for the bid cache's flush window. When the flush drops a slot, the caches
-// write the index values of the blocks they concern into Block.metadata, which
-// is persisted with the unfinalized block row and restored with it, so no
-// index value is ever looked up in a store. Every collected item is written to
-// the unfinalized_metadata table on the slot tick as crash copy; the items of
-// a slot are removed once its meta object is in the blockdb, or kept for
+// The slot metadata (execution proofs) is collected in memory for the bid
+// cache's flush window. When the flush drops a slot, the cache writes the
+// index values of the blocks it concerns into Block.metadata, which is
+// persisted with the unfinalized block row and restored with it, so no index
+// value is ever looked up in a store. Every collected item is written to the
+// unfinalized_metadata table on the slot tick as crash copy; the items of a
+// slot are removed once its meta object is in the blockdb, or kept for
 // metadataHistoryLength epochs where no blockdb takes them over.
 
 // blockMetadataValue returns one index value of a block: from its aggregated
@@ -62,14 +62,13 @@ func (indexer *Indexer) persistBlockMetadata(blocks []*Block) {
 // persistUnfinalizedMetadata writes the crash copies of the items collected
 // since the last call.
 func (indexer *Indexer) persistUnfinalizedMetadata() {
-	listEntries := indexer.inclusionListCache.collectDirtyEntries()
 	proofEntries := indexer.executionProofCache.collectDirtyEntries()
-	if len(listEntries) == 0 && len(proofEntries) == 0 {
+	if len(proofEntries) == 0 {
 		return
 	}
 
 	err := db.RunDBTransaction(func(tx *sqlx.Tx) error {
-		for _, entry := range append(listEntries, proofEntries...) {
+		for _, entry := range proofEntries {
 			if err := db.UpsertUnfinalizedMetadata(indexer.ctx, tx, entry); err != nil {
 				return fmt.Errorf("slot %d kind %d: %w", entry.Slot, entry.Kind, err)
 			}
@@ -79,25 +78,18 @@ func (indexer *Indexer) persistUnfinalizedMetadata() {
 	if err != nil {
 		indexer.logger.WithError(err).Errorf("error persisting unfinalized metadata")
 		// retried with the next tick
-		indexer.inclusionListCache.markDirtyEntries(listEntries)
 		indexer.executionProofCache.markDirtyEntries(proofEntries)
 	}
 }
 
 // deleteUnfinalizedMetadata removes the crash copies of slots whose meta
-// objects are in the blockdb: the lists and evaluations of listSlots, the
-// proofs of proofSlots.
-func (indexer *Indexer) deleteUnfinalizedMetadata(listSlots []uint64, proofSlots []uint64) {
-	if len(listSlots) == 0 && len(proofSlots) == 0 {
+// objects are in the blockdb.
+func (indexer *Indexer) deleteUnfinalizedMetadata(proofSlots []uint64) {
+	if len(proofSlots) == 0 {
 		return
 	}
 
 	err := db.RunDBTransaction(func(tx *sqlx.Tx) error {
-		if err := db.DeleteUnfinalizedMetadata(indexer.ctx, tx, listSlots, []dbtypes.UnfinalizedMetadataKind{
-			dbtypes.UnfinalizedMetadataInclusionList, dbtypes.UnfinalizedMetadataInclusionListEval,
-		}); err != nil {
-			return err
-		}
 		return db.DeleteUnfinalizedMetadata(indexer.ctx, tx, proofSlots, []dbtypes.UnfinalizedMetadataKind{
 			dbtypes.UnfinalizedMetadataExecutionProof,
 		})
@@ -148,18 +140,18 @@ func (indexer *Indexer) restoreUnfinalizedMetadata(finalizedSlot phase0.Slot, cu
 
 	restored := 0
 	err := db.StreamUnfinalizedMetadata(indexer.ctx, uint64(fromSlot), func(entry *dbtypes.UnfinalizedMetadata) {
-		var err error
 		switch entry.Kind {
 		case dbtypes.UnfinalizedMetadataExecutionProof:
-			err = indexer.executionProofCache.restoreEntry(entry)
+			if err := indexer.executionProofCache.restoreEntry(entry); err != nil {
+				indexer.logger.Warnf("error restoring unfinalized metadata %d/%d: %v", entry.Slot, entry.Kind, err)
+				return
+			}
+			restored++
+		case 1, 3, 4:
+			// Retired metadata kinds; skip silently.
 		default:
-			err = indexer.inclusionListCache.restoreEntry(entry)
+			indexer.logger.Warnf("skipping unknown unfinalized metadata kind %d at slot %d", entry.Kind, entry.Slot)
 		}
-		if err != nil {
-			indexer.logger.Warnf("error restoring unfinalized metadata %d/%d: %v", entry.Slot, entry.Kind, err)
-			return
-		}
-		restored++
 	})
 	if err != nil {
 		indexer.logger.WithError(err).Errorf("error restoring unfinalized metadata")

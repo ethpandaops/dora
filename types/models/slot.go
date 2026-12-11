@@ -28,8 +28,6 @@ type SlotPageData struct {
 	AttestersEnabled       bool                    `json:"attesters_enabled"`
 	SystemContracts        []*types.SystemContract `json:"system_contracts"`
 	TransactionDetails     []*SlotPageTransaction  `json:"transaction_details"`
-	InclusionListsEnabled  bool                    `json:"inclusion_lists_enabled"` // Inclusion lists (EIP-7805) are active for this slot; they are loaded lazily
-	InclusionListsCount    uint64                  `json:"inclusion_lists_count"`   // Number of inclusion lists published in this slot
 
 	EnsNameData
 	UpgradeLink  string `json:"upgrade_link"`
@@ -61,42 +59,44 @@ const (
 )
 
 type SlotPageBlockData struct {
-	BlockRoot                   []byte                  `json:"blockroot" ssz-size:"32"`
-	ParentRoot                  []byte                  `json:"parentroot" ssz-size:"32"`
-	StateRoot                   []byte                  `json:"stateroot" ssz-size:"32"`
-	BodyRoot                    []byte                  `json:"bodyroot" ssz-size:"32"`
-	Signature                   []byte                  `json:"signature" ssz-size:"96"`
-	RandaoReveal                []byte                  `json:"randaoreveal" ssz-size:"96"`
-	Graffiti                    []byte                  `json:"graffiti"`
-	HasEth1Data                 bool                    `json:"has_eth1_data"`
-	Eth1dataDepositroot         []byte                  `json:"eth1data_depositroot" ssz-size:"32"`
-	Eth1dataDepositcount        uint64                  `json:"eth1data_depositcount"`
-	Eth1dataBlockhash           []byte                  `json:"eth1data_blockhash" ssz-size:"32"`
-	SyncAggregateBits           []byte                  `json:"syncaggregate_bits"`
-	SyncAggregateSignature      []byte                  `json:"syncaggregate_signature" ssz-size:"96"`
-	SyncAggParticipation        float64                 `json:"syncaggregate_participation"`
-	SyncAggCommittee            []types.NamedValidator  `json:"syncaggregate_committee"`
-	ValidatorNames              []SlotPageValidatorName `json:"validator_names"`
-	ProposerSlashingsCount      uint64                  `json:"proposer_slashings_count"`
-	AttesterSlashingsCount      uint64                  `json:"attester_slashings_count"`
-	AttestationsCount           uint64                  `json:"attestations_count"`
-	DepositsCount               uint64                  `json:"deposits_count"`
-	WithdrawalsCount            uint64                  `json:"withdrawals_count"`
-	BLSChangesCount             uint64                  `json:"bls_changes_count"`
-	VoluntaryExitsCount         uint64                  `json:"voluntaryexits_count"`
-	SlashingsCount              uint64                  `json:"slashings_count"`
-	BlobsCount                  uint64                  `json:"blobs_count"`
-	ExecutionProofsCount        uint64                  `json:"execution_proofs_count"`
-	TransactionsCount           uint64                  `json:"transactions_count"`
-	TransactionsIndexed         bool                    `json:"transactions_indexed"` // At least one transaction has indexed execution data; the transaction list then shows the execution columns for every row
-	DepositRequestsCount        uint64                  `json:"deposit_receipts_count"`
-	WithdrawalRequestsCount     uint64                  `json:"withdrawal_requests_count"`
-	ConsolidationRequestsCount  uint64                  `json:"consolidation_requests_count"`
-	BuilderDepositRequestsCount uint64                  `json:"builder_deposit_requests_count"`
-	BuilderExitRequestsCount    uint64                  `json:"builder_exit_requests_count"`
-	RequestsFromParentPayload   bool                    `json:"requests_from_parent_payload"`
-	BidsCount                   uint64                  `json:"bids_count"`
-	PtcVotesCount               uint64                  `json:"ptc_votes_count"`
+	BlockRoot                            []byte                  `json:"blockroot" ssz-size:"32"`
+	ParentRoot                           []byte                  `json:"parentroot" ssz-size:"32"`
+	StateRoot                            []byte                  `json:"stateroot" ssz-size:"32"`
+	BodyRoot                             []byte                  `json:"bodyroot" ssz-size:"32"`
+	Signature                            []byte                  `json:"signature" ssz-size:"96"`
+	RandaoReveal                         []byte                  `json:"randaoreveal" ssz-size:"96"`
+	Graffiti                             []byte                  `json:"graffiti"`
+	HasEth1Data                          bool                    `json:"has_eth1_data"`
+	Eth1dataDepositroot                  []byte                  `json:"eth1data_depositroot" ssz-size:"32"`
+	Eth1dataDepositcount                 uint64                  `json:"eth1data_depositcount"`
+	Eth1dataBlockhash                    []byte                  `json:"eth1data_blockhash" ssz-size:"32"`
+	SyncAggregateBits                    []byte                  `json:"syncaggregate_bits"`
+	SyncAggregateSignature               []byte                  `json:"syncaggregate_signature" ssz-size:"96"`
+	SyncAggParticipation                 float64                 `json:"syncaggregate_participation"`
+	SyncAggCommittee                     []types.NamedValidator  `json:"syncaggregate_committee"`
+	ValidatorNames                       []SlotPageValidatorName `json:"validator_names"`
+	ProposerSlashingsCount               uint64                  `json:"proposer_slashings_count"`
+	AttesterSlashingsCount               uint64                  `json:"attester_slashings_count"`
+	AttestationsCount                    uint64                  `json:"attestations_count"`
+	DepositsCount                        uint64                  `json:"deposits_count"`
+	WithdrawalsCount                     uint64                  `json:"withdrawals_count"`
+	BLSChangesCount                      uint64                  `json:"bls_changes_count"`
+	VoluntaryExitsCount                  uint64                  `json:"voluntaryexits_count"`
+	SlashingsCount                       uint64                  `json:"slashings_count"`
+	BlobsCount                           uint64                  `json:"blobs_count"`
+	ExecutionProofsCount                 uint64                  `json:"execution_proofs_count"`
+	TransactionsCount                    uint64                  `json:"transactions_count"`
+	TransactionsIndexed                  bool                    `json:"transactions_indexed"` // At least one transaction has indexed execution data; the transaction list then shows the execution columns for every row
+	DepositRequestsCount                 uint64                  `json:"deposit_receipts_count"`
+	WithdrawalRequestsCount              uint64                  `json:"withdrawal_requests_count"`
+	ConsolidationRequestsCount           uint64                  `json:"consolidation_requests_count"`
+	BuilderDepositRequestsCount          uint64                  `json:"builder_deposit_requests_count"`
+	BuilderExitRequestsCount             uint64                  `json:"builder_exit_requests_count"`
+	ValidatorPQRegistrationRequestsCount uint64                  `json:"validator_pq_registration_requests_count"`
+	BuilderPQRegistrationRequestsCount   uint64                  `json:"builder_pq_registration_requests_count"`
+	RequestsFromParentPayload            bool                    `json:"requests_from_parent_payload"`
+	BidsCount                            uint64                  `json:"bids_count"`
+	PtcVotesCount                        uint64                  `json:"ptc_votes_count"`
 
 	SlotsPerEpoch        uint64 `json:"slots_per_epoch"`
 	TargetCommitteeSize  uint64 `json:"target_committee_size"`
@@ -107,25 +107,26 @@ type SlotPageBlockData struct {
 	Sizes                  *SlotPageBlockSizes    `json:"sizes,omitempty" ssz-type:"optional"`
 	PayloadDataUnavailable bool                   `json:"payload_data_unavailable"`
 
-	Attestations              []*SlotPageAttestation           `json:"attestations"`                        // Attestations included in this block
-	Deposits                  []*SlotPageDeposit               `json:"deposits"`                            // Deposits included in this block
-	VoluntaryExits            []*SlotPageVoluntaryExit         `json:"voluntary_exits"`                     // Voluntary Exits included in this block
-	AttesterSlashings         []*SlotPageAttesterSlashing      `json:"attester_slashings"`                  // Attester Slashings included in this block
-	ProposerSlashings         []*SlotPageProposerSlashing      `json:"proposer_slashings"`                  // Proposer Slashings included in this block
-	BLSChanges                []*SlotPageBLSChange             `json:"bls_changes"`                         // BLSChanges included in this block
-	Withdrawals               []*SlotPageWithdrawal            `json:"withdrawals"`                         // Withdrawals included in this block
-	Blobs                     []*SlotPageBlob                  `json:"blobs"`                               // Blob sidecars included in this block
-	Transactions              []*SlotPageTransaction           `json:"transactions"`                        // Transactions included in this block
-	DepositRequests           []*SlotPageDepositRequest        `json:"deposit_receipts"`                    // DepositRequests included in this block
-	WithdrawalRequests        []*SlotPageWithdrawalRequest     `json:"withdrawal_requests"`                 // WithdrawalRequests included in this block
-	ConsolidationRequests     []*SlotPageConsolidationRequest  `json:"consolidation_requests"`              // ConsolidationRequests included in this block
-	BuilderDepositRequests    []*SlotPageBuilderDepositRequest `json:"builder_deposit_requests"`            // Builder deposit requests processed by this block (Gloas)
-	BuilderExitRequests       []*SlotPageBuilderExitRequest    `json:"builder_exit_requests"`               // Builder exit requests processed by this block (Gloas)
-	Bids                      []*SlotPageBid                   `json:"bids"`                                // Execution payload bids for this block (ePBS)
-	HasGossipBids             bool                             `json:"has_gossip_bids"`                     // At least one bid came from an external builder (self-built bids are not gossiped)
-	PtcVotes                  *SlotPagePtcVotes                `json:"ptc_votes" ssz-type:"optional"`       // PTC votes included in this block (for previous slot)
-	BuilderPayment            *SlotPageBuilderPayment          `json:"builder_payment" ssz-type:"optional"` // Gloas builder-payment vote quorum for this slot
-	InclusionListsUnsatisfied int64                            `json:"inclusion_lists_unsatisfied"`         // Transactions of the previous slot's inclusion lists this block's payload left unsatisfied (-1 = not evaluated)
+	Attestations                    []*SlotPageAttestation                    `json:"attestations"`                        // Attestations included in this block
+	Deposits                        []*SlotPageDeposit                        `json:"deposits"`                            // Deposits included in this block
+	VoluntaryExits                  []*SlotPageVoluntaryExit                  `json:"voluntary_exits"`                     // Voluntary Exits included in this block
+	AttesterSlashings               []*SlotPageAttesterSlashing               `json:"attester_slashings"`                  // Attester Slashings included in this block
+	ProposerSlashings               []*SlotPageProposerSlashing               `json:"proposer_slashings"`                  // Proposer Slashings included in this block
+	BLSChanges                      []*SlotPageBLSChange                      `json:"bls_changes"`                         // BLSChanges included in this block
+	Withdrawals                     []*SlotPageWithdrawal                     `json:"withdrawals"`                         // Withdrawals included in this block
+	Blobs                           []*SlotPageBlob                           `json:"blobs"`                               // Blob sidecars included in this block
+	Transactions                    []*SlotPageTransaction                    `json:"transactions"`                        // Transactions included in this block
+	DepositRequests                 []*SlotPageDepositRequest                 `json:"deposit_receipts"`                    // DepositRequests included in this block
+	WithdrawalRequests              []*SlotPageWithdrawalRequest              `json:"withdrawal_requests"`                 // WithdrawalRequests included in this block
+	ConsolidationRequests           []*SlotPageConsolidationRequest           `json:"consolidation_requests"`              // ConsolidationRequests included in this block
+	BuilderDepositRequests          []*SlotPageBuilderDepositRequest          `json:"builder_deposit_requests"`            // Builder deposit requests processed by this block (Gloas)
+	BuilderExitRequests             []*SlotPageBuilderExitRequest             `json:"builder_exit_requests"`               // Builder exit requests processed by this block (Gloas)
+	ValidatorPQRegistrationRequests []*SlotPageValidatorPQRegistrationRequest `json:"validator_pq_registration_requests"`  // Validator PQ registration requests processed by this block (Heze)
+	BuilderPQRegistrationRequests   []*SlotPageBuilderPQRegistrationRequest   `json:"builder_pq_registration_requests"`    // Builder PQ registration requests processed by this block (Heze)
+	Bids                            []*SlotPageBid                            `json:"bids"`                                // Execution payload bids for this block (ePBS)
+	HasGossipBids                   bool                                      `json:"has_gossip_bids"`                     // At least one bid came from an external builder (self-built bids are not gossiped)
+	PtcVotes                        *SlotPagePtcVotes                         `json:"ptc_votes" ssz-type:"optional"`       // PTC votes included in this block (for previous slot)
+	BuilderPayment                  *SlotPageBuilderPayment                   `json:"builder_payment" ssz-type:"optional"` // Gloas builder-payment vote quorum for this slot
 }
 
 // SlotPageBlockSizes holds the encoded sizes of the block and its payload against their
@@ -436,6 +437,25 @@ type SlotPageBuilderExitRequest struct {
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
+	IsInactiveBuilder bool   `json:"is_inactive_builder"` // pubkey is a known builder but its index was reused
+}
+
+type SlotPageValidatorPQRegistrationRequest struct {
+	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
+	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
+	PQData         []byte `json:"pq_data" ssz-size:"72"`
+	Exists         bool   `json:"exists"`
+	ValidatorIndex uint64 `json:"validator_index"`
+	ValidatorName  string `json:"validator_name"`
+}
+
+type SlotPageBuilderPQRegistrationRequest struct {
+	SourceAddress     []byte `json:"source_address" ssz-size:"20"`
+	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
+	PQData            []byte `json:"pq_data" ssz-size:"36"`
+	HasBuilderIndex   bool   `json:"has_builder_index"`
+	BuilderIndex      uint64 `json:"builder_index"`
+	BuilderName       string `json:"builder_name"`
 	IsInactiveBuilder bool   `json:"is_inactive_builder"` // pubkey is a known builder but its index was reused
 }
 

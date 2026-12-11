@@ -63,46 +63,54 @@ type Block struct {
 }
 
 // BlockMetadata holds the index values of a block that are aggregated from the
-// slot metadata (inclusion lists, execution proofs) rather than from the block
-// itself. The metadata caches set them when they drop the slots the block
-// depends on; the values are persisted with the unfinalized block.
+// slot metadata (execution proofs) rather than from the block itself. The
+// metadata caches set them when they drop the slots the block depends on; the
+// values are persisted with the unfinalized block.
 type BlockMetadata struct {
-	// IlCount is the number of inclusion lists published in the block's slot.
-	IlCount int16
-	// IlUnsatisfied is the number of transactions of the previous slot's
-	// inclusion lists the block left unsatisfied; -1 if lists exist but were
-	// not evaluated against the block.
-	IlUnsatisfied int16
 	// ProofCount is the number of execution proofs collected for the block.
 	ProofCount int16
 }
 
 const (
-	blockMetadataVersion = 1
-	blockMetadataSize    = 7
+	blockMetadataVersionV1 = 1
+	blockMetadataSizeV1    = 7
+	blockMetadataVersion   = 2
+	blockMetadataSize      = 3
 )
 
-// encode packs the metadata as version byte followed by the values as little
-// endian int16.
+// encode packs the metadata as version byte followed by the proof count as
+// little endian int16.
 func (metadata *BlockMetadata) encode() []byte {
 	buf := make([]byte, blockMetadataSize)
 	buf[0] = blockMetadataVersion
-	binary.LittleEndian.PutUint16(buf[1:3], uint16(metadata.IlCount))
-	binary.LittleEndian.PutUint16(buf[3:5], uint16(metadata.IlUnsatisfied))
-	binary.LittleEndian.PutUint16(buf[5:7], uint16(metadata.ProofCount))
+	binary.LittleEndian.PutUint16(buf[1:3], uint16(metadata.ProofCount))
 	return buf
 }
 
-// decodeBlockMetadata unpacks metadata written by encode.
+// decodeBlockMetadata unpacks metadata written by encode, supporting both the
+// current v2 encoding and legacy v1 rows.
 func decodeBlockMetadata(data []byte) (*BlockMetadata, error) {
-	if len(data) < blockMetadataSize || data[0] != blockMetadataVersion {
+	if len(data) == 0 {
+		return nil, fmt.Errorf("unsupported block metadata encoding (0 bytes)")
+	}
+	switch data[0] {
+	case blockMetadataVersion:
+		if len(data) < blockMetadataSize {
+			return nil, fmt.Errorf("unsupported block metadata encoding (%d bytes)", len(data))
+		}
+		return &BlockMetadata{
+			ProofCount: int16(binary.LittleEndian.Uint16(data[1:3])),
+		}, nil
+	case blockMetadataVersionV1:
+		if len(data) < blockMetadataSizeV1 {
+			return nil, fmt.Errorf("unsupported block metadata encoding (%d bytes)", len(data))
+		}
+		return &BlockMetadata{
+			ProofCount: int16(binary.LittleEndian.Uint16(data[5:7])),
+		}, nil
+	default:
 		return nil, fmt.Errorf("unsupported block metadata encoding (%d bytes)", len(data))
 	}
-	return &BlockMetadata{
-		IlCount:       int16(binary.LittleEndian.Uint16(data[1:3])),
-		IlUnsatisfied: int16(binary.LittleEndian.Uint16(data[3:5])),
-		ProofCount:    int16(binary.LittleEndian.Uint16(data[5:7])),
-	}, nil
 }
 
 // GetMetadata returns a copy of the block's aggregated slot metadata, or nil if
@@ -821,12 +829,6 @@ func (block *Block) GetDbBlock(indexer *Indexer, isCanonical bool) *dbtypes.Slot
 
 	// an unknown slot metadata value only tells the slots upsert to keep the
 	// stored one; for display it is nothing
-	if dbBlock.IlCount == dbtypes.MetadataUnknown {
-		dbBlock.IlCount = 0
-	}
-	if dbBlock.IlUnsatisfied == dbtypes.MetadataUnknown {
-		dbBlock.IlUnsatisfied = 0
-	}
 	if dbBlock.ProofCount == dbtypes.MetadataUnknown {
 		dbBlock.ProofCount = 0
 	}

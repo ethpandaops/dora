@@ -44,7 +44,6 @@ type Client struct {
 	streamSubscription              *utils.Subscription[*rpc.BeaconStreamEvent]
 	executionPayloadSubscription    *utils.Subscription[*v1.ExecutionPayloadAvailableEvent]
 	executionPayloadBidSubscription *utils.Subscription[*gloas.SignedExecutionPayloadBid]
-	inclusionListSubscription       *utils.Subscription[*v1.InclusionListEvent]
 	executionProofSubscription      *utils.Subscription[*rpc.ExecutionProof]
 	singleAttestationSubscription   *utils.Subscription[*rpc.SingleAttestationEvent]
 
@@ -95,7 +94,6 @@ func (c *Client) startIndexing() {
 	c.streamSubscription = c.client.SubscribeStreamEvent(100, true)
 	c.executionPayloadSubscription = c.client.SubscribeExecutionPayloadAvailableEvent(100, true)
 	c.executionPayloadBidSubscription = c.client.SubscribeExecutionPayloadBidEvent(100, true)
-	c.inclusionListSubscription = c.client.SubscribeInclusionListEvent(100, true)
 	c.executionProofSubscription = c.client.SubscribeExecutionProofEvent(100, true)
 	c.singleAttestationSubscription = c.client.SubscribeSingleAttestationEvent(8192, false)
 
@@ -206,8 +204,6 @@ func (c *Client) runClientLoop() error {
 			if err != nil {
 				c.logger.Errorf("failed processing execution payload bid %v (%v): %v", executionPayloadBidEvent.Message.Slot, executionPayloadBidEvent.Message.ParentBlockRoot.String(), err)
 			}
-		case inclusionListEvent := <-c.inclusionListSubscription.Channel():
-			c.processInclusionListEvent(inclusionListEvent)
 		case executionProof := <-c.executionProofSubscription.Channel():
 			c.indexer.executionProofCache.addProof(executionProof)
 		case singleAttestation := <-c.singleAttestationSubscription.Channel():
@@ -770,24 +766,6 @@ func (c *Client) persistExecutionPayload(block *Block) error {
 
 		return nil
 	})
-}
-
-func (c *Client) processInclusionListEvent(inclusionListEvent *v1.InclusionListEvent) {
-	if inclusionListEvent.Data == nil || inclusionListEvent.Data.Message == nil {
-		return
-	}
-
-	// Track this client's observation with the receive time as offset from
-	// the start of the list's slot.
-	chainState := c.client.GetPool().GetChainState()
-	seenOffset := time.Since(chainState.SlotToTime(inclusionListEvent.Data.Message.Slot)).Milliseconds()
-	if seenOffset > math.MaxInt32 {
-		seenOffset = math.MaxInt32
-	} else if seenOffset < math.MinInt32 {
-		seenOffset = math.MinInt32
-	}
-
-	c.indexer.inclusionListCache.addInclusionList(inclusionListEvent.Data, c.client.GetName(), int32(seenOffset))
 }
 
 func (c *Client) processExecutionPayloadBidEvent(executionPayloadBidEvent *gloas.SignedExecutionPayloadBid) error {

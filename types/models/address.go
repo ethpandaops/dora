@@ -6,21 +6,24 @@ import (
 
 // AddressPageData is a struct to hold info for the address page
 type AddressPageData struct {
-	Address            []byte           `json:"address"`
-	AddressEnsName     string           `json:"address_ens_name"`  // primary (display) ENS name for this address (empty if none)
-	AddressEnsNames    []EnsNameEntry   `json:"address_ens_names"` // all resolved ENS names for this address across networks
-	AccountID          uint64           `json:"account_id"`
-	IsContract         bool             `json:"is_contract"`
-	DataRange          *ElDataRangeInfo `ssz-type:"optional"`
-	IsToken            bool             `json:"is_token"`
-	TokenName          string           `json:"token_name"`
-	TokenSymbol        string           `json:"token_symbol"`
-	TokenType          uint8            `json:"token_type"`
-	FirstFunded        uint64           `json:"first_funded"`
-	FundedBy           []byte           `json:"funded_by"`
-	FundedByID         uint64           `json:"funded_by_id"`
-	FundedByIsContract bool             `json:"funded_by_is_contract"`
-	LastNonce          uint64           `json:"last_nonce"`
+	Address                []byte           `json:"address"`
+	AddressEnsName         string           `json:"address_ens_name"`  // primary (display) ENS name for this address (empty if none)
+	AddressEnsNames        []EnsNameEntry   `json:"address_ens_names"` // all resolved ENS names for this address across networks
+	AccountID              uint64           `json:"account_id"`
+	IsContract             bool             `json:"is_contract"`
+	IsDelegated            bool             `json:"is_delegated"`
+	DelegationTarget       []byte           `json:"delegation_target"`
+	DelegationEcdsaRetired bool             `json:"delegation_ecdsa_retired"`
+	DataRange              *ElDataRangeInfo `ssz-type:"optional"`
+	IsToken                bool             `json:"is_token"`
+	TokenName              string           `json:"token_name"`
+	TokenSymbol            string           `json:"token_symbol"`
+	TokenType              uint8            `json:"token_type"`
+	FirstFunded            uint64           `json:"first_funded"`
+	FundedBy               []byte           `json:"funded_by"`
+	FundedByID             uint64           `json:"funded_by_id"`
+	FundedByIsContract     bool             `json:"funded_by_is_contract"`
+	LastNonce              uint64           `json:"last_nonce"`
 
 	// ETH Balance (from el_balances with token_id = 0)
 	EthBalance    float64 `json:"eth_balance"`

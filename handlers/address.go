@@ -177,6 +177,12 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		DataRange:  getElDataRangeInfo(),
 	}
 
+	if target, ecdsaRetired, delegated := utils.ParseDelegationCode(account.Delegation); delegated {
+		pageData.IsDelegated = true
+		pageData.DelegationTarget = target
+		pageData.DelegationEcdsaRetired = ecdsaRetired
+	}
+
 	// If this address is a detected token contract, surface a link to its token page.
 	if token, err := db.GetElTokenByContract(ctx, addressBytes); err == nil && token != nil {
 		pageData.IsToken = true
@@ -289,6 +295,8 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		default:
 			loadTransactionsTab(ctx, pageData, account, chainState, pageSize, urlArgs)
 		}
+	} else if tabView == "contract" {
+		loadContractTab(ctx, pageData, account)
 	}
 
 	// The tab templates dereference their filter and pager models unconditionally, but the
@@ -313,8 +321,8 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 	}
 
 	// Collect execution addresses shown on the page for ENS name resolution.
-	ensAddrs := make([][]byte, 0, len(pageData.Transactions)*2+len(pageData.TokenBalances)+2)
-	ensAddrs = append(ensAddrs, pageData.Address, pageData.FundedBy)
+	ensAddrs := make([][]byte, 0, len(pageData.Transactions)*2+len(pageData.TokenBalances)+3)
+	ensAddrs = append(ensAddrs, pageData.Address, pageData.FundedBy, pageData.DelegationTarget)
 	for _, tb := range pageData.TokenBalances {
 		ensAddrs = append(ensAddrs, tb.Contract)
 	}

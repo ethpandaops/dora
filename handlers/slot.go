@@ -21,6 +21,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -57,11 +58,12 @@ func Slot(w http.ResponseWriter, r *http.Request) {
 		"slot/consolidation_requests.html",
 		"slot/builder_deposit_requests.html",
 		"slot/builder_exit_requests.html",
+		"slot/validator_pq_registration_requests.html",
+		"slot/builder_pq_registration_requests.html",
 		"slot/bids.html",
 		"slot/arrival.html",
 		"_shared/arrival_chart.html",
 		"slot/ptc_votes.html",
-		"slot/inclusion_lists.html",
 		"slot/block_access_list.html",
 	)
 	var notfoundTemplateFiles = append(layoutTemplateFiles,
@@ -285,15 +287,8 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 	}
 
 	// Get all blocks for this slot (used for multi-block display and proposer fallback)
-	slotBlocks, slotBlockProposers, inclusionListIndex := getSlotBlocks(ctx, slot, blockRoot, blockData)
+	slotBlocks, slotBlockProposers, proofCount := getSlotBlocks(ctx, slot, blockRoot, blockData)
 	pageData.SlotBlocks = slotBlocks
-
-	// The inclusion lists published in this slot are loaded lazily; only their
-	// count from the slots index is known here.
-	if chainState.IsEip7805Enabled(epoch) && !pageData.Future {
-		pageData.InclusionListsEnabled = true
-		pageData.InclusionListsCount = uint64(max(inclusionListIndex.count, 0))
-	}
 
 	if blockData == nil {
 		pageData.Status = uint16(models.SlotStatusMissed)
@@ -340,13 +335,10 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 			blockUid = dbBlock.BlockUid
 		}
 		pageData.Block = getSlotPageBlockData(ctx, blockData, epochStatsValues, blockUid)
-		if pageData.Block != nil && pageData.InclusionListsEnabled {
-			pageData.Block.InclusionListsUnsatisfied = int64(inclusionListIndex.unsatisfied)
-		}
 		// The execution proofs of the block are loaded lazily; only their count from
 		// the slots index is known here.
 		if pageData.Block != nil {
-			pageData.Block.ExecutionProofsCount = uint64(max(inclusionListIndex.proofCount, 0))
+			pageData.Block.ExecutionProofsCount = uint64(max(proofCount, 0))
 		}
 
 		// Expose block transactions to the access-list UI via a stable field.
@@ -411,33 +403,26 @@ func buildSlotPageData(ctx context.Context, blockSlot int64, blockRoot []byte) (
 		for _, req := range block.BuilderExitRequests {
 			ensAddrs = append(ensAddrs, req.SourceAddress)
 		}
+		for _, req := range block.ValidatorPQRegistrationRequests {
+			ensAddrs = append(ensAddrs, req.SourceAddress)
+		}
+		for _, req := range block.BuilderPQRegistrationRequests {
+			ensAddrs = append(ensAddrs, req.SourceAddress)
+		}
 		pageData.SetEnsNames(resolveEnsNames(ctx, ensAddrs))
 	}
 
 	return pageData, cacheTimeout
 }
 
-// slotInclusionListIndex holds the per-block index values of the slots table that
-// gate the lazily loaded tabs of a slot page: the inclusion list values and the
-// execution proof count.
-type slotInclusionListIndex struct {
-	// count is the number of inclusion lists published in the slot.
-	count int16
-	// unsatisfied is the number of transactions of the previous slot's lists
-	// that the displayed block left unsatisfied (-1 = not evaluated).
-	unsatisfied int16
-	// proofCount is the number of execution proofs collected for the displayed block.
-	proofCount int16
-}
-
 // getSlotBlocks retrieves all blocks for a given slot and builds the SlotBlocks slice
 // for the multi-block display. Uses GetDbBlocksByFilter which handles both cache and database.
-// It also returns the slot's inclusion list index values, which are stored with the blocks.
-// Also returns a list of proposers from orphaned blocks (used as fallback when proposer is unknown).
-func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byte, currentBlockData *services.CombinedBlockResponse) ([]*models.SlotPageSlotBlock, []uint64, slotInclusionListIndex) {
+// It also returns the execution proof count of the displayed block and a list of proposers
+// from orphaned blocks (used as fallback when proposer is unknown).
+func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byte, currentBlockData *services.CombinedBlockResponse) ([]*models.SlotPageSlotBlock, []uint64, int16) {
 	slotBlocks := make([]*models.SlotPageSlotBlock, 0)
 	orphanedProposers := make([]uint64, 0)
-	inclusionListIndex := slotInclusionListIndex{}
+	var proofCount int16
 	hasCanonicalOrMissed := false
 
 	// Get all blocks for the slot (from cache and database)
@@ -452,9 +437,6 @@ func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byt
 		if dbBlock.Block == nil {
 			// This is a missed slot row (canonical proposer info without a block)
 			hasCanonicalOrMissed = true
-			if dbBlock.IlCount > inclusionListIndex.count {
-				inclusionListIndex.count = dbBlock.IlCount
-			}
 			slotBlocks = append(slotBlocks, &models.SlotPageSlotBlock{
 				BlockRoot: nil, // nil indicates missed
 				Status:    uint16(models.SlotStatusMissed),
@@ -492,12 +474,8 @@ func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byt
 			IsCurrent: isCurrent,
 		})
 
-		if dbBlock.Block.IlCount > inclusionListIndex.count {
-			inclusionListIndex.count = dbBlock.Block.IlCount
-		}
 		if isCurrent {
-			inclusionListIndex.unsatisfied = dbBlock.Block.IlUnsatisfied
-			inclusionListIndex.proofCount = dbBlock.Block.ProofCount
+			proofCount = dbBlock.Block.ProofCount
 		}
 	}
 
@@ -513,7 +491,7 @@ func getSlotBlocks(ctx context.Context, slot phase0.Slot, currentBlockRoot []byt
 		slotBlocks = append([]*models.SlotPageSlotBlock{missedBlock}, slotBlocks...)
 	}
 
-	return slotBlocks, orphanedProposers, inclusionListIndex
+	return slotBlocks, orphanedProposers, proofCount
 }
 
 func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlockResponse, epochStatsValues *beacon.EpochStatsValues, blockUid uint64) *models.SlotPageBlockData {
@@ -1067,6 +1045,8 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			getSlotPageConsolidationRequests(pageData, requests.Consolidations, blockData.Header.Message.Slot)
 			getSlotPageBuilderDeposits(ctx, pageData, requests.BuilderDeposits)
 			getSlotPageBuilderExits(ctx, pageData, requests.BuilderExits)
+			getSlotPageValidatorPQRegistrations(pageData, requests.ValidatorPQRegistrations, blockData.Header.Message.Slot)
+			getSlotPageBuilderPQRegistrations(ctx, pageData, requests.BuilderPQRegistrations)
 		}
 	}
 
@@ -1495,6 +1475,80 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 	}
 
 	pageData.BuilderExitRequestsCount = uint64(len(pageData.BuilderExitRequests))
+}
+
+func getSlotPageValidatorPQRegistrations(pageData *models.SlotPageBlockData, registrations []*heze.ValidatorPQRegistrationRequest, slot phase0.Slot) {
+	pageData.ValidatorPQRegistrationRequests = make([]*models.SlotPageValidatorPQRegistrationRequest, 0, len(registrations))
+
+	for _, reg := range registrations {
+		if reg == nil {
+			continue
+		}
+
+		requestData := &models.SlotPageValidatorPQRegistrationRequest{
+			SourceAddress: reg.SourceAddress[:],
+			PublicKey:     reg.ValidatorPubkey[:],
+			PQData:        reg.PQData[:],
+		}
+
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(reg.ValidatorPubkey); found {
+			fullIndex := uint64(validatorIdx)
+			if fullIndex&services.BuilderIndexFlag == 0 {
+				requestData.Exists = true
+				requestData.ValidatorIndex = fullIndex
+				requestData.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(fullIndex, slot)
+			}
+		}
+
+		pageData.ValidatorPQRegistrationRequests = append(pageData.ValidatorPQRegistrationRequests, requestData)
+	}
+
+	pageData.ValidatorPQRegistrationRequestsCount = uint64(len(pageData.ValidatorPQRegistrationRequests))
+}
+
+func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.SlotPageBlockData, registrations []*heze.BuilderPQRegistrationRequest) {
+	pageData.BuilderPQRegistrationRequests = make([]*models.SlotPageBuilderPQRegistrationRequest, 0, len(registrations))
+
+	resolvedIdx := make([]gloas.BuilderIndex, len(registrations))
+	resolvedOk := make([]bool, len(registrations))
+	indexes := make([]gloas.BuilderIndex, 0, len(registrations))
+	for i, reg := range registrations {
+		if reg == nil {
+			continue
+		}
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(reg.BuilderPubkey); found {
+			resolvedIdx[i] = builderIdx
+			resolvedOk[i] = true
+			indexes = append(indexes, builderIdx)
+		}
+	}
+	builders := services.GlobalBeaconService.GetActiveBuildersByIndexes(ctx, indexes)
+
+	for i, reg := range registrations {
+		if reg == nil {
+			continue
+		}
+
+		requestData := &models.SlotPageBuilderPQRegistrationRequest{
+			SourceAddress: reg.SourceAddress[:],
+			PublicKey:     reg.BuilderPubkey[:],
+			PQData:        reg.PQData[:],
+		}
+
+		if resolvedOk[i] {
+			if b := builders[resolvedIdx[i]]; b != nil && bytes.Equal(b.PublicKey[:], reg.BuilderPubkey[:]) {
+				requestData.HasBuilderIndex = true
+				requestData.BuilderIndex = uint64(resolvedIdx[i])
+				requestData.BuilderName = services.GlobalBeaconService.GetBuilderName(uint64(resolvedIdx[i]))
+			} else {
+				requestData.IsInactiveBuilder = true
+			}
+		}
+
+		pageData.BuilderPQRegistrationRequests = append(pageData.BuilderPQRegistrationRequests, requestData)
+	}
+
+	pageData.BuilderPQRegistrationRequestsCount = uint64(len(pageData.BuilderPQRegistrationRequests))
 }
 
 func getSlotPageBids(ctx context.Context, pageData *models.SlotPageBlockData, blockSlot phase0.Slot) {

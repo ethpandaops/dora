@@ -387,7 +387,7 @@ func (es *EpochStats) processState(indexer *Indexer, validatorSet []*all.Validat
 	// Only process states that have been fully loaded. A dependent state whose load was
 	// cancelled (e.g. context deadline exceeded) or pruned must not be processed, as its
 	// derived data (validator set, balances, duties) is missing or incomplete.
-	if es.dependentState == nil || es.dependentState.loadingStatus != 2 {
+	if es.dependentState == nil || es.dependentState.loadingStatus.Load() != 2 {
 		return
 	}
 

@@ -35,7 +35,7 @@ type wallclockSchedule struct {
 }
 
 // Wallclock maps between wall time and slots / epochs, following the slot
-// duration schedule of the chain specs (EIP-8198), and emits an event whenever
+// duration schedule of the chain specs, and emits an event whenever
 // the clock enters a new slot or epoch.
 type Wallclock struct {
 	setupMutex  sync.Mutex
@@ -102,9 +102,7 @@ func (w *Wallclock) SetupClock(genesisTime time.Time, specs *ChainSpec) error {
 	return nil
 }
 
-// newWallclockSchedule pre-calculates the segment cutoffs from the specs:
-// SLOT_DURATION_MS from genesis and SLOT_DURATION_MS_HEZE from the Heze fork
-// epoch on (EIP-8198). A fork epoch that cannot be represented (far future) is ignored.
+// newWallclockSchedule pre-calculates the segment cutoffs from the specs.
 func newWallclockSchedule(genesisTime time.Time, specs *ChainSpec) (*wallclockSchedule, error) {
 	if specs == nil {
 		return nil, errors.New("wallclock: missing chain specs")
@@ -124,31 +122,6 @@ func newWallclockSchedule(genesisTime time.Time, specs *ChainSpec) (*wallclockSc
 	}
 
 	segments := []wallclockSegment{{duration: genesisDuration}}
-
-	if specs.HezeForkEpoch != nil && specs.SlotDurationMsHeze > 0 {
-		forkEpoch := *specs.HezeForkEpoch
-
-		forkDuration, err := slotDurationFromMs(specs.SlotDurationMsHeze)
-		if err != nil {
-			return nil, err
-		}
-
-		switch {
-		case forkEpoch == 0:
-			segments[0].duration = forkDuration
-		case forkDuration == genesisDuration, forkEpoch > math.MaxUint64/specs.SlotsPerEpoch:
-		default:
-			slot := phase0.Slot(forkEpoch * specs.SlotsPerEpoch)
-			if uint64(slot) <= uint64(math.MaxInt64/genesisDuration) {
-				segments = append(segments, wallclockSegment{
-					epoch:    phase0.Epoch(forkEpoch),
-					slot:     slot,
-					offset:   time.Duration(slot) * genesisDuration,
-					duration: forkDuration,
-				})
-			}
-		}
-	}
 
 	return &wallclockSchedule{
 		genesisTime:   genesisTime,

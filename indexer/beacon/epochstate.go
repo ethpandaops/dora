@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -23,7 +24,7 @@ type epochState struct {
 	targetEpoch phase0.Epoch // the epoch this state is being prepared for
 
 	loadingCancel  context.CancelFunc
-	loadingStatus  uint8
+	loadingStatus  atomic.Uint32
 	retryCount     uint64
 	readyChanMutex sync.Mutex
 	readyChan      chan bool
@@ -45,6 +46,8 @@ type epochState struct {
 	pendingConsolidations     []*electra.PendingConsolidation
 	proposerLookahead         []phase0.ValidatorIndex
 	latestExecutionHash       phase0.Hash32
+	validatorPQRegistrations  map[phase0.ValidatorIndex][72]byte
+	builderPQRegistrations    map[phase0.BLSPubKey][36]byte
 }
 
 // newEpochState creates a new epochState instance with the root of the state to be loaded.
@@ -70,14 +73,14 @@ func (s *epochState) dispose() {
 
 func (s *epochState) awaitStateLoaded(ctx context.Context, timeout time.Duration) bool {
 	s.readyChanMutex.Lock()
-	if s.readyChan == nil && s.loadingStatus != 2 {
+	if s.readyChan == nil && s.loadingStatus.Load() != 2 {
 		s.readyChan = make(chan bool)
 	}
 	s.readyChanMutex.Unlock()
 
 	timeoutTime := time.Now().Add(timeout)
 	for {
-		if s.loadingStatus == 2 {
+		if s.loadingStatus.Load() == 2 {
 			return true
 		}
 		if s.retryCount > 10 {
@@ -98,11 +101,9 @@ func (s *epochState) awaitStateLoaded(ctx context.Context, timeout time.Duration
 
 // loadState loads the state for the epoch from the client.
 func (s *epochState) loadState(ctx context.Context, client *Client, cache *epochCache) (*all.BeaconState, error) {
-	if s.loadingStatus > 0 {
+	if !s.loadingStatus.CompareAndSwap(0, 1) {
 		return nil, fmt.Errorf("already loading")
 	}
-
-	s.loadingStatus = 1
 
 	ctx, cancel := context.WithTimeout(ctx, beaconStateRequestTimeout+(beaconHeaderRequestTimeout*2))
 	s.loadingCancel = cancel
@@ -110,8 +111,7 @@ func (s *epochState) loadState(ctx context.Context, client *Client, cache *epoch
 		s.loadingCancel = nil
 		cancel()
 
-		if s.loadingStatus == 1 {
-			s.loadingStatus = 0
+		if s.loadingStatus.CompareAndSwap(1, 0) {
 			s.retryCount++
 		}
 	}()
@@ -210,12 +210,12 @@ func (s *epochState) loadState(ctx context.Context, client *Client, cache *epoch
 
 	s.readyChanMutex.Lock()
 	defer s.readyChanMutex.Unlock()
+	s.loadingStatus.Store(2)
 	if s.readyChan != nil {
 		close(s.readyChan)
 		s.readyChan = nil
 	}
 
-	s.loadingStatus = 2
 	return resState, nil
 }
 
@@ -248,6 +248,11 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				e := phase0.Epoch(*specs.GloasForkEpoch)
 				gloasForkEpoch = &e
 			}
+			var hezeForkEpoch *phase0.Epoch
+			if specs.HezeForkEpoch != nil {
+				e := phase0.Epoch(*specs.HezeForkEpoch)
+				hezeForkEpoch = &e
+			}
 			stateEpoch := chainState.EpochOfSlot(state.Slot)
 			projectedValidators, projectedBalances := cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
 				genesisForkVersion:         specs.GenesisForkVersion,
@@ -255,6 +260,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				depositBalanceToConsume:    state.DepositBalanceToConsume,
 				maxPendingDepositsPerEpoch: specs.MaxPendingDepositsPerEpoch,
 				gloasForkEpoch:             gloasForkEpoch,
+				hezeForkEpoch:              hezeForkEpoch,
 				churnLimit: func(totalActiveBalance uint64) uint64 {
 					// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
 					return chainState.GetActivationChurnLimit(stateEpoch, totalActiveBalance)
@@ -330,6 +336,27 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 		s.latestExecutionHash = state.LatestExecutionPayloadHeader.BlockHash
 	}
 
+	if state.Version >= spec.DataVersionHeze {
+		if len(state.ValidatorPQRegistrations) > 0 {
+			valRegs := make(map[phase0.ValidatorIndex][72]byte, len(state.ValidatorPQRegistrations))
+			for _, reg := range state.ValidatorPQRegistrations {
+				if reg != nil {
+					valRegs[reg.ValidatorIndex] = reg.PQData
+				}
+			}
+			s.validatorPQRegistrations = valRegs
+		}
+		if len(state.BuilderPQRegistrations) > 0 {
+			bldRegs := make(map[phase0.BLSPubKey][36]byte, len(state.BuilderPQRegistrations))
+			for _, reg := range state.BuilderPQRegistrations {
+				if reg != nil {
+					bldRegs[reg.BuilderPubkey] = reg.PQData
+				}
+			}
+			s.builderPQRegistrations = bldRegs
+		}
+	}
+
 	s.proposerLookahead = state.ProposerLookahead
 
 	return nil
@@ -382,12 +409,14 @@ func (s *epochState) tryReplayFromParentState(
 		return nil
 	}
 
-	// Skip replay across fork boundaries. The Fulu→Gloas upgrade (upgrade_to_gloas, applied
-	// inside PrepareEpochPreState) is implemented, but the other fork upgrades are not, and
-	// crossing a boundary during this unverified parent-state reconstruction is avoided as a
-	// conservative measure: the source state for a fork epoch is instead obtained via API load
-	// + PrepareEpochPreState. Detect both a dependent-block/parent-state version mismatch and a
-	// fork change between the parent epoch and the target epoch, and fall back to the API.
+	// Skip replay across fork boundaries. While PrepareEpochPreState implements
+	// the Fulu->Gloas (upgrade_to_gloas) and Gloas->Heze (upgrade_to_heze)
+	// upgrades, earlier fork upgrades are not implemented and crossing a fork
+	// boundary during unverified parent-state reconstruction is avoided as a
+	// conservative measure: the source state for a fork epoch is instead obtained
+	// via API load + PrepareEpochPreState. Detect both a dependent-block/parent-state
+	// version mismatch and a fork change between the parent epoch and the target
+	// epoch, and fall back to the API.
 	chainState := client.indexer.consensusPool.GetChainState()
 	if depBeaconBlock.Version != parentState.Version ||
 		chainState.GetForkVersionAtEpoch(parentEpoch) != chainState.GetForkVersionAtEpoch(s.targetEpoch) {

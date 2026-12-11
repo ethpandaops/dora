@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"strconv"
@@ -2297,7 +2298,7 @@ func buildFramesFromEnvelope(pageData *models.TransactionPageData, frameTx *txty
 		frame.TargetLabel = framePredeployNames[target]
 
 		if key, msg, proof, ok := protocolFrame.ProofClaim(); ok {
-			applyProofClaim(frame, target, key, msg, proof, protocolFrame.IsProofCommitted())
+			applyProofClaim(frame, target, key, msg, proof)
 		} else if len(protocolFrame.Data) >= 4 && !protocolFrame.IsProof() {
 			frame.MethodID = protocolFrame.Data[:4]
 		}
@@ -2500,13 +2501,12 @@ func frameSpecies(frame *txtypes.Frame, sender common.Address, inValidationPrefi
 // applyProofClaim fills in a PROOF frame's claim. Like DEFAULT and VERIFY frames, a proof
 // frame is entered by ENTRY_POINT: a protocol verifier is evaluated natively and a
 // contract verifier is called in the pure context.
-func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte, committed bool) {
+func applyProofClaim(frame *models.TransactionPageDataFrame, verifier common.Address, key, msg common.Hash, proof []byte) {
 	frame.IsProof = true
 	frame.ProofKey = key.Bytes()
 	frame.ProofMsg = msg.Bytes()
 	frame.ProofMsgIsSigHash = msg == (common.Hash{})
 	frame.ProofLen = uint64(len(proof))
-	frame.ProofCommitted = committed
 
 	if name, ok := txtypes.ProtocolVerifierName(verifier); ok {
 		frame.ProofVerifierName = name
@@ -3065,8 +3065,9 @@ func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes
 	buildFrameSignatures(pageData, frameTx)
 	buildFrameRecentRoots(pageData, frameTx)
 
-	// Which of EIP-8141's extensions the payload used. A chain can run 8250 and 8272
-	// independently, so this is a property of the transaction rather than of the chain.
+	// Which of EIP-8141's payload extensions this transaction uses (for example
+	// EIP-8250 keyed nonces). EIP-8272 uses a canonical VERIFY frame rather than
+	// a payload extension.
 	pageData.FrameExtensions = frameTx.Extensions.String()
 	pageData.FrameHasKeyedNonces = frameTx.HasKeyedNonces()
 
@@ -3094,7 +3095,7 @@ func applyFrameTxEnvelope(pageData *models.TransactionPageData, frameTx *txtypes
 
 	for i, frame := range frameTx.Frames {
 		deadline, ok := frame.ExpiryDeadline()
-		if !ok {
+		if !ok || deadline > math.MaxInt64 {
 			continue
 		}
 
@@ -3183,7 +3184,7 @@ func buildFrameSignatures(pageData *models.TransactionPageData, frameTx *txtypes
 		} else {
 			keyPart := &models.TransactionPageDataSignaturePart{Name: "key", Value: key.Bytes()}
 			if verifier == txtypes.LeanSphincsVerifier {
-				keyPart.Note = "public key, PK.seed || PK.root"
+				keyPart.Note = "keccak256 of the public key"
 			}
 
 			// A protocol verifier evaluates the proof itself, so the claim is a checked
@@ -3241,7 +3242,7 @@ func frameDependencySignatures(frameIndex uint32, frame *txtypes.Frame) []*model
 }
 
 // frameProofSigner is the account a claim's key names. The secp256k1 and P256 verifiers
-// take an address left-padded to 32 bytes; a leanSPHINCS key is the public key itself,
+// take an address left-padded to 32 bytes; a leanSPHINCS key is the public key's hash,
 // and what a contract verifier's key means is its own business.
 func frameProofSigner(verifier common.Address, key common.Hash) (common.Address, bool) {
 	if verifier != txtypes.Secp256k1Verifier && verifier != txtypes.P256Verifier {
@@ -3329,9 +3330,18 @@ func decodeFrameSignature(verifier common.Address, proof []byte) []*models.Trans
 			part("qy", proof[96:128], ""),
 		}
 
+	case txtypes.LeanSphincsVerifier:
+		if len(proof) != txtypes.LeanSphincsProofLength {
+			return nil
+		}
+
+		// The signature after the public key has no fields worth naming.
+		return []*models.TransactionPageDataSignaturePart{
+			part("pk", proof[:txtypes.LeanSphincsPublicKeyLength], "public key, PK.seed || PK.root; the signature follows it"),
+		}
+
 	default:
-		// A leanSPHINCS signature has no fields worth naming, and a contract verifier's
-		// proof has no shape the protocol knows.
+		// A contract verifier's proof has no shape the protocol knows.
 		return nil
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/golang/snappy"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -353,6 +354,16 @@ func (tc *specTestCase) runOperation(t *testing.T, handler string) error {
 		request := &electra.ConsolidationRequest{}
 		tc.readSSZ(t, "consolidation_request", request)
 		processConsolidationRequest(s, request)
+
+	case "validator_pq_registration_request":
+		request := &heze.ValidatorPQRegistrationRequest{}
+		tc.readSSZ(t, "validator_pq_registration_request", request)
+		processValidatorPQRegistrationRequest(s, request)
+
+	case "builder_pq_registration_request":
+		request := &heze.BuilderPQRegistrationRequest{}
+		tc.readSSZ(t, "builder_pq_registration_request", request)
+		processBuilderPQRegistrationRequest(s, request)
 
 	case "sync_aggregate":
 		aggregate := &altair.SyncAggregate{}

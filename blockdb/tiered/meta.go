@@ -7,7 +7,7 @@ import (
 )
 
 // Slot meta objects are rarely read (only when a user expands the seen-by details
-// of a bid or opens the inclusion lists of a slot) and readers only fetch the
+// of a bid or opens the execution proofs of a slot) and readers only fetch the
 // sections they need, so they are not cached in the Pebble tier - all
 // operations go straight to the S3 primary.
 

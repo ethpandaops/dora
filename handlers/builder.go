@@ -209,6 +209,10 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 		GloasIsActive:    specs.GloasForkEpoch != nil && uint64(currentEpoch) >= *specs.GloasForkEpoch,
 	}
 
+	if pqData, ok := services.GlobalBeaconService.GetBuilderPQRegistration(phase0.BLSPubKey(builder.PublicKey)); ok {
+		pageData.PQData = pqData[:]
+	}
+
 	// Index-keyed names and buildoor links belong to the current occupant of the index, so a
 	// superseded builder is only named by its pubkey.
 	if superseded {

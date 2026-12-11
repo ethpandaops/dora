@@ -224,6 +224,8 @@ func ExecutionRequestsList(requests *all.ExecutionRequests) [][]byte {
 	add(0x02, len(requests.Consolidations), func(i int) sszItem { return requests.Consolidations[i] })
 	add(0x03, len(requests.BuilderDeposits), func(i int) sszItem { return requests.BuilderDeposits[i] })
 	add(0x04, len(requests.BuilderExits), func(i int) sszItem { return requests.BuilderExits[i] })
+	add(0x05, len(requests.ValidatorPQRegistrations), func(i int) sszItem { return requests.ValidatorPQRegistrations[i] })
+	add(0x06, len(requests.BuilderPQRegistrations), func(i int) sszItem { return requests.BuilderPQRegistrations[i] })
 	return list
 }
 

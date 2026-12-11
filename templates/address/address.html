@@ -35,16 +35,33 @@
               </div>
             </div>
             {{ end }}
-            {{ if .IsContract }}
+            {{ if or .IsContract .IsDelegated }}
             <div class="row border-bottom p-2 mx-0">
               <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Type of address">Type:</span></div>
               <div class="col-md-9">
-                <span class="badge rounded-pill text-bg-info">Contract</span>
+                {{ if .IsDelegated }}
+                  {{ if .DelegationEcdsaRetired }}
+                  <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip" title="EIP-7851 delegation indicator (0xef0101): account delegates to a contract with EOA ECDSA signing disabled">Delegated / ECDSA Disabled (EIP-7851)</span>
+                  {{ else }}
+                  <span class="badge rounded-pill text-bg-info" data-bs-toggle="tooltip" title="EIP-7702 delegation indicator (0xef0100): EOA delegates code execution to a contract">Delegated (EIP-7702)</span>
+                  {{ end }}
+                {{ else }}
+                  <span class="badge rounded-pill text-bg-info">Contract</span>
+                {{ end }}
                 {{ if .IsToken }}
                 <a href="/token/{{ formatEthAddressFull .Address }}" class="badge rounded-pill text-bg-primary text-decoration-none ms-1" data-bs-toggle="tooltip" title="View token page">
                   <i class="fas fa-coins me-1"></i>Token{{ if .TokenSymbol }} · {{ .TokenSymbol }}{{ end }}
                 </a>
                 {{ end }}
+              </div>
+            </div>
+            {{ end }}
+            {{ if .IsDelegated }}
+            <div class="row border-bottom p-2 mx-0">
+              <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Target contract address this account delegates code execution to">Delegated To:</span></div>
+              <div class="col-md-9 text-monospace">
+                {{ formatEthAddressFullLink .DelegationTarget }}
+                <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="{{ formatEthAddressFull .DelegationTarget }}"></i>
               </div>
             </div>
             {{ end }}
@@ -70,7 +87,7 @@
               </div>
             </div>
             {{ end }}
-            {{ if not .IsContract }}
+            {{ if or (not .IsContract) .IsDelegated }}
             <div class="row p-2 mx-0">
               <div class="col-md-3"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Latest transaction nonce">Nonce:</span></div>
               <div class="col-md-9">
@@ -152,7 +169,7 @@
         </a>
       </li>
       {{ end }}
-      {{ if .IsContract }}
+      {{ if or .IsContract .IsDelegated }}
       <li class="nav-item">
         <a class="nav-link{{ if eq .TabView "contract" }} active{{ end }}" id="contract-tab" data-lazy-tab="contract" data-bs-toggle="tab" data-bs-target="#contract" href="?v=contract" role="tab" aria-controls="contract" aria-selected="{{ if eq .TabView "contract" }}true{{ else }}false{{ end }}">
           <i class="fa fa-file-code me-2"></i> Contract
@@ -198,7 +215,7 @@
         {{ end }}
       </div>
       {{ end }}
-      {{ if .IsContract }}
+      {{ if or .IsContract .IsDelegated }}
       <div class="tab-pane fade{{ if eq .TabView "contract" }} show active{{ end }}" id="contract" role="tabpanel" aria-labelledby="contract-tab" data-loaded="{{ if eq .TabView "contract" }}true{{ else }}false{{ end }}">
         {{ if eq .TabView "contract" }}
           {{ template "addressContract" . }}

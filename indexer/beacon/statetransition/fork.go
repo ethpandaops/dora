@@ -8,6 +8,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/deneb"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
@@ -150,8 +151,8 @@ func maybeUpgradeToHeze(s *stateAccessor) {
 }
 
 // upgradeToHeze implements upgrade_to_heze: it mutates the embedded state in place from Gloas to
-// Heze, dropping the Eth1 bridge fields (EIP-8015) and extending the latest bid with the empty
-// inclusion list bits (EIP-7805).
+// Heze, dropping the Eth1 bridge fields (EIP-8015) and initializing the empty PQ registration
+// lists (EIP-8483).
 //
 // The spec asserts eth1_deposit_index == deposit_requests_start_index here, i.e. that the Eth1
 // bridge has been drained before the fork; like every other spec assert it is left to the node.
@@ -177,12 +178,14 @@ func upgradeToHeze(s *stateAccessor) {
 	s.ETH1DepositIndex = 0
 	s.DepositRequestsStartIndex = 0
 
-	// [Modified in Heze:EIP7805] the bid gains inclusion_list_bits, empty at the fork. The HTR
-	// dispatches on the bid's own version, so it has to follow the state's.
+	// latest_execution_payload_bid is copied unchanged (reuses Gloas ExecutionPayloadBid).
 	if s.LatestExecutionPayloadBid != nil {
 		s.LatestExecutionPayloadBid.Version = spec.DataVersionHeze
-		s.LatestExecutionPayloadBid.InclusionListBits = make([]byte, (s.specs.InclusionListCommitteeSize+7)/8)
 	}
+
+	// [New in Heze:EIP8483] PQ registration lists start empty at the fork.
+	s.ValidatorPQRegistrations = make([]*heze.ValidatorPQRegistration, 0)
+	s.BuilderPQRegistrations = make([]*heze.BuilderPQRegistration, 0)
 }
 
 // initializePtcWindow implements initialize_ptc_window: an empty previous epoch (SLOTS_PER_EPOCH

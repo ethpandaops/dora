@@ -32,7 +32,7 @@ func MarshalSignedBeaconBlockSSZ(dynSsz *dynssz.DynSsz, block *all.SignedBeaconB
 		err error
 	)
 
-	if utils.Config.KillSwitch.DisableSSZEncoding && !forceSSZ {
+	if utils.Config != nil && utils.Config.KillSwitch.DisableSSZEncoding && !forceSSZ {
 		ssz, err = block.MarshalJSON()
 		versionWord |= jsonVersionFlag
 	} else {
@@ -85,13 +85,21 @@ func UnmarshalSignedBeaconBlockSSZ(dynSsz *dynssz.DynSsz, versionWord uint64, ss
 
 // MarshalVersionedSignedExecutionPayloadEnvelopeSSZ marshals a signed execution payload envelope using SSZ encoding.
 func MarshalVersionedSignedExecutionPayloadEnvelopeSSZ(dynSsz *dynssz.DynSsz, payload *all.SignedExecutionPayloadEnvelope, compress bool) (version uint64, ssz []byte, err error) {
-	if utils.Config.KillSwitch.DisableSSZEncoding {
+	if payload == nil {
+		return 0, nil, errors.New("nil signed execution payload envelope")
+	}
+
+	if utils.Config != nil && utils.Config.KillSwitch.DisableSSZEncoding {
 		// SSZ encoding disabled, use json instead
 		version, ssz, err = marshalVersionedSignedExecutionPayloadEnvelopeJson(payload)
 	} else {
 		// SSZ encoding
-		version = uint64(spec.DataVersionGloas)
+		version = uint64(payload.Version)
 		ssz, err = dynSsz.MarshalSSZ(payload)
+	}
+
+	if err != nil {
+		return 0, nil, err
 	}
 
 	if compress {
@@ -146,7 +154,7 @@ func unmarshalVersionedSignedExecutionPayloadEnvelopeJson(version uint64, ssz []
 
 	payload := &all.SignedExecutionPayloadEnvelope{Version: spec.DataVersion(version - jsonVersionFlag)}
 	if err := payload.UnmarshalJSON(ssz); err != nil {
-		return nil, fmt.Errorf("failed to decode gloas signed execution payload envelope: %v", err)
+		return nil, fmt.Errorf("failed to decode signed execution payload envelope (version %d): %v", payload.Version, err)
 	}
 	return payload, nil
 }
@@ -203,10 +211,10 @@ func getBlockExecutionExtraData(b *all.SignedBeaconBlock) ([]byte, error) {
 		return nil, errors.New("nil block body")
 	}
 
-	switch b.Version {
-	case spec.DataVersionPhase0, spec.DataVersionAltair:
+	switch {
+	case b.Version < spec.DataVersionBellatrix:
 		return nil, errors.New("no execution payload in pre-bellatrix block")
-	case spec.DataVersionGloas, spec.DataVersionHeze:
+	case b.Version >= spec.DataVersionGloas:
 		// Execution payload is delivered in a separate envelope.
 		return nil, nil
 	}

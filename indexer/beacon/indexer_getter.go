@@ -437,8 +437,9 @@ func (indexer *Indexer) GetValidatorInclusionDistances(lookbackEpochs phase0.Epo
 	return indexer.validatorActivity.getValidatorInclusionDistances(lookbackEpochs)
 }
 
-// GetRecentValidatorBalances returns the most recent validator balances for the given fork.
-func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []phase0.Gwei {
+// getRecentEpochState returns the most recently loaded epochState (within 2 epochs of
+// head) for the given fork, or nil if none is ready.
+func (indexer *Indexer) getRecentEpochState(overrideForkId *ForkKey) *epochState {
 	chainState := indexer.consensusPool.GetChainState()
 
 	canonicalHead := indexer.GetCanonicalHead(overrideForkId)
@@ -448,7 +449,6 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 
 	headEpoch := chainState.EpochOfSlot(canonicalHead.Slot)
 
-	var epochStats *EpochStats
 	for {
 		cEpoch := chainState.EpochOfSlot(canonicalHead.Slot)
 		if headEpoch-cEpoch > 2 {
@@ -462,19 +462,73 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 		canonicalHead = dependentBlock
 
 		stats := indexer.epochCache.getEpochStats(cEpoch, dependentBlock.Root)
-		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus != 2) {
+		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 2) {
 			continue // retry previous state
 		}
 
-		epochStats = stats
-		break
-	}
+		if stats == nil {
+			return nil
+		}
 
-	if epochStats == nil || epochStats.dependentState == nil {
+		return stats.dependentState
+	}
+}
+
+// GetRecentValidatorBalances returns the most recent validator balances for the given fork.
+func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []phase0.Gwei {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil {
 		return nil
 	}
 
-	return epochStats.dependentState.validatorBalances
+	return state.validatorBalances
+}
+
+// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
+// for a validator from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) ([72]byte, bool) {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil || len(state.validatorPQRegistrations) == 0 {
+		return [72]byte{}, false
+	}
+
+	pqData, ok := state.validatorPQRegistrations[validatorIndex]
+	return pqData, ok
+}
+
+// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
+// for a batch of validator indices from the most recent loaded epoch state,
+// resolving the epoch state once.
+func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex][72]byte {
+	if len(indices) == 0 {
+		return nil
+	}
+
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil || len(state.validatorPQRegistrations) == 0 {
+		return nil
+	}
+
+	result := make(map[phase0.ValidatorIndex][72]byte)
+	for _, idx := range indices {
+		if pqData, ok := state.validatorPQRegistrations[idx]; ok {
+			result[idx] = pqData
+		}
+	}
+
+	return result
+}
+
+// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
+// for a builder pubkey from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) ([36]byte, bool) {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil || len(state.builderPQRegistrations) == 0 {
+		return [36]byte{}, false
+	}
+
+	pqData, ok := state.builderPQRegistrations[builderPubkey]
+	return pqData, ok
 }
 
 // GetFullValidatorByIndex returns the full validator set entry for a given validator index, including balances and validator status.
@@ -508,7 +562,7 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 			canonicalHead = dependentBlock
 
 			stats := indexer.epochCache.getEpochStats(cEpoch, dependentBlock.Root)
-			if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus != 2) {
+			if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 2) {
 				continue // retry previous state
 			}
 
@@ -522,7 +576,7 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 		}
 	}
 
-	hasBalances := epochStats != nil && epochStats.dependentState != nil && epochStats.dependentState.loadingStatus == 2
+	hasBalances := epochStats != nil && epochStats.dependentState != nil && epochStats.dependentState.loadingStatus.Load() == 2
 
 	var basicValidator *all.Validator
 	if hasBalances {
@@ -558,108 +612,12 @@ func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorI
 	return validatorData
 }
 
-// GetInclusionListsBySlot returns the cached inclusion lists published in the
-// given slot with the time they were first seen.
-func (indexer *Indexer) GetInclusionListsBySlot(slot phase0.Slot) []*InclusionListObservation {
-	return indexer.inclusionListCache.getInclusionLists(slot)
-}
-
-// GetInclusionListCount returns the number of inclusion lists published in
-// the given slot without a block.
-func (indexer *Indexer) GetInclusionListCount(slot phase0.Slot) int16 {
-	return indexer.inclusionListCache.getSlotListCount(slot)
-}
-
-// GetUnfinalizedSlotInclusionLists assembles the inclusion lists of a slot that
-// left the cache from their unfinalized_metadata items, where no blockdb took
-// them over. Returns nil if there are none.
-func (indexer *Indexer) GetUnfinalizedSlotInclusionLists(ctx context.Context, slot phase0.Slot) *btypes.SlotMeta {
-	return indexer.inclusionListCache.loadStoredSlotObject(ctx, slot)
-}
-
 // GetUnfinalizedExecutionProofs returns the execution proofs of a block that
 // left the cache from their unfinalized_metadata items, where no blockdb took
 // them over, in proof type order. The proof bytes are only included if withData
 // is set.
 func (indexer *Indexer) GetUnfinalizedExecutionProofs(ctx context.Context, slot phase0.Slot, blockRoot phase0.Root, withData bool) []*btypes.SlotExecutionProof {
 	return indexer.executionProofCache.loadStoredProofs(ctx, slot, blockRoot, withData)
-}
-
-// GetInclusionListSlots returns the slots the inclusion list cache holds lists for.
-func (indexer *Indexer) GetInclusionListSlots() []phase0.Slot {
-	return indexer.inclusionListCache.getSlots()
-}
-
-// GetSlotInclusionLists assembles the cached inclusion lists published in the
-// given slot with their committee, observations and evaluations as a bids
-// object without bids. Returns nil if the cache holds no lists for the slot.
-func (indexer *Indexer) GetSlotInclusionLists(slot phase0.Slot) *btypes.SlotMeta {
-	return indexer.inclusionListCache.getSlotObject(slot)
-}
-
-// GetInclusionListEvaluation returns the cached evaluation of the inclusion
-// lists of the given slot against a block of the following slot, or nil.
-func (indexer *Indexer) GetInclusionListEvaluation(slot phase0.Slot, blockRoot phase0.Root) *btypes.SlotInclusionListEval {
-	return indexer.inclusionListCache.getEvaluation(slot, blockRoot)
-}
-
-// SetInclusionListEvaluation stores the evaluation of the inclusion lists of
-// the given slot against one block of the following slot. The fragment must
-// hold exactly one evaluation with its own transaction and list tables.
-func (indexer *Indexer) SetInclusionListEvaluation(slot phase0.Slot, fragment *btypes.SlotInclusionLists) {
-	indexer.inclusionListCache.setEvaluation(slot, fragment)
-}
-
-// GetInclusionListCommittee returns the inclusion list committee of the given
-// slot on the canonical chain, or nil if its duties are not available.
-func (indexer *Indexer) GetInclusionListCommittee(slot phase0.Slot) *btypes.SlotInclusionListCommittee {
-	return indexer.getInclusionListCommittee(slot)
-}
-
-// getInclusionListCommittee computes the inclusion list committee of the given
-// slot on the canonical chain: the first INCLUSION_LIST_COMMITTEE_SIZE members
-// of the slot's concatenated beacon committees.
-func (indexer *Indexer) getInclusionListCommittee(slot phase0.Slot) *btypes.SlotInclusionListCommittee {
-	chainState := indexer.consensusPool.GetChainState()
-	specs := chainState.GetSpecs()
-	if specs == nil || specs.InclusionListCommitteeSize == 0 {
-		return nil
-	}
-
-	epoch := chainState.EpochOfSlot(slot)
-	slotIndex := int(chainState.SlotToSlotIndex(slot))
-
-	values := indexer.GetEpochStats(epoch, nil).GetOrLoadValues(indexer.ctx, indexer, true, false)
-	if values == nil || slotIndex >= len(values.AttesterDuties) {
-		return nil
-	}
-
-	members := make([]uint64, 0, 256)
-	for _, committee := range values.AttesterDuties[slotIndex] {
-		for _, activeIdx := range committee {
-			if int(activeIdx) < len(values.ActiveIndices) {
-				members = append(members, uint64(values.ActiveIndices[activeIdx]))
-			}
-		}
-	}
-	if len(members) == 0 {
-		return nil
-	}
-
-	committee := &btypes.SlotInclusionListCommittee{
-		Members: make([]uint64, 0, specs.InclusionListCommitteeSize),
-	}
-	for i := range specs.InclusionListCommitteeSize {
-		committee.Members = append(committee.Members, members[int(i)%len(members)])
-	}
-
-	if head := indexer.GetCanonicalHead(nil); head != nil {
-		if root, ok := indexer.GetShufflingDependentRoot(head, epoch); ok {
-			committee.DependentRoot = root
-		}
-	}
-
-	return committee
 }
 
 // GetShufflingDependentRoot returns the root that fixes the committee
@@ -784,7 +742,7 @@ func (indexer *Indexer) GetRecentBuilderBalances(overrideForkId *ForkKey) []phas
 		canonicalHead = dependentBlock
 
 		stats := indexer.epochCache.getEpochStats(cEpoch, dependentBlock.Root)
-		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus != 2) {
+		if cEpoch > 0 && (stats == nil || stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 2) {
 			continue // retry previous state
 		}
 
