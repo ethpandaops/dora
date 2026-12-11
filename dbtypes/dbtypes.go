@@ -758,6 +758,7 @@ type ElAccount struct {
 	IsContract   bool   `db:"is_contract"`
 	LastNonce    uint64 `db:"last_nonce"`
 	LastBlockUid uint64 `db:"last_block_uid"`
+	Delegation   []byte `db:"delegation"`
 }
 
 // EnsName holds a resolved primary ENS name for an execution address on one network.

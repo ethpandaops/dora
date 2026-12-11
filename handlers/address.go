@@ -16,7 +16,6 @@ import (
 	"github.com/ethereum/go-ethereum/ethclient"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
-	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/sirupsen/logrus"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -178,29 +177,12 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		DataRange:  getElDataRangeInfo(),
 	}
 
-	// Probe live bytecode via EL RPC to detect EIP-7702 (0xef0100) and EIP-7851
-	// (0xef0101, ECDSA deactivated) delegation indicators even for EOAs whose
-	// el_accounts row was indexed with is_contract=false before they delegated.
-	// Delegation status is cached per address across tabs and pagination; the
-	// Contract tab always fetches live bytecode so full runtime code is shown.
-	var fetchCode func(context.Context, common.Address) ([]byte, error)
-	var contractRpcUnavailable bool
-	if ethClient := getReadyEthClient(); ethClient != nil {
-		fetchCode = func(codeCtx context.Context, addr common.Address) ([]byte, error) {
-			return ethClient.CodeAt(codeCtx, addr, nil)
-		}
-	} else if tabView == "contract" {
-		contractRpcUnavailable = true
+	if target, ecdsaRetired, delegated := utils.ParseDelegationCode(account.Delegation); delegated {
+		pageData.IsDelegated = true
+		pageData.DelegationTarget = target
+		pageData.DelegationEcdsaRetired = ecdsaRetired
+		pageData.IsContract = true
 	}
-
-	delegationStatus, fetchedCode, codeFetched := probeAddressCode(
-		ctx,
-		addressDelegationCache,
-		common.BytesToAddress(account.Address),
-		tabView,
-		fetchCode,
-	)
-	applyDelegationStatus(pageData, delegationStatus)
 
 	// If this address is a detected token contract, surface a link to its token page.
 	if token, err := db.GetElTokenByContract(ctx, addressBytes); err == nil && token != nil {
@@ -310,20 +292,12 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		case "blockfees":
 			loadBlockFeesTab(ctx, pageData, account, chainState, pageSize, urlArgs)
 		case "contract":
-			if contractRpcUnavailable {
-				pageData.ContractRpcUnavailable = true
-			} else if codeFetched {
-				pageData.ContractBytecode = fetchedCode
-			}
+			loadContractTab(ctx, pageData, account)
 		default:
 			loadTransactionsTab(ctx, pageData, account, chainState, pageSize, urlArgs)
 		}
 	} else if tabView == "contract" {
-		if contractRpcUnavailable {
-			pageData.ContractRpcUnavailable = true
-		} else if codeFetched {
-			pageData.ContractBytecode = fetchedCode
-		}
+		loadContractTab(ctx, pageData, account)
 	}
 
 	// The tab templates dereference their filter and pager models unconditionally, but the
@@ -393,117 +367,20 @@ func getReadyEthClient() *ethclient.Client {
 	return nil
 }
 
-// EIP-7702 (0xef0100 + 20-byte target) and EIP-7851 (0xef0101 + 20-byte target,
-// ECDSA deactivated) delegation designator prefixes.
-var (
-	eip7702DelegationPrefix = []byte{0xef, 0x01, 0x00}
-	eip7851DelegationPrefix = []byte{0xef, 0x01, 0x01}
-)
+// loadContractTab fetches the deployed (runtime) bytecode via eth_getCode.
+func loadContractTab(ctx context.Context, pageData *models.AddressPageData, account *dbtypes.ElAccount) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
 
-const (
-	delegationCodeLength       = 3 + common.AddressLength
-	addressDelegationCacheSize = 4096
-	addressDelegationCacheTTL  = 2 * time.Minute
-)
-
-type addressDelegationStatus struct {
-	isDelegated   bool
-	target        []byte
-	ecdsaDisabled bool
-}
-
-var addressDelegationCache = expirable.NewLRU[common.Address, addressDelegationStatus](
-	addressDelegationCacheSize,
-	nil,
-	addressDelegationCacheTTL,
-)
-
-// parseDelegationCode inspects deployed bytecode and detects EIP-7702
-// (0xef0100 || target) and EIP-7851 (0xef0101 || target, ECDSA disabled)
-// delegation designators.
-func parseDelegationCode(code []byte) (target []byte, ecdsaDisabled bool, ok bool) {
-	if len(code) != delegationCodeLength {
-		return nil, false, false
+	ethClient := getReadyEthClient()
+	if ethClient == nil {
+		pageData.ContractRpcUnavailable = true
+		return
 	}
 
-	switch {
-	case bytes.Equal(code[:3], eip7702DelegationPrefix):
-		return append([]byte(nil), code[3:]...), false, true
-	case bytes.Equal(code[:3], eip7851DelegationPrefix):
-		return append([]byte(nil), code[3:]...), true, true
-	default:
-		return nil, false, false
+	if code, err := ethClient.CodeAt(ctx, common.BytesToAddress(account.Address), nil); err == nil {
+		pageData.ContractBytecode = code
 	}
-}
-
-func delegationStatusFromCode(code []byte) addressDelegationStatus {
-	target, ecdsaDisabled, ok := parseDelegationCode(code)
-	if !ok {
-		return addressDelegationStatus{}
-	}
-	return addressDelegationStatus{
-		isDelegated:   true,
-		target:        target,
-		ecdsaDisabled: ecdsaDisabled,
-	}
-}
-
-// probeAddressCode returns the EIP-7702/7851 delegation status for address and,
-// when live bytecode was fetched via eth_getCode, the raw bytecode. Non-contract
-// tabs reuse the per-address TTL cache so tab switches and pagination do not
-// repeat EL RPC calls; the contract tab always fetches live bytecode and
-// refreshes the cached delegation status.
-func probeAddressCode(
-	ctx context.Context,
-	cache *expirable.LRU[common.Address, addressDelegationStatus],
-	address common.Address,
-	tabView string,
-	fetchCode func(ctx context.Context, addr common.Address) ([]byte, error),
-) (addressDelegationStatus, []byte, bool) {
-	if tabView != "contract" && cache != nil {
-		if cached, ok := cache.Get(address); ok {
-			return cached, nil, false
-		}
-	}
-
-	if fetchCode == nil {
-		return addressDelegationStatus{}, nil, false
-	}
-
-	codeTimeout := 2 * time.Second
-	if tabView == "contract" {
-		codeTimeout = 10 * time.Second
-	}
-
-	codeCtx, cancel := context.WithTimeout(ctx, codeTimeout)
-	code, err := fetchCode(codeCtx, address)
-	cancel()
-	if err != nil {
-		return addressDelegationStatus{}, nil, false
-	}
-
-	status := delegationStatusFromCode(code)
-	if cache != nil {
-		cache.Add(address, status)
-	}
-	return status, code, true
-}
-
-// applyDelegationStatus populates delegation fields on pageData when status
-// carries an EIP-7702 (0xef0100) or EIP-7851 (0xef0101) delegation designator.
-func applyDelegationStatus(pageData *models.AddressPageData, status addressDelegationStatus) {
-	if status.isDelegated {
-		pageData.IsDelegated = true
-		pageData.DelegationTarget = append([]byte(nil), status.target...)
-		pageData.DelegationEcdsaRetired = status.ecdsaDisabled
-		pageData.IsContract = true
-	}
-}
-
-// applyDelegationCode populates delegation fields on pageData when code is an
-// EIP-7702 (0xef0100) or EIP-7851 (0xef0101) delegation designator.
-func applyDelegationCode(pageData *models.AddressPageData, code []byte) {
-	applyDelegationStatus(pageData, delegationStatusFromCode(code))
 }
 
 // parseAccountDirection maps the "dir" query value to a direction constant.

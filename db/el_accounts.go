@@ -14,15 +14,15 @@ func InsertElAccount(ctx context.Context, dbTx *sqlx.Tx, account *dbtypes.ElAcco
 
 	if DbEngine == dbtypes.DBEnginePgsql {
 		// Use ON CONFLICT with a no-op update to return the existing id on conflict.
-		query := "INSERT INTO el_accounts (address, funder_id, funded, is_contract, last_nonce, last_block_uid) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (address) DO UPDATE SET address = excluded.address RETURNING id"
-		err := dbTx.QueryRowContext(ctx, query, account.Address, account.FunderID, account.Funded, account.IsContract, account.LastNonce, account.LastBlockUid).Scan(&id)
+		query := "INSERT INTO el_accounts (address, funder_id, funded, is_contract, last_nonce, last_block_uid, delegation) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (address) DO UPDATE SET address = excluded.address RETURNING id"
+		err := dbTx.QueryRowContext(ctx, query, account.Address, account.FunderID, account.Funded, account.IsContract, account.LastNonce, account.LastBlockUid, account.Delegation).Scan(&id)
 		if err != nil {
 			return 0, err
 		}
 	} else {
 		// SQLite: use INSERT OR IGNORE to skip on duplicate address, then look up the id.
-		query := "INSERT OR IGNORE INTO el_accounts (address, funder_id, funded, is_contract, last_nonce, last_block_uid) VALUES ($1, $2, $3, $4, $5, $6)"
-		result, err := dbTx.ExecContext(ctx, query, account.Address, account.FunderID, account.Funded, account.IsContract, account.LastNonce, account.LastBlockUid)
+		query := "INSERT OR IGNORE INTO el_accounts (address, funder_id, funded, is_contract, last_nonce, last_block_uid, delegation) VALUES ($1, $2, $3, $4, $5, $6, $7)"
+		result, err := dbTx.ExecContext(ctx, query, account.Address, account.FunderID, account.Funded, account.IsContract, account.LastNonce, account.LastBlockUid, account.Delegation)
 		if err != nil {
 			return 0, err
 		}
@@ -49,9 +49,19 @@ func InsertElAccount(ctx context.Context, dbTx *sqlx.Tx, account *dbtypes.ElAcco
 	return id, nil
 }
 
+// UpdateElAccountDelegation stores the delegation designator code of an account, nil if it has none.
+func UpdateElAccountDelegation(ctx context.Context, dbTx *sqlx.Tx, id uint64, delegation []byte) error {
+	_, err := dbTx.ExecContext(ctx, EngineQuery(map[dbtypes.DBEngineType]string{
+		dbtypes.DBEnginePgsql:  "UPDATE el_accounts SET delegation = $1 WHERE id = $2 AND delegation IS DISTINCT FROM $1",
+		dbtypes.DBEngineSqlite: "UPDATE el_accounts SET delegation = $1 WHERE id = $2 AND delegation IS NOT $1",
+	}), delegation, id)
+
+	return err
+}
+
 func GetElAccountByID(ctx context.Context, id uint64) (*dbtypes.ElAccount, error) {
 	account := &dbtypes.ElAccount{}
-	err := ReaderDb.GetContext(ctx, account, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid FROM el_accounts WHERE id = $1", id)
+	err := ReaderDb.GetContext(ctx, account, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid, delegation FROM el_accounts WHERE id = $1", id)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +70,7 @@ func GetElAccountByID(ctx context.Context, id uint64) (*dbtypes.ElAccount, error
 
 func GetElAccountByAddress(ctx context.Context, address []byte) (*dbtypes.ElAccount, error) {
 	account := &dbtypes.ElAccount{}
-	err := ReaderDb.GetContext(ctx, account, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid FROM el_accounts WHERE address = $1", address)
+	err := ReaderDb.GetContext(ctx, account, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid, delegation FROM el_accounts WHERE address = $1", address)
 	if err != nil {
 		return nil, err
 	}
@@ -160,7 +170,7 @@ func GetElAccountsByAddresses(ctx context.Context, addresses [][]byte) (map[stri
 	var sql strings.Builder
 	args := make([]any, len(addresses))
 
-	fmt.Fprint(&sql, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid FROM el_accounts WHERE address IN (")
+	fmt.Fprint(&sql, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid, delegation FROM el_accounts WHERE address IN (")
 	for i, addr := range addresses {
 		args[i] = addr
 	}
@@ -191,7 +201,7 @@ func GetElAccountsByIDs(ctx context.Context, ids []uint64) ([]*dbtypes.ElAccount
 	var sql strings.Builder
 	args := make([]any, len(ids))
 
-	fmt.Fprint(&sql, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid FROM el_accounts WHERE id IN (")
+	fmt.Fprint(&sql, "SELECT id, address, funder_id, funded, is_contract, last_nonce, last_block_uid, delegation FROM el_accounts WHERE id IN (")
 	for i, id := range ids {
 		args[i] = id
 	}
