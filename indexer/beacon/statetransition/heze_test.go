@@ -200,13 +200,13 @@ func testHezeState(version spec.DataVersion, slot phase0.Slot, specs *consensus.
 func TestUpgradeToHezeDropsEth1AndInitializesPQRegistrations(t *testing.T) {
 	specs := testHezeSpecs(2)
 	ds := dynssz.NewDynSsz(map[string]any{
-		"SLOTS_PER_EPOCH":                                    specs.SlotsPerEpoch,
-		"SLOTS_PER_HISTORICAL_ROOT":                          specs.SlotsPerHistoricalRoot,
-		"EPOCHS_PER_HISTORICAL_VECTOR":                       specs.EpochsPerHistoricalVector,
-		"EPOCHS_PER_SLASHINGS_VECTOR":                        specs.EpochsPerSlashingVector,
-		"MIN_SEED_LOOKAHEAD":                                 specs.MinSeedLookahead,
-		"PTC_SIZE":                                           specs.PtcSize,
-		"SYNC_COMMITTEE_SIZE":                                uint64(32),
+		"SLOTS_PER_EPOCH":              specs.SlotsPerEpoch,
+		"SLOTS_PER_HISTORICAL_ROOT":    specs.SlotsPerHistoricalRoot,
+		"EPOCHS_PER_HISTORICAL_VECTOR": specs.EpochsPerHistoricalVector,
+		"EPOCHS_PER_SLASHINGS_VECTOR":  specs.EpochsPerSlashingVector,
+		"MIN_SEED_LOOKAHEAD":           specs.MinSeedLookahead,
+		"PTC_SIZE":                     specs.PtcSize,
+		"SYNC_COMMITTEE_SIZE":          uint64(32),
 		"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": specs.MaxValidatorPQRegistrationRequestsPerPayload,
 		"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD":   specs.MaxBuilderPQRegistrationRequestsPerPayload,
 	})
@@ -754,13 +754,13 @@ func TestHezeForkCrossingBLSDepositBoundary(t *testing.T) {
 	specs := testHezeSpecs(forkEpoch)
 	specs.MaxPendingDepositsPerEpoch = 1
 	ds := dynssz.NewDynSsz(map[string]any{
-		"SLOTS_PER_EPOCH":                                    specs.SlotsPerEpoch,
-		"SLOTS_PER_HISTORICAL_ROOT":                          specs.SlotsPerHistoricalRoot,
-		"EPOCHS_PER_HISTORICAL_VECTOR":                       specs.EpochsPerHistoricalVector,
-		"EPOCHS_PER_SLASHINGS_VECTOR":                        specs.EpochsPerSlashingVector,
-		"MIN_SEED_LOOKAHEAD":                                 specs.MinSeedLookahead,
-		"PTC_SIZE":                                           specs.PtcSize,
-		"SYNC_COMMITTEE_SIZE":                                uint64(32),
+		"SLOTS_PER_EPOCH":              specs.SlotsPerEpoch,
+		"SLOTS_PER_HISTORICAL_ROOT":    specs.SlotsPerHistoricalRoot,
+		"EPOCHS_PER_HISTORICAL_VECTOR": specs.EpochsPerHistoricalVector,
+		"EPOCHS_PER_SLASHINGS_VECTOR":  specs.EpochsPerSlashingVector,
+		"MIN_SEED_LOOKAHEAD":           specs.MinSeedLookahead,
+		"PTC_SIZE":                     specs.PtcSize,
+		"SYNC_COMMITTEE_SIZE":          uint64(32),
 		"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": specs.MaxValidatorPQRegistrationRequestsPerPayload,
 		"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD":   specs.MaxBuilderPQRegistrationRequestsPerPayload,
 	})
