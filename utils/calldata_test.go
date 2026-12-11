@@ -7,8 +7,8 @@ import (
 )
 
 func TestShouldSkipSignatureLookupPQSystemContracts(t *testing.T) {
-	valPQAddr := common.HexToAddress("0x0000A087e18201ADFAb5f03b33Cb571F7E158344")
-	bldPQAddr := common.HexToAddress("0x00001d225e8c1148b8f9C412a514727f9808ee20")
+	valPQAddr := common.HexToAddress("0x0000ec2ea08D4914025D922623cf84cb70008483")
+	bldPQAddr := common.HexToAddress("0x0000eBafD56733A5b2788C2d394e92E9A00b8483")
 	depositAddr := common.HexToAddress("0x00000000219ab540356cBB839Cbe05303d7705Fa")
 	normalAddr := common.HexToAddress("0x1111111111111111111111111111111111111111")
 
