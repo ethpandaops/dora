@@ -169,7 +169,7 @@
         </a>
       </li>
       {{ end }}
-      {{ if .IsContract }}
+      {{ if or .IsContract .IsDelegated }}
       <li class="nav-item">
         <a class="nav-link{{ if eq .TabView "contract" }} active{{ end }}" id="contract-tab" data-lazy-tab="contract" data-bs-toggle="tab" data-bs-target="#contract" href="?v=contract" role="tab" aria-controls="contract" aria-selected="{{ if eq .TabView "contract" }}true{{ else }}false{{ end }}">
           <i class="fa fa-file-code me-2"></i> Contract
@@ -215,7 +215,7 @@
         {{ end }}
       </div>
       {{ end }}
-      {{ if .IsContract }}
+      {{ if or .IsContract .IsDelegated }}
       <div class="tab-pane fade{{ if eq .TabView "contract" }} show active{{ end }}" id="contract" role="tabpanel" aria-labelledby="contract-tab" data-loaded="{{ if eq .TabView "contract" }}true{{ else }}false{{ end }}">
         {{ if eq .TabView "contract" }}
           {{ template "addressContract" . }}

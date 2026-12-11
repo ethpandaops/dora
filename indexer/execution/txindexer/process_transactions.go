@@ -753,10 +753,10 @@ func (ctx *txProcessingContext) resolveAccountsFromDB() error {
 			// New account - check if it's a contract (if not already known)
 			if !pending.isContract {
 				code := ctx.fetchAddressCode(addr)
-				pending.account.IsContract = len(code) > 0
-
 				if _, _, delegated := utils.ParseDelegationCode(code); delegated {
 					pending.account.Delegation = code
+				} else {
+					pending.account.IsContract = len(code) > 0
 				}
 			}
 			pending.isNew = true

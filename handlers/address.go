@@ -181,7 +181,6 @@ func buildAddressPageData(ctx context.Context, addressBytes []byte, tabView stri
 		pageData.IsDelegated = true
 		pageData.DelegationTarget = target
 		pageData.DelegationEcdsaRetired = ecdsaRetired
-		pageData.IsContract = true
 	}
 
 	// If this address is a detected token contract, surface a link to its token page.

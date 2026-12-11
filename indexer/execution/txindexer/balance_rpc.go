@@ -217,7 +217,6 @@ func (s *BalanceLookupService) ProcessPendingLookups(ctx context.Context) (dbCom
 		for _, acc := range newAccounts {
 			newAccount := &dbtypes.ElAccount{
 				Address:    acc.address,
-				IsContract: acc.delegation != nil,
 				Delegation: acc.delegation,
 			}
 
