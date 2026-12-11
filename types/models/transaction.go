@@ -298,7 +298,7 @@ type TransactionPageDataSignature struct {
 	SchemeName string `json:"scheme_name"`
 
 	// SignerAddr is the account the entry authorises for, where the claim's key is an
-	// address. A leanSPHINCS public key or a contract verifier's key names no account.
+	// address. A leanSPHINCS public key hash or a contract verifier's key names no account.
 	SignerAddr     []byte `json:"signer_addr"`
 	HasSigner      bool   `json:"has_signer"`
 	SignerIsSender bool   `json:"signer_is_sender"`

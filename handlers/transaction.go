@@ -3184,7 +3184,7 @@ func buildFrameSignatures(pageData *models.TransactionPageData, frameTx *txtypes
 		} else {
 			keyPart := &models.TransactionPageDataSignaturePart{Name: "key", Value: key.Bytes()}
 			if verifier == txtypes.LeanSphincsVerifier {
-				keyPart.Note = "public key, PK.seed || PK.root"
+				keyPart.Note = "keccak256 of the public key"
 			}
 
 			// A protocol verifier evaluates the proof itself, so the claim is a checked
@@ -3242,7 +3242,7 @@ func frameDependencySignatures(frameIndex uint32, frame *txtypes.Frame) []*model
 }
 
 // frameProofSigner is the account a claim's key names. The secp256k1 and P256 verifiers
-// take an address left-padded to 32 bytes; a leanSPHINCS key is the public key itself,
+// take an address left-padded to 32 bytes; a leanSPHINCS key is the public key's hash,
 // and what a contract verifier's key means is its own business.
 func frameProofSigner(verifier common.Address, key common.Hash) (common.Address, bool) {
 	if verifier != txtypes.Secp256k1Verifier && verifier != txtypes.P256Verifier {
@@ -3330,9 +3330,18 @@ func decodeFrameSignature(verifier common.Address, proof []byte) []*models.Trans
 			part("qy", proof[96:128], ""),
 		}
 
+	case txtypes.LeanSphincsVerifier:
+		if len(proof) != txtypes.LeanSphincsProofLength {
+			return nil
+		}
+
+		// The signature after the public key has no fields worth naming.
+		return []*models.TransactionPageDataSignaturePart{
+			part("pk", proof[:txtypes.LeanSphincsPublicKeyLength], "public key, PK.seed || PK.root; the signature follows it"),
+		}
+
 	default:
-		// A leanSPHINCS signature has no fields worth naming, and a contract verifier's
-		// proof has no shape the protocol knows.
+		// A contract verifier's proof has no shape the protocol knows.
 		return nil
 	}
 }

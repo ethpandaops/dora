@@ -470,13 +470,22 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 		t.Errorf("entry 1 = %+v, want the paymaster's over an explicit digest", payer)
 	}
 
-	// A leanSPHINCS key is a public key and a contract verifier's key is its own
+	// A leanSPHINCS key is a public key's hash and a contract verifier's key is its own
 	// business: neither names an account, so the key is shown as it is.
 	for _, entry := range []*models.TransactionPageDataSignature{sphincs, contract} {
-		if entry.HasSigner || len(entry.Parts) != 1 || entry.Parts[0].Name != "key" {
+		if entry.HasSigner || len(entry.Parts) == 0 || entry.Parts[0].Name != "key" {
 			t.Errorf("entry %d = %+v, want the key and no signer", entry.Index, entry)
 		}
 
+	}
+
+	// A leanSPHINCS proof leads with the public key its claim hashes.
+	if len(sphincs.Parts) != 2 || sphincs.Parts[1].Name != "pk" || len(sphincs.Parts[1].Value) != txtypes.LeanSphincsPublicKeyLength {
+		t.Errorf("leanSPHINCS parts = %+v, want the key and the public key", sphincs.Parts)
+	}
+
+	if len(contract.Parts) != 1 {
+		t.Errorf("contract parts = %+v, want the key alone", contract.Parts)
 	}
 
 	// The protocol checks a leanSPHINCS proof itself; only a contract verifier's claim is
@@ -489,7 +498,7 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 		t.Errorf("contract role = %q", contract.Role)
 	}
 
-	if sphincs.SchemeName != "leanSPHINCS" || len(sphincs.Signature) != txtypes.LeanSphincsSignatureLength {
+	if sphincs.SchemeName != "leanSPHINCS" || len(sphincs.Signature) != txtypes.LeanSphincsProofLength {
 		t.Errorf("entry 2 = %q with %d proof bytes", sphincs.SchemeName, len(sphincs.Signature))
 	}
 
