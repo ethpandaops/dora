@@ -11,7 +11,7 @@ import (
 
 func TestPubKeyForms(t *testing.T) {
 	xmss := pq.XMSSPubKey{0xff, 0x01, 0x02}
-	xmss[31] = 0x7a
+	xmss[35] = 0x7a
 
 	var stateKey all.PubKey
 

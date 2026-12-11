@@ -198,7 +198,7 @@ func processRandao(s *stateAccessor, block *all.SignedBeaconBlock) {
 	if s.isPQ() {
 		leaf := block.Message.Body.VRFReveal[0]
 
-		data := make([]byte, 0, 32+32+len(s.specs.DomainRandao))
+		data := make([]byte, 0, 32+len(leaf)+len(s.specs.DomainRandao))
 		data = append(data, s.RANDAOMixes[idx][:]...)
 		data = append(data, leaf[:]...)
 		data = append(data, s.specs.DomainRandao[:]...)
@@ -311,7 +311,7 @@ func processFuluExecutionPayload(s *stateAccessor, block *all.SignedBeaconBlock)
 // settles its builder payment when the current block builds on a full parent payload.
 // Spec: new first step of process_block in Gloas — payload envelopes no longer trigger
 // state transitions; instead each block processes its parent's delivered payload via
-// block.body.parent_execution_requests. Heze (EIP-7805) keeps the same body field.
+// block.body.parent_execution_requests. Heze keeps the same body field.
 //
 // New in Gloas: https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-process_parent_execution_payload
 func processParentExecutionPayload(s *stateAccessor, block *all.SignedBeaconBlock) {

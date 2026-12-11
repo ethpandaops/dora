@@ -69,7 +69,7 @@ func processPendingDeposits(s *stateAccessor) error {
 		}
 
 		switch {
-		case isValidatorWithdrawn || (s.isPQ() && isLegacyPubkey(deposit.Pubkey)):
+		case isValidatorWithdrawn:
 			// Deposited balance will never become active. Apply without consuming churn.
 			applyPendingDeposit(s, deposit, pubkeyIndex, depositDomain)
 
@@ -136,6 +136,11 @@ func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubk
 		pubkey := ComputeDepositPubkey(deposit.Pubkey)
 		if existingIdx, ok := pubkeyIndex[pubkey]; ok {
 			s.increaseBalance(existingIdx, deposit.Amount)
+			return
+		}
+
+		// deposits creating validators with BLS withdrawal credentials are skipped
+		if len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
 			return
 		}
 

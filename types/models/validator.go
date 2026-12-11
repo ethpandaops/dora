@@ -42,6 +42,7 @@ type ValidatorPageData struct {
 	WithdrawCredentials      []byte                                `json:"withdraw_credentials" ssz-size:"32"`
 	ShowWithdrawAddress      bool                                  `json:"show_withdraw_address"`
 	WithdrawAddress          []byte                                `json:"withdraw_address" ssz-size:"20"`
+	PQData                   []byte                                `json:"pq_data,omitempty"`
 	ExitReason               string                                `json:"exit_reason"`
 	ExitReasonSlot           uint64                                `json:"exit_reason_slot"`
 	ExitReasonSlashing       bool                                  `json:"exit_reason_slashing"`

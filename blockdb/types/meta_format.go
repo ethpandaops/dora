@@ -2,10 +2,8 @@
 //
 // One object stores the gossip-side meta data of a single slot: all execution
 // payload bids of the slot together with their gossip observations (which
-// clients saw each bid and when), the inclusion lists published in the
-// slot together with their evaluation (see inclusionlists_format.go) and the
-// execution proofs of the slot's blocks (see executionproofs_format.go). The
-// object is self-sufficient (full bid fields,
+// clients saw each bid and when) and the execution proofs of the slot's blocks
+// (see executionproofs_format.go). The object is self-sufficient (full bid fields,
 // not just key tuples), so historic bid data could be served from the blockdb
 // alone without the relational block_bids table. Clients are identified by
 // name via a per-object client table, so objects stay decodable across client
@@ -93,14 +91,10 @@ const (
 )
 
 // Section types of a meta object.
+// Section types 3..7 are reserved/retired.
 const (
 	MetaSectionClients            uint16 = 1 // client name table
 	MetaSectionBids               uint16 = 2 // bid records
-	MetaSectionInclusionTxs       uint16 = 3 // raw inclusion list transactions
-	MetaSectionInclusionLists     uint16 = 4 // inclusion list records
-	MetaSectionInclusionEvals     uint16 = 5 // inclusion list evaluations per target block
-	MetaSectionInclusionCommittee uint16 = 6 // inclusion list committee members
-	MetaSectionInclusionTxHashes  uint16 = 7 // inclusion list transaction hash table
 	MetaSectionExecutionProofs    uint16 = 8 // execution proof index records
 	MetaSectionExecutionProofData uint16 = 9 // execution proof bytes
 )
@@ -125,11 +119,7 @@ type SlotMetaFlags uint8
 const (
 	// SlotMetaFlagBids selects the bids with their observations.
 	SlotMetaFlagBids SlotMetaFlags = 1 << 0
-	// SlotMetaFlagInclusionLists selects the inclusion lists with their
-	// committee, observations, transaction hashes and evaluations.
-	SlotMetaFlagInclusionLists SlotMetaFlags = 1 << 1
-	// SlotMetaFlagInclusionTxs selects the raw inclusion list transactions.
-	SlotMetaFlagInclusionTxs SlotMetaFlags = 1 << 2
+	// Bits 1..2 are reserved/retired.
 	// SlotMetaFlagExecutionProofs selects the execution proof index (signer,
 	// type and size per proof, without the proof bytes).
 	SlotMetaFlagExecutionProofs SlotMetaFlags = 1 << 3
@@ -147,11 +137,9 @@ func (f SlotMetaFlags) wantsSection(sectionType uint16) bool {
 		return true
 	case MetaSectionBids:
 		return f&SlotMetaFlagBids != 0
-	case MetaSectionInclusionCommittee, MetaSectionInclusionLists,
-		MetaSectionInclusionTxHashes, MetaSectionInclusionEvals:
-		return f&SlotMetaFlagInclusionLists != 0
-	case MetaSectionInclusionTxs:
-		return f&SlotMetaFlagInclusionTxs != 0
+	case 3, 4, 5, 6, 7:
+		// Section IDs 3..7 are retired and dropped on read.
+		return false
 	case MetaSectionExecutionProofs:
 		return f&(SlotMetaFlagExecutionProofs|SlotMetaFlagExecutionProofData) != 0
 	case MetaSectionExecutionProofData:
@@ -170,17 +158,12 @@ type SlotMetaSection struct {
 }
 
 // SlotMeta holds all bids of one slot with their gossip observations and the
-// inclusion lists published in the slot. It is the input to EncodeSlotMeta and
+// execution proofs of the slot's blocks. It is the input to EncodeSlotMeta and
 // the result of DecodeSlotMeta.
 type SlotMeta struct {
 	Slot    uint64
 	Clients []string
 	Bids    []*SlotMetaBid
-
-	// InclusionLists holds the inclusion lists published in this slot and
-	// their evaluations against the blocks of the following slot. Nil if the
-	// slot has none.
-	InclusionLists *SlotInclusionLists
 
 	// ExecutionProofs holds the execution proofs of the slot's blocks. Nil if the
 	// slot has none.
@@ -347,17 +330,9 @@ func EncodeSlotMeta(s *SlotMeta) ([]byte, error) {
 	}
 	sections = append(sections, &SlotMetaSection{Type: MetaSectionBids, Data: bidsData})
 
-	// The large raw transaction and proof data sections go last, so the
-	// sections before them stay within reach of a prefix read.
-	var txSection, proofDataSection *SlotMetaSection
-	if s.InclusionLists != nil {
-		var ilSections []*SlotMetaSection
-		ilSections, txSection, err = encodeInclusionListSections(s.InclusionLists, len(s.Clients))
-		if err != nil {
-			return nil, err
-		}
-		sections = append(sections, ilSections...)
-	}
+	// The large proof data section goes last, so the sections before it stay
+	// within reach of a prefix read.
+	var proofDataSection *SlotMetaSection
 	if len(s.ExecutionProofs) > 0 {
 		var proofSection *SlotMetaSection
 		proofSection, proofDataSection, err = encodeExecutionProofSections(s.ExecutionProofs)
@@ -368,9 +343,6 @@ func EncodeSlotMeta(s *SlotMeta) ([]byte, error) {
 	}
 
 	sections = append(sections, s.Extra...)
-	if txSection != nil {
-		sections = append(sections, txSection)
-	}
 	if proofDataSection != nil {
 		sections = append(sections, proofDataSection)
 	}
@@ -670,7 +642,6 @@ func decodeSlotMetaSections(slot uint64, sections []*SlotMetaSection) (*SlotMeta
 	maskLen := (clientCount + 7) / 8
 	s.Bids = []*SlotMetaBid{}
 
-	var ilSections []*SlotMetaSection
 	var proofSection, proofDataSection *SlotMetaSection
 	for _, section := range sections {
 		switch section.Type {
@@ -689,9 +660,8 @@ func decodeSlotMetaSections(slot uint64, sections []*SlotMetaSection) (*SlotMeta
 				return nil, err
 			}
 			s.Bids = bids
-		case MetaSectionInclusionCommittee, MetaSectionInclusionLists,
-			MetaSectionInclusionTxHashes, MetaSectionInclusionEvals, MetaSectionInclusionTxs:
-			ilSections = append(ilSections, section)
+		case 3, 4, 5, 6, 7:
+			// Section IDs 3..7 are reserved/retired and intentionally dropped.
 		default:
 			s.Extra = append(s.Extra, &SlotMetaSection{
 				Type:  section.Type,
@@ -699,14 +669,6 @@ func decodeSlotMetaSections(slot uint64, sections []*SlotMetaSection) (*SlotMeta
 				Data:  bytes.Clone(section.Data),
 			})
 		}
-	}
-
-	if len(ilSections) > 0 {
-		lists, err := decodeInclusionListSections(ilSections, maskLen)
-		if err != nil {
-			return nil, err
-		}
-		s.InclusionLists = lists
 	}
 
 	if proofSection != nil {
@@ -827,11 +789,11 @@ func readBidRecord(data []byte, pos int, slot uint64, clientCount int, maskLen i
 }
 
 // MergeSlotMeta merges two meta objects for the same slot, unifying their
-// client tables, bid lists, inclusion lists and execution proofs. Observations
-// keep the earliest first-seen offset per client; for bids and proofs present in
-// both objects those of the second (newer) object win. Sections of unknown type are kept,
-// those of the newer object replacing same-typed ones of the older. Either
-// argument may be nil.
+// client tables, bid lists and execution proofs. Observations keep the
+// earliest first-seen offset per client; for bids and proofs present in both
+// objects those of the second (newer) object win. Sections of unknown type are
+// kept, those of the newer object replacing same-typed ones of the older.
+// Either argument may be nil.
 func MergeSlotMeta(a, b *SlotMeta) *SlotMeta {
 	if a == nil {
 		return b
@@ -895,9 +857,6 @@ func MergeSlotMeta(a, b *SlotMeta) *SlotMeta {
 		})
 	}
 
-	merged.InclusionLists = mergeSlotInclusionLists(
-		a.InclusionLists, a.Clients, b.InclusionLists, b.Clients, clientIdx, len(merged.Clients),
-	)
 	merged.ExecutionProofs = mergeSlotExecutionProofs(a.ExecutionProofs, b.ExecutionProofs)
 
 	extraIdx := make(map[uint16]int, len(a.Extra)+len(b.Extra))

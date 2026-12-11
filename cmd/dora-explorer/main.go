@@ -243,7 +243,6 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/slot/{slotOrHash}/tracoor", handlers.SlotTracoor).Methods("GET")
 	router.HandleFunc("/slot/{slotOrHash}/duties", handlers.SlotDuties).Methods("GET")
 	router.HandleFunc("/slot/{slotOrHash}/bidseen", handlers.SlotBidSeen).Methods("GET")
-	router.HandleFunc("/slot/{slotOrHash}/inclusionlists", handlers.SlotInclusionLists).Methods("GET")
 	router.HandleFunc("/slot/{slotOrHash}/proofs", handlers.SlotExecutionProofs).Methods("GET")
 	router.HandleFunc("/slot/{slotOrHash}/proofs/{type}/{prover}", handlers.SlotExecutionProofDownload).Methods("GET")
 	router.HandleFunc("/slot/{slotOrHash}/arrival", handlers.SlotArrival).Methods("GET")
@@ -389,7 +388,6 @@ func startApi(router *mux.Router) {
 		{"/v1/slot/{slotOrHash}/bids", api.APISlotBidsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/slot/{slotOrHash}/block_access_list", api.APISlotBlockAccessListV1, []string{"GET", "OPTIONS"}, 2},
 		{"/v1/slot/{slotOrHash}/ptc_votes", api.APISlotPtcVotesV1, []string{"GET", "OPTIONS"}, 1},
-		{"/v1/slot/{slotOrHash}/inclusion_lists", api.APISlotInclusionListsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/slot/{slotOrHash}/payload_header", api.APISlotPayloadHeaderV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/slots", api.APISlotsV1, []string{"GET", "OPTIONS"}, 1},
 

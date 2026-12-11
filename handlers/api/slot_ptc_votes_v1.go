@@ -119,7 +119,8 @@ func APISlotPtcVotesV1(w http.ResponseWriter, r *http.Request) {
 	votedSlot := resolvedSlot - 1
 	votedEpoch := chainState.EpochOfSlot(votedSlot)
 	data.VotedSlot = uint64(votedSlot)
-	data.TotalPtcSize = specs.PtcSize
+	ptcSize := specs.PtcSizeAt(votedEpoch)
+	data.TotalPtcSize = ptcSize
 
 	depRoot, hasFork, ok := parseDutiesFork(r.Context(), w, r, votedEpoch)
 	if !ok {
@@ -153,7 +154,7 @@ func APISlotPtcVotesV1(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	votedPositions := make(map[uint64]bool, specs.PtcSize)
+	votedPositions := make(map[uint64]bool, ptcSize)
 	totalVotes := uint64(0)
 
 	for _, pa := range payloadAttestations {
@@ -173,8 +174,8 @@ func APISlotPtcVotesV1(w http.ResponseWriter, r *http.Request) {
 		}
 
 		bitCount := uint64(len(pa.AggregationBits)) * 8
-		if bitCount > specs.PtcSize {
-			bitCount = specs.PtcSize
+		if bitCount > ptcSize {
+			bitCount = ptcSize
 		}
 		seenValidators := make(map[uint64]bool)
 		bitVoteCount := uint64(0)
@@ -237,13 +238,13 @@ func APISlotPtcVotesV1(w http.ResponseWriter, r *http.Request) {
 		for _, agg := range data.Aggregates {
 			agg.VotePercent = float64(agg.VoteCount) / float64(totalUniqueValidators) * 100
 		}
-	case specs.PtcSize > 0:
+	case ptcSize > 0:
 		totalVoted := uint64(len(votedPositions))
-		data.NonVoterCount = specs.PtcSize - totalVoted
-		data.Participation = float64(totalVoted) / float64(specs.PtcSize)
-		data.NonVoterPercent = float64(data.NonVoterCount) / float64(specs.PtcSize) * 100
+		data.NonVoterCount = ptcSize - totalVoted
+		data.Participation = float64(totalVoted) / float64(ptcSize)
+		data.NonVoterPercent = float64(data.NonVoterCount) / float64(ptcSize) * 100
 		for _, agg := range data.Aggregates {
-			agg.VotePercent = float64(agg.VoteCount) / float64(specs.PtcSize) * 100
+			agg.VotePercent = float64(agg.VoteCount) / float64(ptcSize) * 100
 		}
 	}
 	data.VoteCount = totalVotes

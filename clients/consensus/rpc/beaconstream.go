@@ -29,7 +29,6 @@ const (
 	StreamFinalizedEvent           uint16 = 0x04
 	StreamExecutionPayloadEvent    uint16 = 0x08
 	StreamExecutionPayloadBidEvent uint16 = 0x10
-	StreamInclusionListEvent       uint16 = 0x20
 	StreamFastConfirmationEvent    uint16 = 0x40
 	StreamExecutionProofEvent      uint16 = 0x80
 	StreamSingleAttestationEvent   uint16 = 0x100
@@ -231,9 +230,6 @@ func (bs *BeaconStream) ensureAncillaryStreams(events uint16) {
 	gloasEvents := events & (StreamExecutionPayloadEvent | StreamExecutionPayloadBidEvent)
 	bs.startAncillaryStream(gloasEvents)
 
-	hezeEvents := events & StreamInclusionListEvent
-	bs.startAncillaryStream(hezeEvents)
-
 	// fast confirmation is an optional node feature (not fork gated), so it gets its
 	// own stream that silently gives up if the node rejects the topic
 	fastConfirmationEvents := events & StreamFastConfirmationEvent
@@ -284,8 +280,6 @@ func (bs *BeaconStream) runAncillaryStream(events uint16) {
 				bs.processExecutionPayloadAvailableEvent(evt)
 			case "execution_payload_bid":
 				bs.processExecutionPayloadBidEvent(evt)
-			case "inclusion_list":
-				bs.processInclusionListEvent(evt)
 			case "fast_confirmation":
 				bs.processFastConfirmationEvent(evt)
 			case "execution_proof":
@@ -387,16 +381,6 @@ func (bs *BeaconStream) subscribeStream(endpoint string, events uint16, optional
 		}
 
 		fmt.Fprintf(&topics, "execution_payload_bid")
-
-		topicsCount++
-	}
-
-	if events&StreamInclusionListEvent > 0 {
-		if topicsCount > 0 {
-			fmt.Fprintf(&topics, ",")
-		}
-
-		fmt.Fprintf(&topics, "inclusion_list")
 
 		topicsCount++
 	}
@@ -584,21 +568,6 @@ func (bs *BeaconStream) processFastConfirmationEvent(evt eventstream.StreamEvent
 
 	bs.EventChan <- &BeaconStreamEvent{
 		Event: StreamFastConfirmationEvent,
-		Data:  &parsed,
-	}
-}
-
-func (bs *BeaconStream) processInclusionListEvent(evt eventstream.StreamEvent) {
-	var parsed v1.InclusionListEvent
-
-	err := json.Unmarshal([]byte(evt.Data()), &parsed)
-	if err != nil {
-		bs.logger.Warnf("beacon block stream failed to decode inclusion_list event: %v", err)
-		return
-	}
-
-	bs.EventChan <- &BeaconStreamEvent{
-		Event: StreamInclusionListEvent,
 		Data:  &parsed,
 	}
 }

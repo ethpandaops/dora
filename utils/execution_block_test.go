@@ -20,6 +20,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/holiman/uint256"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -98,6 +99,31 @@ func testPayload(t *testing.T, version spec.DataVersion) (*all.ExecutionPayload,
 			exit := append(append([]byte{0x04, 0x0c}, make([]byte, 19)...), append([]byte{0x0d}, make([]byte, 47)...)...)
 			el = append(el, exit)
 		}
+		if version >= spec.DataVersionHeze {
+			var valPQ [72]byte
+			valPQ[0], valPQ[71] = 0x11, 0x22
+			requests.ValidatorPQRegistrations = []*heze.ValidatorPQRegistrationRequest{{
+				SourceAddress:   bellatrix.ExecutionAddress{0x0e},
+				ValidatorPubkey: phase0.BLSPubKey{0x0f},
+				PQData:          valPQ,
+			}}
+			valPQReq := append([]byte{0x05}, requests.ValidatorPQRegistrations[0].SourceAddress[:]...)
+			valPQReq = append(valPQReq, requests.ValidatorPQRegistrations[0].ValidatorPubkey[:]...)
+			valPQReq = append(valPQReq, valPQ[:]...)
+			el = append(el, valPQReq)
+
+			var bldPQ [36]byte
+			bldPQ[0], bldPQ[35] = 0x33, 0x44
+			requests.BuilderPQRegistrations = []*heze.BuilderPQRegistrationRequest{{
+				SourceAddress: bellatrix.ExecutionAddress{0x10},
+				BuilderPubkey: phase0.BLSPubKey{0x11},
+				PQData:        bldPQ,
+			}}
+			bldPQReq := append([]byte{0x06}, requests.BuilderPQRegistrations[0].SourceAddress[:]...)
+			bldPQReq = append(bldPQReq, requests.BuilderPQRegistrations[0].BuilderPubkey[:]...)
+			bldPQReq = append(bldPQReq, bldPQ[:]...)
+			el = append(el, bldPQReq)
+		}
 		h := types.CalcRequestsHash(el)
 		header.RequestsHash = &h
 	}
@@ -115,7 +141,7 @@ func testPayload(t *testing.T, version spec.DataVersion) (*all.ExecutionPayload,
 }
 
 func TestExecutionBlockFromPayload(t *testing.T) {
-	for _, version := range []spec.DataVersion{spec.DataVersionBellatrix, spec.DataVersionCapella, spec.DataVersionDeneb, spec.DataVersionElectra, spec.DataVersionFulu, spec.DataVersionGloas} {
+	for _, version := range []spec.DataVersion{spec.DataVersionBellatrix, spec.DataVersionCapella, spec.DataVersionDeneb, spec.DataVersionElectra, spec.DataVersionFulu, spec.DataVersionGloas, spec.DataVersionHeze} {
 		p, parentRoot, requests, bal, ref := testPayload(t, version)
 		eb := ExecutionBlockFromPayload(p, parentRoot, requests, bal)
 		if eb.Block == nil {
@@ -200,7 +226,7 @@ func TestExecutionBlockVerify(t *testing.T) {
 }
 
 func TestExecutionBlockJSON(t *testing.T) {
-	for _, version := range []spec.DataVersion{spec.DataVersionBellatrix, spec.DataVersionCapella, spec.DataVersionDeneb, spec.DataVersionElectra, spec.DataVersionFulu, spec.DataVersionGloas} {
+	for _, version := range []spec.DataVersion{spec.DataVersionBellatrix, spec.DataVersionCapella, spec.DataVersionDeneb, spec.DataVersionElectra, spec.DataVersionFulu, spec.DataVersionGloas, spec.DataVersionHeze} {
 		p, parentRoot, requests, bal, ref := testPayload(t, version)
 		fields, err := ExecutionBlockFromPayload(p, parentRoot, requests, bal).BlockJSON()
 		if err != nil {
@@ -244,42 +270,50 @@ func TestExecutionRequestsListEmpty(t *testing.T) {
 }
 
 func TestEnvelopeSSZSize(t *testing.T) {
-	p, parentRoot, requests, bal, _ := testPayload(t, spec.DataVersionGloas)
-	env := &all.SignedExecutionPayloadEnvelope{
-		Version: spec.DataVersionGloas,
-		Message: &all.ExecutionPayloadEnvelope{Version: spec.DataVersionGloas, Payload: p, ExecutionRequests: requests, ParentBeaconBlockRoot: parentRoot},
-	}
 	ds := dynssz.GetGlobalDynSsz()
-	enc, err := ds.MarshalSSZ(env)
-	if err != nil {
-		t.Fatal(err)
-	}
-	size, err := EnvelopeSSZSize(ds, env, bal)
-	if err != nil || size != uint64(len(enc)) {
-		t.Fatalf("size %d (err %v), marshalled %d", size, err, len(enc))
-	}
+	for _, version := range []spec.DataVersion{spec.DataVersionGloas, spec.DataVersionHeze} {
+		t.Run(version.String(), func(t *testing.T) {
+			p, parentRoot, requests, bal, _ := testPayload(t, version)
+			env := &all.SignedExecutionPayloadEnvelope{
+				Version: version,
+				Message: &all.ExecutionPayloadEnvelope{Version: version, Payload: p, ExecutionRequests: requests, ParentBeaconBlockRoot: parentRoot},
+			}
+			enc, err := ds.MarshalSSZ(env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			size, err := EnvelopeSSZSize(ds, env, bal)
+			if err != nil || size != uint64(len(enc)) {
+				t.Fatalf("size %d (err %v), marshalled %d", size, err, len(enc))
+			}
 
-	// Stored envelope with a pruned BAL: the preserved BAL is substituted back.
-	p.BlockAccessList = nil
-	if pruned, _ := EnvelopeSSZSize(ds, env, bal); pruned != size {
-		t.Fatalf("pruned envelope size %d, want %d", pruned, size)
-	}
-	if p.BlockAccessList != nil {
-		t.Fatal("EnvelopeSSZSize mutated the envelope")
+			// Stored envelope with a pruned BAL: the preserved BAL is substituted back.
+			p.BlockAccessList = nil
+			if pruned, _ := EnvelopeSSZSize(ds, env, bal); pruned != size {
+				t.Fatalf("pruned envelope size %d, want %d", pruned, size)
+			}
+			if p.BlockAccessList != nil {
+				t.Fatal("EnvelopeSSZSize mutated the envelope")
+			}
+		})
 	}
 }
 
 func TestBeaconBlockSSZSize(t *testing.T) {
 	// The slot page sizes the beacon block via DynSsz.SizeSSZ; it must equal the
-	// encoded length, for blocks with an inline payload (Fulu) and without (Gloas).
+	// encoded length, for blocks with an inline payload (Fulu) and without (Gloas, Heze).
 	ds := dynssz.GetGlobalDynSsz()
 	fuluPayload, _, fuluRequests, _, _ := testPayload(t, spec.DataVersionFulu)
+	_, _, hezeRequests, _, _ := testPayload(t, spec.DataVersionHeze)
 	for _, block := range []*all.SignedBeaconBlock{
 		{Version: spec.DataVersionFulu, Message: &all.BeaconBlock{Version: spec.DataVersionFulu, Body: &all.BeaconBlockBody{
 			Version: spec.DataVersionFulu, Graffiti: [32]byte{0x01}, ExecutionPayload: fuluPayload, ExecutionRequests: fuluRequests,
 		}}},
 		{Version: spec.DataVersionGloas, Message: &all.BeaconBlock{Version: spec.DataVersionGloas, Body: &all.BeaconBlockBody{
 			Version: spec.DataVersionGloas, Graffiti: [32]byte{0x02},
+		}}},
+		{Version: spec.DataVersionHeze, Message: &all.BeaconBlock{Version: spec.DataVersionHeze, Body: &all.BeaconBlockBody{
+			Version: spec.DataVersionHeze, Graffiti: [32]byte{0x03}, ParentExecutionRequests: hezeRequests,
 		}}},
 	} {
 		enc, err := ds.MarshalSSZ(block)

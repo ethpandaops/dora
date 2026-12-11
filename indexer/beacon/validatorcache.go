@@ -18,6 +18,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -798,7 +799,7 @@ func calculateValidatorChecksum(v *all.Validator) uint64 {
 	// Create a byte slice containing all validator fields
 	data := make([]byte, 0)
 	data = append(data, v.PublicKey[:]...)
-	if v.VRFRoot != (phase0.Root{}) {
+	if v.VRFRoot != (pq.VRFRoot{}) {
 		data = append(data, v.VRFRoot[:]...)
 	}
 	data = append(data, v.WithdrawalCredentials[:]...)

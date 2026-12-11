@@ -120,9 +120,10 @@ func TestProjectOrderingAndGating(t *testing.T) {
 }
 
 // TestProjectGloasBuilderFilter verifies that, when a Gloas fork is scheduled, new
-// 0xB0 (builder) deposits whose estimated processing epoch is at or after the fork
-// are dropped (they are onboarded as builders at the fork), while those processed
-// before the fork — and all non-builder deposits — still project.
+// 0xB0 (builder) deposits whose estimated processing epoch is strictly after the fork
+// are dropped (they remain in pending_deposits when upgrade_to_gloas runs after the
+// F-1 -> F epoch transition), while those processed at or before the fork boundary
+// — and all non-builder deposits — still project.
 func TestProjectGloasBuilderFilter(t *testing.T) {
 	domain := depositsig.Domain(phase0.Version{})
 	const amount = phase0.Gwei(32_000_000_000)
@@ -133,11 +134,13 @@ func TestProjectGloasBuilderFilter(t *testing.T) {
 	execWc[0] = 0x01
 
 	// Churn = one deposit per epoch; processing starts at currentEpoch+1 = 101.
-	// So queue position k is processed at epoch 101+k.
+	// So queue position k is processed at epoch 101+k. With gloasEpoch = 102,
+	// epochs 101 and 102 both run under Fulu rules before upgrade_to_gloas fires
+	// at the start of epoch 102.
 	skA, pkA := testKeyPair(t, 0x0A) // builder, epoch 101 (< fork) -> kept (validator)
-	skB, pkB := testKeyPair(t, 0x0B) // builder, epoch 102 (< fork) -> kept (validator)
-	skC, pkC := testKeyPair(t, 0x0C) // builder, reaches fork epoch 103 -> onboarded as builder, dropped
-	skD, pkD := testKeyPair(t, 0x0D) // builder, reaches fork epoch 103 -> onboarded as builder, dropped
+	skB, pkB := testKeyPair(t, 0x0B) // builder, epoch 102 (== fork boundary, pre-upgrade) -> kept (validator)
+	skC, pkC := testKeyPair(t, 0x0C) // builder, epoch 103 (> fork) -> onboarded as builder, dropped
+	skD, pkD := testKeyPair(t, 0x0D) // builder, epoch 103 (> fork) -> onboarded as builder, dropped
 	skE, pkE := testKeyPair(t, 0x0E) // exec, processes right after the fork (epoch 103) -> kept (validator)
 
 	deposits := []*electra.PendingDeposit{
@@ -148,7 +151,7 @@ func TestProjectGloasBuilderFilter(t *testing.T) {
 		signedDeposit(skE, pkE, execWc, amount, domain),
 	}
 
-	gloasEpoch := phase0.Epoch(103)
+	gloasEpoch := phase0.Epoch(102)
 	in := pendingProjectionInput{
 		genesisForkVersion:         phase0.Version{},
 		currentEpoch:               100,
@@ -176,6 +179,74 @@ func TestProjectGloasBuilderFilter(t *testing.T) {
 		}
 		if validators[i].ActivationEligibilityEpoch != FarFutureEpoch {
 			t.Errorf("validator[%d] eligibility = %d, want FarFuture (projected marker)", i, validators[i].ActivationEligibilityEpoch)
+		}
+	}
+}
+
+// TestProjectHezeBLSWithdrawalFilter verifies EIP-8365: pre-Heze 0x00 deposits and
+// those processed at the Gloas->Heze boundary (processingEpoch == hezeForkEpoch,
+// before upgrade_to_heze runs) project normally, while 0x00 new-validator deposits
+// processed strictly after the Heze fork epoch are skipped (still consuming churn)
+// and 0x01/0x02/0xB0 deposits project cleanly without phantom validator index drift.
+func TestProjectHezeBLSWithdrawalFilter(t *testing.T) {
+	domain := depositsig.Domain(phase0.Version{})
+	const amount = phase0.Gwei(32_000_000_000)
+
+	blsWc := make([]byte, 32)
+	blsWc[0] = 0x00
+	execWc := make([]byte, 32)
+	execWc[0] = 0x01
+	compWc := make([]byte, 32)
+	compWc[0] = 0x02
+	builderWc := make([]byte, 32)
+	builderWc[0] = 0xB0
+
+	skPreHezeBLS, pkPreHezeBLS := testKeyPair(t, 0x11)
+	skBoundaryBLS, pkBoundaryBLS := testKeyPair(t, 0x16)
+	skPostHezeBLS, pkPostHezeBLS := testKeyPair(t, 0x12)
+	skExec, pkExec := testKeyPair(t, 0x13)
+	skComp, pkComp := testKeyPair(t, 0x14)
+	skBld, pkBld := testKeyPair(t, 0x15)
+
+	// One deposit per epoch starting at currentEpoch+1 = 101; Gloas already active at 50,
+	// Heze activates at epoch 102. Epoch 102's transition runs before upgrade_to_heze,
+	// so epoch 103 is the first epoch transition executed under Heze rules.
+	gloasEpoch := phase0.Epoch(50)
+	hezeEpoch := phase0.Epoch(102)
+
+	deposits := []*electra.PendingDeposit{
+		signedDeposit(skPreHezeBLS, pkPreHezeBLS, blsWc, amount, domain),    // epoch 101 (< Heze) -> projected
+		signedDeposit(skBoundaryBLS, pkBoundaryBLS, blsWc, amount, domain),  // epoch 102 (== Heze boundary, pre-upgrade) -> projected
+		signedDeposit(skPostHezeBLS, pkPostHezeBLS, blsWc, amount, domain),  // epoch 103 (> Heze) -> skipped (still consumes churn)
+		signedDeposit(skExec, pkExec, execWc, amount, domain),               // epoch 104 (> Heze, 0x01) -> projected
+		signedDeposit(skComp, pkComp, compWc, amount, domain),               // epoch 105 (> Heze, 0x02) -> projected
+		signedDeposit(skBld, pkBld, builderWc, amount, domain),              // epoch 106 (> Heze, 0xB0 post-Gloas) -> projected
+		signedDeposit(skPostHezeBLS, pkPostHezeBLS, compWc, amount, domain), // epoch 107 (same pubkey, now 0x02) -> projected (earlier 0x00 didn't create it)
+	}
+
+	in := pendingProjectionInput{
+		genesisForkVersion:         phase0.Version{},
+		currentEpoch:               100,
+		maxPendingDepositsPerEpoch: 100,
+		gloasForkEpoch:             &gloasEpoch,
+		hezeForkEpoch:              &hezeEpoch,
+		churnLimit:                 func(uint64) uint64 { return uint64(amount) },
+	}
+
+	p := &pendingValidatorProjector{sigCache: make(map[[32]byte]bool)}
+	validators, _ := p.project(nil, deposits, in)
+
+	wantPubkeys := []phase0.BLSPubKey{pkPreHezeBLS, pkBoundaryBLS, pkExec, pkComp, pkBld, pkPostHezeBLS}
+	wantActivation := []phase0.Epoch{101, 102, 104, 105, 106, 107}
+	if len(validators) != len(wantPubkeys) {
+		t.Fatalf("projected %d validators, want %d", len(validators), len(wantPubkeys))
+	}
+	for i, want := range wantPubkeys {
+		if phase0.BLSPubKey(validators[i].PublicKey) != want {
+			t.Errorf("validator[%d] pubkey = %x, want %x", i, validators[i].PublicKey, want)
+		}
+		if validators[i].ActivationEpoch != wantActivation[i] {
+			t.Errorf("validator[%d] activation epoch = %d, want %d", i, validators[i].ActivationEpoch, wantActivation[i])
 		}
 	}
 }

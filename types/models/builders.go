@@ -60,6 +60,7 @@ type BuilderPageData struct {
 	PublicKey        []byte `json:"pubkey"`
 	Balance          uint64 `json:"balance"`
 	ExecutionAddress []byte `json:"execution_address"`
+	PQData           []byte `json:"pq_data,omitempty"`
 	Version          uint8  `json:"version"`
 	State            string `json:"state"` // "Pending", "Active", "Exited", "Superseded"
 	// RouteKey is the canonical URL segment for this builder: the index for the current occupant,

@@ -56,7 +56,6 @@ type Indexer struct {
 	validatorActivity   *validatorActivityCache
 	blockBidCache       *blockBidCache
 	builderCache        *builderCache
-	inclusionListCache  *inclusionListCache
 	executionProofCache *executionProofCache
 	attestationArrivals *attestationArrivalCache
 
@@ -142,7 +141,6 @@ func NewIndexer(ctx context.Context, logger logrus.FieldLogger, consensusPool *c
 	indexer.validatorActivity = newValidatorActivityCache(indexer)
 	indexer.blockBidCache = newBlockBidCache(indexer)
 	indexer.builderCache = newBuilderCache(indexer)
-	indexer.inclusionListCache = newInclusionListCache(indexer)
 	indexer.executionProofCache = newExecutionProofCache(indexer)
 	indexer.attestationArrivals = newAttestationArrivalCache(indexer)
 	indexer.dbWriter = newDbWriter(indexer)

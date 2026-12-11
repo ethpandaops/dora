@@ -176,7 +176,7 @@ type ObjectStatsEngine interface {
 }
 
 // SlotMetaEngine stores per-slot meta objects: all execution payload bids and
-// inclusion lists of a slot with their gossip observations, keyed by slot.
+// execution proofs of a slot with their gossip observations, keyed by slot.
 type SlotMetaEngine interface {
 	// AddSlotMeta stores the meta object for a slot, replacing any existing
 	// object. Returns the stored size in bytes.

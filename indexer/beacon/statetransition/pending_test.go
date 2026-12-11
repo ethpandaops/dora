@@ -1,6 +1,7 @@
 package statetransition
 
 import (
+	"encoding/hex"
 	"testing"
 
 	"github.com/ethpandaops/dora/types"
@@ -18,7 +19,7 @@ func TestPQPendingDepositCreatesValidatorWithoutSignature(t *testing.T) {
 		pubkeyIndex[validatorKey(validator)] = phase0.ValidatorIndex(i)
 	}
 
-	vrfRoot := phase0.Root{0xaa, 0xbb}
+	vrfRoot := pq.VRFRoot{0xaa, 0xbb}
 	deposit := &electra.PendingDeposit{
 		Pubkey:                xmssTestKey(9).DepositPubKey(),
 		WithdrawalCredentials: append([]byte{0x01}, make([]byte, 31)...),
@@ -91,8 +92,71 @@ func TestPQLegacyDepositCreatesExitedValidator(t *testing.T) {
 		t.Errorf("exit %d, withdrawable %d", created.ExitEpoch, created.WithdrawableEpoch)
 	}
 
-	// applied without consuming churn
-	if s.DepositBalanceToConsume != 0 {
-		t.Errorf("deposit balance to consume = %d", s.DepositBalanceToConsume)
+}
+
+func TestPQLegacyDepositConsumesChurn(t *testing.T) {
+	s := newPQTestState(10, 1)
+	s.specs.MaxPendingDepositsPerEpoch = 16
+	s.FinalizedCheckpoint = &phase0.Checkpoint{Epoch: 9}
+
+	s.PendingDeposits = []*electra.PendingDeposit{{
+		Pubkey:                phase0.BLSPubKey{0x8f, 0x01},
+		WithdrawalCredentials: append([]byte{0x01}, make([]byte, 31)...),
+		Amount:                1 << 50,
+		Slot:                  1,
+	}}
+
+	if err := processPendingDeposits(s); err != nil {
+		t.Fatalf("process_pending_deposits: %v", err)
+	}
+
+	// larger than the churn: stays queued while the churn accumulates
+	if len(s.Validators) != 1 || len(s.PendingDeposits) != 1 || s.DepositBalanceToConsume == 0 {
+		t.Errorf("%d validators, %d pending deposits, %d to consume", len(s.Validators), len(s.PendingDeposits), s.DepositBalanceToConsume)
+	}
+}
+
+func TestPQDepositWithBLSCredentialsCreatesNoValidator(t *testing.T) {
+	s := newPQTestState(10, 1)
+	pubkeyIndex := map[phase0.BLSPubKey]phase0.ValidatorIndex{validatorKey(s.Validators[0]): 0}
+
+	deposit := &electra.PendingDeposit{
+		Pubkey:                xmssTestKey(9).DepositPubKey(),
+		WithdrawalCredentials: make([]byte, 32),
+		Amount:                32 * gwei,
+	}
+
+	applyPendingDeposit(s, deposit, pubkeyIndex, [32]byte{})
+
+	if len(s.Validators) != 1 {
+		t.Fatalf("validators = %d, want 1", len(s.Validators))
+	}
+
+	// a top-up of an existing validator is still applied
+	deposit.Pubkey = validatorKey(s.Validators[0])
+	balance := s.Balances[0]
+
+	applyPendingDeposit(s, deposit, pubkeyIndex, [32]byte{})
+
+	if s.Balances[0] != balance+32*gwei {
+		t.Errorf("balance = %d, want %d", s.Balances[0], balance+32*gwei)
+	}
+}
+
+func TestPQLegacyKeyDerivation(t *testing.T) {
+	legacy := phase0.BLSPubKey{0x8f, 0x01}
+
+	// SHAKE256 of the key followed by the domain byte, 36 bytes of output
+	wantKey := "56d686b5ca3fc201bc1918bc6b46b30886b573f6292122e428ccae7cb0471a49facd691e"
+	wantRoot := "58a63ef8918bbd3d788e14c69f0e7eb96893c9c3f935af87604e33c7665de044286a7358"
+
+	key := xmssKey(ComputeDepositPubkey(legacy))
+	if got := hex.EncodeToString(key[:]); got != wantKey {
+		t.Errorf("legacy xmss key = %s, want %s", got, wantKey)
+	}
+
+	root := ComputeDepositVRFRoot(&electra.PendingDeposit{Pubkey: legacy})
+	if got := hex.EncodeToString(root[:]); got != wantRoot {
+		t.Errorf("legacy vrf root = %s, want %s", got, wantRoot)
 	}
 }

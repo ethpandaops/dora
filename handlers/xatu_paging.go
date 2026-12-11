@@ -2,7 +2,7 @@ package handlers
 
 import (
 	cbtch "github.com/ethpandaops/xatu-cbt/pkg/proto/clickhouse"
-	xch "github.com/ethpandaops/xatu/pkg/proto/clickhouse"
+	xch "github.com/ethpandaops/xatu/v2/pkg/proto/clickhouse"
 )
 
 // xatuPageToken encodes a QueryPaged row offset into a page token for the

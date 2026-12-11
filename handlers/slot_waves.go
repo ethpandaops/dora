@@ -382,7 +382,7 @@ func loadExecutedWave(ctx context.Context, client *xatu.Client, execHash string,
 func expectedPtcVoters(ctx context.Context, chainState *consensus.ChainState, slot phase0.Slot) uint64 {
 	members := services.GlobalBeaconService.GetSlotPtc(ctx, slot)
 	if len(members) == 0 {
-		return uint64(chainState.GetSpecs().PtcSize)
+		return chainState.GetSpecs().PtcSizeAt(chainState.EpochOfSlot(slot))
 	}
 
 	unique := make(map[phase0.ValidatorIndex]struct{}, len(members))

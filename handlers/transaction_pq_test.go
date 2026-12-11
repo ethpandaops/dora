@@ -66,7 +66,7 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 		NonceSeq: 0,
 		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
 		Frames: []*txtypes.Frame{
-			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000, false),
+			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000),
 			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
 			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
 		},
@@ -118,7 +118,7 @@ func TestFinalizeTransactionPageEvaluatesFloorAfterBlockdbReceiptOrder(t *testin
 		NonceSeq: 1,
 		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
 		Frames: []*txtypes.Frame{
-			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000, false),
+			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000),
 			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
 			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
 		},

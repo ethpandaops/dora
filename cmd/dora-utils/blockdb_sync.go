@@ -437,7 +437,7 @@ func computeEpochDuties(chainState *consensus.ChainState, epoch phase0.Epoch, st
 		committees[slotIndex] = slotCommittees
 	}
 
-	ptcSize := specs.PtcSize
+	ptcSize := specs.PtcSizeAt(epoch)
 	var ptc [][]uint64
 	if chainState.IsEip7732Enabled(epoch) && ptcSize > 0 {
 		ptc = make([][]uint64, slotsPerEpoch)

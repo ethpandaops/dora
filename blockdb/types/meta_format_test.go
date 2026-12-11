@@ -165,3 +165,29 @@ func TestSlotBidsMerge(t *testing.T) {
 		t.Fatalf("decode of merged object failed: %v", err)
 	}
 }
+
+func TestSlotMetaDropsRetiredSections(t *testing.T) {
+	src := buildTestSlotMeta(42, []string{"client-a"}, []map[int]int32{{0: 100}})
+	src.Extra = []*SlotMetaSection{
+		{Type: 3, Data: []byte("retired-3")},
+		{Type: 4, Data: []byte("retired-4")},
+		{Type: 5, Data: []byte("retired-5")},
+		{Type: 6, Data: []byte("retired-6")},
+		{Type: 7, Data: []byte("retired-7")},
+		{Type: 99, Data: []byte("future-section")},
+	}
+
+	data, err := EncodeSlotMeta(src)
+	if err != nil {
+		t.Fatalf("encode failed: %v", err)
+	}
+
+	decoded, err := DecodeSlotMeta(data)
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+
+	if len(decoded.Extra) != 1 || decoded.Extra[0].Type != 99 || !bytes.Equal(decoded.Extra[0].Data, []byte("future-section")) {
+		t.Fatalf("expected only unknown section 99 in Extra, got %+v", decoded.Extra)
+	}
+}

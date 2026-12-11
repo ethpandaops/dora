@@ -281,9 +281,8 @@ function isAtHead() {
         return !urlParams.has('start') || urlParams.get('start') === '';
     }
     
-    // Calculate current slot based on time. Slot durations may change over
-    // time (EIP-8198), so extrapolate from the backend's current slot at page
-    // load with the current slot duration instead of from genesis.
+    // Calculate current slot based on time, extrapolating from the backend's
+    // current slot at page load with the current slot duration.
     const nowMs = Date.now();
     const loadTimeMs = staticData.loadTimeMs || (staticData.loadTimeMs = nowMs);
     const slotDurationMs = staticData.specs.slot_duration_ms;

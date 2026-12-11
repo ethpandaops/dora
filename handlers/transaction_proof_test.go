@@ -2,29 +2,92 @@ package handlers
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/common/hexutil"
+	"github.com/ethpandaops/dora/templates"
+	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/spamoor/txtypes"
+	"github.com/holiman/uint256"
 )
 
-// proofTestTx is a bogota-devnet-3 frame transaction aligned to
-// EIPs#12714@75fa26cc (execution-specs#4125, PROOF mode 3): the sender's
-// secp256k1 proof over the signature hash, a committed P256 proof over an
+// buildProofTestTx constructs a hegota-devnet-0 (EIP-8141@d44d2fd4) 7-field frame
+// transaction: the sender's secp256k1 proof over the signature hash, a P256 proof over an
 // explicit message, then a VERIFY and a SENDER frame.
-const proofTestTx = "0x06f901dd01809462d283fe6939c01fc88f02c6d2c9a547cc3e2656f901b4f8a003809400000000000000000000000000000000000081a1c4820c1c8080b88100000000000000000000000062d283fe6939c01fc88f02c6d2c9a547cc3e26560000000000000000000000000000000000000000000000000000000000000000005356e18c652742f9b3af64ccdf84581932d17dd9cd7ce29733dc807814c3c420758be4a288b947f15f719cce93096014a24a3f4433d823ab0eca29f36938f40cf8df03089400000000000000000000000000000000000081a2c4821b588080b8c0000000000000000000000000a73f4844aa04f08e6b016fb629647911b9f017a8000000000000000000000000000000000000000000000000000000000000abcdbc7019d067e40290fa41c4f28cab84e33939ee7dd30b8aad4bd053e47d1c6cad297ac07c4e8885f7f0cbbb7c8bcc418cb89afd204814254fd83046334263d32d777a504460ae6b04448a2a2b0dbc949030e5b26ca7e0e47dc88ee8c20c8a45a446b2ab44cbb2a804912e9ba935c415e0d747e0e6219456c3095637e3743e3079ce010380c8830186a083061a808080e10280940000000000000000000000000000000000001234c782520883061a808080cd87038d7ea4c68000843b9aca00c0"
+func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
+	t.Helper()
+
+	sender := common.HexToAddress("0x62d283fe6939c01fc88f02c6d2c9a547cc3e2656")
+	paymaster := common.HexToAddress("0xa73f4844aa04f08e6b016fb629647911b9f017a8")
+	target := common.HexToAddress("0x0000000000000000000000000000000000001234")
+
+	p256Frame, err := txtypes.ProtocolProofFrame(
+		txtypes.P256Verifier,
+		common.BytesToHash(paymaster.Bytes()),
+		common.HexToHash("0xabcd"),
+	)
+	if err != nil {
+		t.Fatalf("p256 proof frame: %v", err)
+	}
+
+	ftx := &txtypes.FrameTx{
+		ChainID:   uint256.NewInt(1),
+		NonceKeys: nonceKeys,
+		NonceSeq:  0,
+		Sender:    sender,
+		Frames: []*txtypes.Frame{
+			txtypes.Secp256k1ProofFrame(sender),
+			p256Frame,
+			{
+				Mode:   txtypes.FrameModeVerify,
+				Flags:  txtypes.ApproveExecutionAndPayment,
+				Limits: txtypes.FrameLimits{Execution: 100_000, State: 400_000},
+				Value:  uint256.NewInt(0),
+			},
+			{
+				Mode:   txtypes.FrameModeSender,
+				Target: &target,
+				Limits: txtypes.FrameLimits{Execution: 21_000, State: 400_000},
+				Value:  uint256.NewInt(0),
+			},
+		},
+		Fees: txtypes.FrameFees{
+			MaxFee:    uint256.NewInt(1_000_000_000_000_000),
+			GasTipCap: uint256.NewInt(1_000_000_000),
+		},
+	}
+
+	raw, err := txtypes.NewTx(ftx).MarshalBinary()
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	return raw
+}
 
 func TestProofFramesAreDecoded(t *testing.T) {
+	raw := buildProofTestTx(t, nil)
+
 	tx := new(txtypes.Transaction)
-	if err := tx.UnmarshalBinary(hexutil.MustDecode(proofTestTx)); err != nil {
+	if err := tx.UnmarshalBinary(raw); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
 
 	frameTx := tx.Inner().(*txtypes.FrameTx)
+	if frameTx.Extensions != 0 {
+		t.Fatalf("empty nonce_keys decoded with Extensions = %v, want 0", frameTx.Extensions)
+	}
+
 	pageData := &models.TransactionPageData{}
 	buildFramesFromEnvelope(pageData, frameTx)
+	applyFrameTxEnvelope(pageData, frameTx)
+
+	if pageData.FrameExtensions != "8141" || !pageData.NonceIsAccount || len(pageData.NonceKeys) != 0 {
+		t.Fatalf("base 8141 envelope: extensions=%q nonceIsAccount=%v nonceKeys=%d",
+			pageData.FrameExtensions, pageData.NonceIsAccount, len(pageData.NonceKeys))
+	}
 
 	if len(pageData.Frames) != 4 {
 		t.Fatalf("got %d frames", len(pageData.Frames))
@@ -43,12 +106,12 @@ func TestProofFramesAreDecoded(t *testing.T) {
 	}
 
 	if sender.ProofVerifierName != "SECP256K1" || sender.TargetLabel != "SECP256K1_VERIFIER" ||
-		!sender.ProofMsgIsSigHash || sender.ProofCommitted || sender.ProofLen != txtypes.Secp256k1ProofLength ||
+		!sender.ProofMsgIsSigHash || sender.ProofLen != txtypes.Secp256k1ProofLength ||
 		!bytes.Equal(sender.ProofKey, common.BytesToHash(frameTx.Sender.Bytes()).Bytes()) {
 		t.Fatalf("sender proof frame: %+v", sender)
 	}
 
-	if p256.ProofVerifierName != "P256" || p256.ProofMsgIsSigHash || !p256.ProofCommitted ||
+	if p256.ProofVerifierName != "P256" || p256.ProofMsgIsSigHash ||
 		p256.ProofLen != txtypes.P256ProofLength {
 		t.Fatalf("P256 proof frame: %+v", p256)
 	}
@@ -61,4 +124,104 @@ func TestProofFramesAreDecoded(t *testing.T) {
 	if pageData.Frames[2].IsProof || pageData.Frames[2].ModeName != "Verify" {
 		t.Fatalf("frame 2: %+v", pageData.Frames[2])
 	}
+
+	// Non-empty nonce_keys decode as EIP-8250 keyed nonces on the same 7-field wire layout.
+	keyedRaw := buildProofTestTx(t, []*uint256.Int{uint256.NewInt(7)})
+	keyedTx := new(txtypes.Transaction)
+	if err := keyedTx.UnmarshalBinary(keyedRaw); err != nil {
+		t.Fatalf("decode keyed: %v", err)
+	}
+	keyedFrameTx := keyedTx.Inner().(*txtypes.FrameTx)
+	if keyedFrameTx.Extensions != txtypes.FrameExtKeyedNonces {
+		t.Fatalf("non-empty nonce_keys decoded with Extensions = %v, want FrameExtKeyedNonces", keyedFrameTx.Extensions)
+	}
+	keyedPage := &models.TransactionPageData{}
+	applyFrameTxEnvelope(keyedPage, keyedFrameTx)
+	if keyedPage.FrameExtensions != "8141+8250" || keyedPage.NonceIsAccount || len(keyedPage.NonceKeys) != 1 || keyedPage.NonceKeys[0].Key != "0x7" {
+		t.Fatalf("keyed 8141+8250 envelope: extensions=%q nonceIsAccount=%v nonceKeys=%+v",
+			keyedPage.FrameExtensions, keyedPage.NonceIsAccount, keyedPage.NonceKeys)
+	}
+}
+
+func TestTransactionNonceRowGuardsEmptyNonceKeys(t *testing.T) {
+	if utils.Config == nil {
+		utils.Config = &types.Config{}
+	}
+
+	tmpl := templates.GetTemplate(
+		"transaction/transaction.html",
+		"transaction/events.html",
+		"transaction/statechanges.html",
+		"transaction/transfers.html",
+		"transaction/internaltxs.html",
+		"transaction/authorizations.html",
+		"transaction/blobs.html",
+		"transaction/frames.html",
+		"transaction/signatures.html",
+	)
+
+	t.Run("frame tx without envelope omits dangling nonce keys text", func(t *testing.T) {
+		page := &models.TransactionPageData{
+			TxHash:         make([]byte, 32),
+			ViewMode:       models.TxViewModeFull,
+			TabView:        "overview",
+			IsFrameTx:      true,
+			Nonce:          42,
+			NonceIsAccount: false,
+			NonceKeys:      nil,
+			Frames: []*models.TransactionPageDataFrame{
+				{Index: 0, ModeName: "Verify"},
+			},
+		}
+
+		var overviewBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&overviewBuf, "page", page); err != nil {
+			t.Fatalf("render transaction page: %v", err)
+		}
+		if strings.Contains(overviewBuf.String(), "in nonce key") {
+			t.Fatalf("unexpected dangling nonce-key suffix when NonceKeys is empty")
+		}
+
+		var framesBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&framesBuf, "frames", page); err != nil {
+			t.Fatalf("render frames tab: %v", err)
+		}
+		if strings.Contains(framesBuf.String(), "0 keys") {
+			t.Fatalf("unexpected 0 keys stat in frames tab when NonceKeys is empty")
+		}
+	})
+
+	t.Run("frame tx with keyed nonces renders nonce key summary", func(t *testing.T) {
+		page := &models.TransactionPageData{
+			TxHash:         make([]byte, 32),
+			ViewMode:       models.TxViewModeFull,
+			TabView:        "overview",
+			IsFrameTx:      true,
+			Nonce:          7,
+			NonceIsAccount: false,
+			NonceKeys: []*models.TransactionPageDataNonceKey{
+				{Index: 0, Key: "0x7", Short: "0x7"},
+			},
+			Frames: []*models.TransactionPageDataFrame{
+				{Index: 0, ModeName: "Verify"},
+			},
+		}
+
+		var overviewBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&overviewBuf, "page", page); err != nil {
+			t.Fatalf("render transaction page: %v", err)
+		}
+		html := overviewBuf.String()
+		if !strings.Contains(html, "in nonce key") || !strings.Contains(html, "0x7") {
+			t.Fatalf("expected keyed nonce suffix with 0x7 in rendered overview")
+		}
+
+		var framesBuf bytes.Buffer
+		if err := tmpl.ExecuteTemplate(&framesBuf, "frames", page); err != nil {
+			t.Fatalf("render frames tab: %v", err)
+		}
+		if !strings.Contains(framesBuf.String(), "1 key") {
+			t.Fatalf("expected 1 key stat in frames tab")
+		}
+	})
 }

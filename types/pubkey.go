@@ -9,7 +9,7 @@ import (
 )
 
 // PubKey is a validator or builder public key as execution layer requests carry it:
-// a BLS key, or 16 zero bytes followed by an XMSS key.
+// a BLS key, or 12 zero bytes followed by an XMSS key.
 type PubKey [48]byte
 
 // PubKeyFromState converts the public key of a beacon state validator or builder.
@@ -25,7 +25,7 @@ func PubKeyFromState(version spec.DataVersion, key all.PubKey) PubKey {
 	return pubkey
 }
 
-// PubKeyFromBytes parses a 48-byte key or a bare 32-byte XMSS key.
+// PubKeyFromBytes parses a 48-byte key or a bare 36-byte XMSS key.
 func PubKeyFromBytes(data []byte) (PubKey, bool) {
 	var pubkey PubKey
 
@@ -70,7 +70,7 @@ func (k PubKey) Bytes() []byte {
 	return k[:]
 }
 
-// Native returns the key in its own length: 32 bytes for XMSS, 48 for BLS.
+// Native returns the key in its own length: 36 bytes for XMSS, 48 for BLS.
 func (k PubKey) Native() []byte {
 	if k.IsXMSS() {
 		return k[pq.DepositPrefixSize:]

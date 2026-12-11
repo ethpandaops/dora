@@ -6,8 +6,8 @@ import (
 )
 
 func TestParsePubKeyFilter(t *testing.T) {
-	xmss := bytes.Repeat([]byte{0xab}, 32)
-	stored := append(make([]byte, 16), xmss...)
+	xmss := bytes.Repeat([]byte{0xab}, 36)
+	stored := append(make([]byte, 12), xmss...)
 	bls := bytes.Repeat([]byte{0x8f}, 48)
 
 	for _, tc := range []struct {

@@ -404,7 +404,7 @@ func (s *synchronizer) syncEpoch(syncEpoch phase0.Epoch, client *Client, lastTry
 	t1 := time.Now()
 	state, err := epochState.loadState(s.syncCtx, client, nil)
 	loadDuration := time.Since(t1)
-	if (err != nil || epochState.loadingStatus != 2) && !lastTry {
+	if (err != nil || epochState.loadingStatus.Load() != 2) && !lastTry {
 		return false, fmt.Errorf("error fetching epoch %v state: %v", syncEpoch, err)
 	}
 
@@ -417,7 +417,7 @@ func (s *synchronizer) syncEpoch(syncEpoch phase0.Epoch, client *Client, lastTry
 
 	var epochStats *EpochStats
 	var epochStatsValues *EpochStatsValues
-	if epochState != nil && epochState.loadingStatus == 2 {
+	if epochState != nil && epochState.loadingStatus.Load() == 2 {
 		epochStats = newEpochStats(syncEpoch, dependentRoot)
 		epochStats.dependentState = epochState
 		epochStats.processState(s.indexer, validatorSet, loadDuration)

@@ -183,6 +183,15 @@
           </div>
         </div>
         {{ end }}
+        {{ if gt (len .PQData) 0 }}
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Registered post-quantum key material for this validator (EIP-8483)">PQ Registration:</span></div>
+          <div class="col-md-10 text-monospace text-break">
+            0x{{ printf "%x" .PQData }}
+            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PQData }}"></i>
+          </div>
+        </div>
+        {{ end }}
         {{ if .ExitReason }}
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Reason why this validator is exiting or has exited">Exit Reason:</span></div>

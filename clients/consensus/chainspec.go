@@ -144,10 +144,6 @@ type ChainSpecConfig struct {
 	PayloadDueBps                        uint64 `yaml:"PAYLOAD_DUE_BPS"                            check-if-fork:"GloasForkEpoch"`
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
 
-	// Heze
-	SlotDurationMsHeze  uint64 `yaml:"SLOT_DURATION_MS_HEZE"  check-if-fork:"HezeForkEpoch"`
-	InclusionListDueBPS uint64 `yaml:"INCLUSION_LIST_DUE_BPS" check-if-fork:"HezeForkEpoch"`
-
 	// PQ
 	AggregationCutoffBps      uint64   `yaml:"AGGREGATION_CUTOFF_BPS"         check-if-fork:"PqForkEpoch"`
 	AggregateDueBpsPq         uint64   `yaml:"AGGREGATE_DUE_BPS_PQ"           check-if-fork:"PqForkEpoch"`
@@ -253,10 +249,12 @@ type ChainSpecPreset struct {
 	MaxSignedExecutionPayloadBidSize    uint64 `yaml:"MAX_SIGNED_EXECUTION_PAYLOAD_BID_SIZE" check-if-fork:"GloasForkEpoch"`
 
 	// Heze
-	InclusionListCommitteeSize uint64 `yaml:"INCLUSION_LIST_COMMITTEE_SIZE" check-if-fork:"HezeForkEpoch"`
+	MaxValidatorPQRegistrationRequestsPerPayload uint64 `yaml:"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD" check-if-fork:"HezeForkEpoch" check-severity:"warning"`
+	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch" check-severity:"warning"`
 
 	// PQ
 	MaxCommitteesPerSlotPq         uint64 `yaml:"MAX_COMMITTEES_PER_SLOT_PQ"         check-if-fork:"PqForkEpoch"`
+	PtcSizePq                      uint64 `yaml:"PTC_SIZE_PQ"                        check-if-fork:"PqForkEpoch"`
 	MinAttestationInclusionDelayPq uint64 `yaml:"MIN_ATTESTATION_INCLUSION_DELAY_PQ" check-if-fork:"PqForkEpoch"`
 	MaxStarkProofSize              uint64 `yaml:"MAX_STARK_PROOF_SIZE"               check-if-fork:"PqForkEpoch"`
 	PreregistrationExpiryEpochs    uint64 `yaml:"PREREGISTRATION_EXPIRY_EPOCHS"      check-if-fork:"PqForkEpoch"`
@@ -511,6 +509,15 @@ func (chain *ChainSpec) IsPqActive(epoch phase0.Epoch) bool {
 	return chain.PqForkEpoch != nil && uint64(epoch) >= *chain.PqForkEpoch
 }
 
+// PtcSizeAt returns the size of the payload timeliness committee at the given epoch.
+func (chain *ChainSpec) PtcSizeAt(epoch phase0.Epoch) uint64 {
+	if chain.IsPqActive(epoch) && chain.PtcSizePq > 0 {
+		return chain.PtcSizePq
+	}
+
+	return chain.PtcSize
+}
+
 // committeeCountStageEpochs is the number of epochs each X_COMMITTEE_COUNTS entry lasts.
 const committeeCountStageEpochs = 8
 
@@ -541,13 +548,4 @@ func (chain *ChainSpec) CommitteeCountPerSlot(epoch phase0.Epoch, activeValidato
 	}
 
 	return committeesPerSlot
-}
-
-// GetSlotDurationMs returns the slot duration in milliseconds in effect at the given epoch.
-func (chain *ChainSpec) GetSlotDurationMs(epoch phase0.Epoch) uint64 {
-	if chain.HezeForkEpoch != nil && chain.SlotDurationMsHeze > 0 && uint64(epoch) >= *chain.HezeForkEpoch {
-		return chain.SlotDurationMsHeze
-	}
-
-	return chain.SlotDurationMs
 }

@@ -4,7 +4,6 @@ import (
 	"testing"
 
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
@@ -12,7 +11,7 @@ func TestPQDepositRequestHonoursPreregistration(t *testing.T) {
 	s := newPQTestState(10, 2)
 	key := xmssTestKey(9)
 	credentials := append([]byte{0x01}, make([]byte, 31)...)
-	vrfRoot := phase0.Root{0x11}
+	vrfRoot := pq.VRFRoot{0x11}
 
 	processValidatorPreregistrationRequest(s, &pq.ValidatorPreregistrationRequest{
 		PublicKey: key, WithdrawalCredentials: credentials, VRFRoot: vrfRoot,

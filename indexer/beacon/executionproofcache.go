@@ -121,7 +121,7 @@ type heldProof struct {
 // The event streams deliver live gossip only and no node keeps proofs, so the
 // proofs gossiped while the indexer is down or a stream is disconnected are
 // lost: the affected blocks flush with the proofs that arrived after the gap,
-// as bids and inclusion lists do. Provers publish on their own schedule, so the
+// as bids do. Provers publish on their own schedule, so the
 // blocks of the collection window are tracked again after a restart.
 type executionProofCache struct {
 	indexer *Indexer

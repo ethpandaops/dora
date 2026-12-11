@@ -354,11 +354,12 @@ func GetPtcDuties(
 	attesterDuties [][]ActiveIndiceIndex,
 	slot phase0.Slot,
 ) ([]ActiveIndiceIndex, error) {
-	if spec.PtcSize == 0 {
+	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
+
+	ptcSize := spec.PtcSizeAt(epoch)
+	if ptcSize == 0 {
 		return nil, nil
 	}
-
-	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
 
 	// Derive PTC seed: hash(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
 	seedData := []byte{}
@@ -381,9 +382,9 @@ func GetPtcDuties(
 	// Uses same acceptance logic as GetProposerIndex (Electra-style 16-bit random values)
 	maxRandomValue := uint64(1<<16 - 1)
 	total := uint64(len(indices))
-	selected := make([]ActiveIndiceIndex, 0, spec.PtcSize)
+	selected := make([]ActiveIndiceIndex, 0, ptcSize)
 
-	for i := uint64(0); uint64(len(selected)) < spec.PtcSize; i++ {
+	for i := uint64(0); uint64(len(selected)) < ptcSize; i++ {
 		// No shuffling - traverse indices in order
 		nextIndex := i % total
 		candidateIndex := indices[nextIndex]

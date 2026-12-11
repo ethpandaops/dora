@@ -345,6 +345,15 @@ func (bs *ChainService) GetBuilderBalances() []phase0.Gwei {
 	return bs.beaconIndexer.GetRecentBuilderBalances(nil)
 }
 
+// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
+// for a builder pubkey from the most recent loaded epoch state, if present.
+func (bs *ChainService) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey) ([36]byte, bool) {
+	if bs.beaconIndexer == nil {
+		return [36]byte{}, false
+	}
+	return bs.beaconIndexer.GetBuilderPQRegistration(builderPubkey, nil)
+}
+
 // GetBuilderBids returns the bids submitted by a builder index within the [minSlot, maxSlot] slot
 // window (maxSlot nil = open), newest first, merging the indexer's in-memory bid cache with the DB.
 // The most recent bids live only in the cache until they are flushed, so a DB-only query would miss

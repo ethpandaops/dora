@@ -111,7 +111,7 @@ func (cache *epochCache) ensureEpochDependentState(epochStats *EpochStats) {
 	if epochState != nil {
 		epochStats.dependentState = epochState
 
-		if epochState.loadingStatus == 2 && !epochStats.ready {
+		if epochState.loadingStatus.Load() == 2 && !epochStats.ready {
 			// dependent state is already loaded, process it
 			go epochStats.processState(cache.indexer, nil, 0)
 		}
@@ -138,14 +138,14 @@ func (cache *epochCache) getPendingEpochStats() []*EpochStats {
 	// Collect roots that are currently being loaded.
 	loadingRoots := make(map[phase0.Root]bool)
 	for _, state := range cache.stateMap {
-		if state.loadingStatus == 1 {
+		if state.loadingStatus.Load() == 1 {
 			loadingRoots[state.slotRoot] = true
 		}
 	}
 
 	pendingStats := make([]*EpochStats, 0)
 	for _, stats := range cache.statsMap {
-		if stats.dependentState != nil && stats.dependentState.loadingStatus == 0 {
+		if stats.dependentState != nil && stats.dependentState.loadingStatus.Load() == 0 {
 			if loadingRoots[stats.dependentState.slotRoot] {
 				continue // another epochState with same root is already loading
 			}
@@ -203,7 +203,7 @@ func (cache *epochCache) getLatestReadyEpochStateForBlockRoot(blockRoot phase0.R
 
 	stateCandidates := []*epochState{}
 	for _, state := range cache.stateMap {
-		if state.loadingStatus != 2 {
+		if state.loadingStatus.Load() != 2 {
 			continue
 		}
 
@@ -467,13 +467,13 @@ func (cache *epochCache) loadEpochStats(epochStats *EpochStats) bool {
 
 	t1 := time.Now()
 	state, err := epochStats.dependentState.loadState(client.getContext(), client, cache)
-	if err != nil && epochStats.dependentState.loadingStatus == 0 {
+	if err != nil && epochStats.dependentState.loadingStatus.Load() == 0 {
 		client.logger.Warnf("failed loading epoch %v stats (dep: %v): %v", epochStats.epoch, epochStats.dependentRoot.String(), err)
 	}
 
 	loadDuration := time.Since(t1)
 
-	if epochStats.dependentState.loadingStatus != 2 {
+	if epochStats.dependentState.loadingStatus.Load() != 2 {
 		// epoch state could not be loaded
 		epochStats.dependentState.retryCount++
 		return false
@@ -502,7 +502,7 @@ func (cache *epochCache) loadEpochStats(epochStats *EpochStats) bool {
 			if stats == epochStats {
 				continue
 			}
-			if stats.dependentState == nil || stats.dependentState.loadingStatus != 0 {
+			if stats.dependentState == nil || stats.dependentState.loadingStatus.Load() != 0 {
 				continue
 			}
 			if stats.dependentState.slotRoot != epochStats.dependentState.slotRoot {
@@ -525,10 +525,9 @@ func (cache *epochCache) loadEpochStats(epochStats *EpochStats) bool {
 			})
 
 			for _, entry := range pendingOthers {
-				// Don't advance across a fork boundary — the state transition can't apply
-				// fork upgrades (e.g. upgrade_to_gloas), so it would silently produce a
-				// wrong, un-migrated state. Leave this and the later (higher-epoch)
-				// siblings pending; the loader will load them in full from the node.
+				// Conservatively avoid advancing sibling states across a fork boundary
+				// so fork-epoch states are loaded directly from the node rather than
+				// piggybacking on an earlier epoch's state load.
 				if chainState.GetForkVersionAtEpoch(chainState.EpochOfSlot(state.Slot)) != chainState.GetForkVersionAtEpoch(entry.epochState.targetEpoch) {
 					break
 				}
@@ -548,7 +547,7 @@ func (cache *epochCache) loadEpochStats(epochStats *EpochStats) bool {
 					continue
 				}
 
-				entry.epochState.loadingStatus = 2
+				entry.epochState.loadingStatus.Store(2)
 
 				// Store in state cache.
 				if sc := cache.indexer.stateCache; sc != nil {

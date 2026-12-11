@@ -110,10 +110,6 @@ func (client *Client) buildEventStreamMask() uint16 {
 		events |= rpc.StreamExecutionProofEvent
 	}
 
-	if chainState.IsEip7805Enabled(currentEpoch + 1) {
-		events |= rpc.StreamInclusionListEvent
-	}
-
 	// fast confirmation is an optional node feature. nodes reject the whole
 	// subscription with a HTTP 400 for unknown topics, so the topic is requested
 	// via a separate SSE stream that silently gives up on rejection instead of
@@ -182,9 +178,6 @@ func (client *Client) runClientLogic() error {
 
 			case rpc.StreamExecutionPayloadBidEvent:
 				client.executionPayloadBidDispatcher.Fire(evt.Data.(*all.SignedExecutionPayloadBid))
-
-			case rpc.StreamInclusionListEvent:
-				client.inclusionListDispatcher.Fire(evt.Data.(*v1.InclusionListEvent))
 
 			case rpc.StreamFastConfirmationEvent:
 				client.processFastConfirmationEvent(evt.Data.(*rpc.FastConfirmationEvent))

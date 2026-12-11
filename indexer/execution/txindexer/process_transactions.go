@@ -670,19 +670,19 @@ func (ctx *txProcessingContext) ensureAccount(
 	return pending
 }
 
-// checkAddressIsContract checks if an address has code deployed.
-func (ctx *txProcessingContext) checkAddressIsContract(address common.Address) bool {
+// fetchAddressCode returns the code deployed at an address, nil if there is none or it cannot be fetched.
+func (ctx *txProcessingContext) fetchAddressCode(address common.Address) []byte {
 	ethClient := ctx.client.GetRPCClient().GetEthClient()
 	if ethClient == nil {
-		return false
+		return nil
 	}
 
 	code, err := ethClient.CodeAt(ctx.ctx, address, nil)
 	if err != nil {
-		return false
+		return nil
 	}
 
-	return len(code) > 0
+	return code
 }
 
 // ensureToken ensures a token is tracked for later batch resolution.
@@ -752,7 +752,12 @@ func (ctx *txProcessingContext) resolveAccountsFromDB() error {
 		} else {
 			// New account - check if it's a contract (if not already known)
 			if !pending.isContract {
-				pending.account.IsContract = ctx.checkAddressIsContract(addr)
+				code := ctx.fetchAddressCode(addr)
+				if _, _, delegated := utils.ParseDelegationCode(code); delegated {
+					pending.account.Delegation = code
+				} else {
+					pending.account.IsContract = len(code) > 0
+				}
 			}
 			pending.isNew = true
 		}

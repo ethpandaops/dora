@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/ethpandaops/dora/cache"
-	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/dora/types/models"
 	"github.com/ethpandaops/dora/utils"
@@ -105,7 +104,6 @@ var cachedPageValues = []any{
 	&AddressBalancesResponse{},
 	&searchResolverResult{},
 	&searchAheadCached{},
-	&services.SlotInclusionListsView{},
 	&[]byte{},
 	&models.SubmitDepositPageDataDeposits{},
 	&[]models.SubmitDepositPageDataValidator{},

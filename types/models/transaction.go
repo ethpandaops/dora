@@ -158,10 +158,11 @@ type TransactionPageData struct {
 	// receipt being stored, leaves the frames without results.
 	FrameResultsMissing bool `json:"frame_results_missing"`
 
-	// FrameExtensions names which of EIP-8141's envelope extensions the payload used -
-	// EIP-8250's keyed nonces change the envelope's shape, so the transaction itself says
-	// which shape it is. FrameHasKeyedNonces is the structural question, as against
-	// NonceIsAccount, which asks whether the sequence is the sender's account nonce.
+	// FrameExtensions names which of EIP-8141's extensions the payload used (for example
+	// "8141" or "8141+8250"). Base EIP-8141 always uses the 7-field RLP envelope with an
+	// empty nonce_keys list; EIP-8250 populates nonce_keys. FrameHasKeyedNonces reports
+	// whether keyed nonces are used, as against NonceIsAccount, which asks whether the
+	// sequence is the sender's account nonce.
 	FrameExtensions     string `json:"frame_extensions"`
 	FrameHasKeyedNonces bool   `json:"frame_has_keyed_nonces"`
 
@@ -297,7 +298,7 @@ type TransactionPageDataSignature struct {
 	SchemeName string `json:"scheme_name"`
 
 	// SignerAddr is the account the entry authorises for, where the claim's key is an
-	// address. A leanSPHINCS public key or a contract verifier's key names no account.
+	// address. A leanSPHINCS public key hash or a contract verifier's key names no account.
 	SignerAddr     []byte `json:"signer_addr"`
 	HasSigner      bool   `json:"has_signer"`
 	SignerIsSender bool   `json:"signer_is_sender"`
@@ -400,17 +401,15 @@ type TransactionPageDataFrame struct {
 	DataLen  uint32  `json:"data_len"`
 	MethodID []byte  `json:"method_id"`
 
-	// A PROOF frame (EIP-8141, EIPs#12714) asserts the claim (verifier, key, msg): its
-	// target is the verifier and its data is key || msg || proof. ProofMsgIsSigHash marks
-	// a zero msg, which stands for the transaction's signature hash. ProofCommitted marks
-	// PROOF_COMMIT, under which the signature hash commits to the proof's digest.
+	// A PROOF frame (EIP-8141) asserts the claim (verifier, key, msg): its target is the
+	// verifier and its data is key || msg || proof. ProofMsgIsSigHash marks a zero msg,
+	// which stands for the transaction's signature hash.
 	IsProof           bool   `json:"is_proof"`
 	ProofVerifierName string `json:"proof_verifier_name"`
 	ProofKey          []byte `json:"proof_key"`
 	ProofMsg          []byte `json:"proof_msg"`
 	ProofMsgIsSigHash bool   `json:"proof_msg_is_sig_hash"`
 	ProofLen          uint64 `json:"proof_len"`
-	ProofCommitted    bool   `json:"proof_committed"`
 
 	// A DEP_VERIFY frame (EIP-8288) runs no code and calls nobody: its data declares the
 	// dependencies the block has to prove, so it has neither a caller nor a target.

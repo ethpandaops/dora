@@ -66,7 +66,7 @@ func BuildEpochDuties(specs *consensus.ChainSpec, epoch phase0.Epoch, values *Ep
 
 	// PTC duties are only present for Gloas+ epochs. Encode them only when every
 	// slot has a full PtcSize-length set, otherwise drop the section entirely.
-	ptcSize := specs.PtcSize
+	ptcSize := specs.PtcSizeAt(epoch)
 	var ptc [][]uint64
 	if ptcSize > 0 && values.PtcDuties != nil {
 		ptc = make([][]uint64, slotsPerEpoch)

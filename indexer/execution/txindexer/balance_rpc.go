@@ -14,6 +14,7 @@ import (
 	"github.com/ethpandaops/dora/clients/execution"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
+	"github.com/ethpandaops/dora/utils"
 )
 
 // ERC20 balanceOf(address) function selector
@@ -74,15 +75,47 @@ func (s *BalanceLookupService) FetchTokenBalance(ctx context.Context, address co
 	return new(big.Int).SetBytes(result), nil
 }
 
+// FetchDelegation fetches the delegation designator code of an address via eth_getCode, nil if it has none.
+func (s *BalanceLookupService) FetchDelegation(ctx context.Context, address common.Address) ([]byte, error) {
+	clients := s.indexer.indexerCtx.GetFinalizedClients(execution.AnyClient)
+	if len(clients) == 0 {
+		return nil, fmt.Errorf("no clients available")
+	}
+
+	ethClient := clients[0].GetRPCClient().GetEthClient()
+	if ethClient == nil {
+		return nil, fmt.Errorf("ethclient not available")
+	}
+
+	code, err := ethClient.CodeAt(ctx, address, nil)
+	if err != nil {
+		return nil, fmt.Errorf("eth_getCode failed: %w", err)
+	}
+
+	if _, _, delegated := utils.ParseDelegationCode(code); !delegated {
+		return nil, nil
+	}
+
+	return code, nil
+}
+
 // newAccountUpdate holds info for creating a new account with balance.
 type newAccountUpdate struct {
-	address []byte
-	balance *big.Int
+	address    []byte
+	balance    *big.Int
+	delegation []byte
+}
+
+// delegationUpdate holds the refreshed delegation of a known account.
+type delegationUpdate struct {
+	accountID  uint64
+	delegation []byte
 }
 
 // ProcessPendingLookups processes pending balance lookups and returns updated balances.
 // For known accounts (AccountID > 0), updates the balance directly.
-// For unknown accounts (AccountID == 0), creates the account if balance > 0.
+// For unknown accounts (AccountID == 0), creates the account if balance > 0 or it is delegated.
+// Native balance lookups of a viewed address also refresh the delegation of the account.
 func (s *BalanceLookupService) ProcessPendingLookups(ctx context.Context) (dbCommitCallback, error) {
 	requests := s.GetPendingLookups(maxBalanceLookupsPerBlock)
 	if len(requests) == 0 {
@@ -93,6 +126,7 @@ func (s *BalanceLookupService) ProcessPendingLookups(ctx context.Context) (dbCom
 
 	knownUpdates := make([]*dbtypes.ElBalance, 0, len(requests))
 	newAccounts := make([]*newAccountUpdate, 0)
+	delegationUpdates := make([]*delegationUpdate, 0, len(requests))
 	currentTime := uint64(time.Now().Unix())
 
 	for _, req := range requests {
@@ -123,18 +157,45 @@ func (s *BalanceLookupService) ProcessPendingLookups(ctx context.Context) (dbCom
 				BalanceRaw: balance.Bytes(),
 				Updated:    currentTime,
 			})
-		} else if balance.Sign() > 0 {
-			// Unknown account with positive balance - need to create account
+		}
+
+		if req.TokenID != nativeTokenID {
+			continue
+		}
+
+		// The delegation is refreshed with the native balance of a viewed address.
+		var delegation []byte
+
+		delegationKnown := false
+
+		if req.Priority == HighPriority {
+			if delegation, err = s.FetchDelegation(ctx, req.Address); err != nil {
+				s.logger.WithError(err).WithField("address", req.Address.Hex()).Debug("failed to fetch delegation")
+			} else {
+				delegationKnown = true
+			}
+		}
+
+		if req.AccountID > 0 {
+			if delegationKnown {
+				delegationUpdates = append(delegationUpdates, &delegationUpdate{
+					accountID:  req.AccountID,
+					delegation: delegation,
+				})
+			}
+		} else if balance.Sign() > 0 || delegation != nil {
+			// Unknown account with positive balance or a delegation - need to create account
 			newAccounts = append(newAccounts, &newAccountUpdate{
-				address: req.Address.Bytes(),
-				balance: balance,
+				address:    req.Address.Bytes(),
+				balance:    balance,
+				delegation: delegation,
 			})
 		}
-		// Unknown accounts with zero balance are ignored
+		// Unknown accounts with zero balance and no delegation are ignored
 	}
 
 	// If nothing to update, return nil
-	if len(knownUpdates) == 0 && len(newAccounts) == 0 {
+	if len(knownUpdates) == 0 && len(newAccounts) == 0 && len(delegationUpdates) == 0 {
 		return nil, nil
 	}
 
@@ -146,10 +207,17 @@ func (s *BalanceLookupService) ProcessPendingLookups(ctx context.Context) (dbCom
 			}
 		}
 
+		for _, update := range delegationUpdates {
+			if err := db.UpdateElAccountDelegation(commitCtx, tx, update.accountID, update.delegation); err != nil {
+				return fmt.Errorf("failed to update account delegation: %w", err)
+			}
+		}
+
 		// Create new accounts and their balances
 		for _, acc := range newAccounts {
 			newAccount := &dbtypes.ElAccount{
-				Address: acc.address,
+				Address:    acc.address,
+				Delegation: acc.delegation,
 			}
 
 			accountID, err := db.InsertElAccount(commitCtx, tx, newAccount)
