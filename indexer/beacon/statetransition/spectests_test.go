@@ -160,13 +160,6 @@ func TestSpecVectors(t *testing.T) {
 				}
 
 				t.Run(fork, func(t *testing.T) {
-					if fork == "heze" && specs.MaxValidatorPQRegistrationRequestsPerPayload == 0 {
-						msg := "pre-rescope Heze spec vectors (missing MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD; rescoped Heze targets consensus-specs@5b3e7875+)"
-						if forkFilter != "" {
-							t.Fatal(msg)
-						}
-						t.Skip("skipping " + msg)
-					}
 					runForkSuites(t, filepath.Join(testsDir, preset, fork), fork, version, specs, ds, stats)
 				})
 			}
