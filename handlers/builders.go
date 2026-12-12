@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
@@ -247,7 +249,7 @@ func buildBuildersPageData(ctx context.Context, pageNumber uint64, pageSize uint
 
 		builderData := &models.BuildersPageDataBuilder{
 			Index:            uint64(builder.Index),
-			PublicKey:        builder.Builder.PublicKey[:],
+			PublicKey:        types.BuilderKey(builder.Builder).Bytes(),
 			ExecutionAddress: builder.Builder.ExecutionAddress[:],
 			Balance:          uint64(builder.Builder.Balance),
 		}

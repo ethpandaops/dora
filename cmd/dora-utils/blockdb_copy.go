@@ -1474,19 +1474,37 @@ func (c *blockdbCopier) readDutiesPebble(firstSlot uint64) (*btypes.EpochDuties,
 	}
 
 	d := &btypes.EpochDuties{
-		FirstSlot:         firstSlot,
-		Epoch:             header.Epoch,
-		ValidatorCount:    header.ValidatorCount,
-		SlotsPerEpoch:     header.SlotsPerEpoch,
-		CommitteesPerSlot: header.CommitteesPerSlot,
-		PtcSize:           header.PtcSize,
-		Committees:        make([][][]uint64, header.SlotsPerEpoch),
+		FirstSlot:               firstSlot,
+		Epoch:                   header.Epoch,
+		ValidatorCount:          header.ValidatorCount,
+		SlotsPerEpoch:           header.SlotsPerEpoch,
+		CommitteesPerSlot:       header.CommitteesPerSlot,
+		PtcSize:                 header.PtcSize,
+		AggregatorsPerCommittee: header.AggregatorsPerCommittee,
+		Committees:              make([][][]uint64, header.SlotsPerEpoch),
 	}
 	if header.PtcSize > 0 {
 		d.Ptc = make([][]uint64, header.SlotsPerEpoch)
 	}
+	if header.AggregatorsPerCommittee > 0 {
+		d.Aggregators = make([][][]uint64, header.SlotsPerEpoch)
+	}
 
 	for slotIndex := range header.SlotsPerEpoch {
+		if header.AggregatorsPerCommittee > 0 {
+			aggBlob, err := pebbleGet(c.sourcePebble, dpebble.MakeDutiesKey(firstSlot, dpebble.DutiesRecordAggregators, uint16(slotIndex)))
+			if err != nil {
+				return nil, err
+			}
+			if aggBlob != nil {
+				aggregators, err := btypes.DecodeSlotCommittees(aggBlob)
+				if err != nil {
+					return nil, err
+				}
+				d.Aggregators[slotIndex] = aggregators
+			}
+		}
+
 		blob, err := pebbleGet(c.sourcePebble, dpebble.MakeDutiesKey(firstSlot, dpebble.DutiesRecordCommittees, uint16(slotIndex)))
 		if err != nil {
 			return nil, err

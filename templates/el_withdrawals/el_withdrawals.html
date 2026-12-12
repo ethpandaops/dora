@@ -204,9 +204,9 @@
                         {{- end }}
                       {{- else }}
                         <div class="d-flex">
-                          <span class="flex-grow-1 text-truncate" style="max-width: 150px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ printf "%x" $request.PublicKey }}</span>
+                          <span class="flex-grow-1 text-truncate" style="max-width: 150px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ formatPubKey $request.PublicKey }}</span>
                           <div>
-                            <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $request.PublicKey }}"></i>
+                            <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $request.PublicKey }}"></i>
                           </div>
                         </div>
                       {{- end }}

@@ -7,6 +7,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethpandaops/dora/db"
@@ -206,21 +208,21 @@ func (bs *ChainService) GetBuilderOnboardingProjection(ctx context.Context) *Bui
 	// actually registers a validator needs a signature lookup (see validatorDepositsInQueue).
 	validatorDeposits := bs.collectValidatorDepositsInQueue(ctx, indexedQueue, deposits, remainsAtFork, specs.GenesisForkVersion)
 
-	isExistingValidator := func(pubkey phase0.BLSPubKey) bool {
+	isExistingValidator := func(pubkey types.PubKey) bool {
 		idx, found := bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
 		return found && !bs.IsProjectedValidatorIndex(idx)
 	}
 
 	// pubkeys onboarded as new builders so far, mapped to the builder index they took
-	acceptedBuilderIndexes := make(map[phase0.BLSPubKey]uint64)
+	acceptedBuilderIndexes := make(map[types.PubKey]uint64)
 	nextBuilderIndex := uint64(0)
-	validatorFromDeposit := make(map[phase0.BLSPubKey]bool) // pubkeys turned into validators by an earlier too-early deposit
+	validatorFromDeposit := make(map[types.PubKey]bool) // pubkeys turned into validators by an earlier too-early deposit
 	for _, dep := range deposits {
 		if dep.Orphaned || !isBuilderCredential(dep.WithdrawalCredentials) {
 			continue
 		}
 
-		var pubkey phase0.BLSPubKey
+		var pubkey types.PubKey
 		copy(pubkey[:], dep.PublicKey)
 
 		pd := &ProjectedBuilderDeposit{Deposit: dep}
@@ -320,17 +322,17 @@ func depositIndexOrMax(dep *dbtypes.DepositWithTx) uint64 {
 // Mirrors the validator checks of onboard_builders_from_pending_deposits.
 type validatorDepositsInQueue struct {
 	// appliedBeforeFork are pubkeys that become validators before the fork.
-	appliedBeforeFork map[phase0.BLSPubKey]bool
+	appliedBeforeFork map[types.PubKey]bool
 
 	// firstKeptPos is the queue position of the earliest validly signed validator deposit that
 	// is still queued at the fork, per pubkey.
-	firstKeptPos map[phase0.BLSPubKey]uint64
+	firstKeptPos map[types.PubKey]uint64
 }
 
 func newValidatorDepositsInQueue() *validatorDepositsInQueue {
 	return &validatorDepositsInQueue{
-		appliedBeforeFork: make(map[phase0.BLSPubKey]bool),
-		firstKeptPos:      make(map[phase0.BLSPubKey]uint64),
+		appliedBeforeFork: make(map[types.PubKey]bool),
+		firstKeptPos:      make(map[types.PubKey]uint64),
 	}
 }
 
@@ -344,12 +346,12 @@ func (v *validatorDepositsInQueue) add(entry *IndexedDepositQueueEntry, remains,
 	pubkey := entry.PendingDeposit.Pubkey
 
 	if !remains {
-		v.appliedBeforeFork[pubkey] = true
+		v.appliedBeforeFork[types.PubKey(pubkey)] = true
 		return
 	}
 
-	if pos, seen := v.firstKeptPos[pubkey]; !seen || entry.QueuePos < pos {
-		v.firstKeptPos[pubkey] = entry.QueuePos
+	if pos, seen := v.firstKeptPos[types.PubKey(pubkey)]; !seen || entry.QueuePos < pos {
+		v.firstKeptPos[types.PubKey(pubkey)] = entry.QueuePos
 	}
 }
 
@@ -402,7 +404,7 @@ func verifyDepositSignature(
 	signature phase0.BLSSignature,
 	genesisForkVersion phase0.Version,
 ) bool {
-	if len(dep.PublicKey) != len(phase0.BLSPubKey{}) || len(dep.WithdrawalCredentials) != 32 {
+	if len(dep.PublicKey) != len(types.PubKey{}) || len(dep.WithdrawalCredentials) != 32 {
 		return false
 	}
 
@@ -459,9 +461,9 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 	remainsAtFork func(phase0.Epoch) bool,
 	genesisForkVersion phase0.Version,
 ) *validatorDepositsInQueue {
-	builderPubkeys := make(map[phase0.BLSPubKey]bool, len(builderDeposits))
+	builderPubkeys := make(map[types.PubKey]bool, len(builderDeposits))
 	for _, dep := range builderDeposits {
-		pubkey := phase0.BLSPubKey{}
+		pubkey := types.PubKey{}
 		copy(pubkey[:], dep.PublicKey)
 		builderPubkeys[pubkey] = true
 	}
@@ -474,7 +476,7 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 		if isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) {
 			continue
 		}
-		if builderPubkeys[entry.PendingDeposit.Pubkey] {
+		if builderPubkeys[types.PubKey(entry.PendingDeposit.Pubkey)] {
 			lookup = append(lookup, *entry.DepositIndex)
 		}
 	}
@@ -490,7 +492,7 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 	validatorDeposits := newValidatorDepositsInQueue()
 	for _, entry := range indexedQueue.Queue {
 		deposit := entry.PendingDeposit
-		if isBuilderCredential(deposit.WithdrawalCredentials) || !builderPubkeys[deposit.Pubkey] {
+		if isBuilderCredential(deposit.WithdrawalCredentials) || !builderPubkeys[types.PubKey(deposit.Pubkey)] {
 			continue
 		}
 
@@ -512,7 +514,7 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 // keeps reports whether a validator deposit keeps this builder deposit in the pending queue
 // when its own signature is invalid.
 func (v *validatorDepositsInQueue) keeps(deposit *ProjectedBuilderDeposit) bool {
-	pubkey := phase0.BLSPubKey{}
+	pubkey := types.PubKey{}
 	copy(pubkey[:], deposit.Deposit.PublicKey)
 
 	if v.appliedBeforeFork[pubkey] {

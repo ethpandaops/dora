@@ -8,6 +8,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -189,7 +192,7 @@ func (cache *builderCache) updateBuilderSet(slot phase0.Slot, dependentRoot phas
 		// Builder indexes are reused (EIP-8282): a new builder taking over an existing index must
 		// overwrite the mapping so pubkey lookups (deposit/exit indexing, balance crediting, the
 		// detail page) resolve to the current occupant instead of missing entirely.
-		_ = cache.indexer.builderPubkeyCache.Add(phase0.BLSPubKey(builders[i].PublicKey), phase0.ValidatorIndex(uint64(i)))
+		_ = cache.indexer.builderPubkeyCache.Add(types.BuilderKey(builders[i]), phase0.ValidatorIndex(uint64(i)))
 
 		if isFinalizedBuilderSet {
 			cachedBuilder.finalBuilder = builders[i]
@@ -433,7 +436,12 @@ func UnwrapDbBuilder(dbBuilder *dbtypes.Builder) *all.Builder {
 		DepositEpoch:      phase0.Epoch(db.ConvertInt64ToUint64(dbBuilder.DepositEpoch)),
 		WithdrawableEpoch: phase0.Epoch(db.ConvertInt64ToUint64(dbBuilder.WithdrawableEpoch)),
 	}
-	copy(builder.PublicKey[:], dbBuilder.Pubkey)
+	pubkey := types.PubKey(dbBuilder.Pubkey)
+	builder.PublicKey = pubkey.StateKey()
+	if pubkey.IsXMSS() {
+		builder.Version = spec.DataVersionPQ
+	}
+
 	copy(builder.ExecutionAddress[:], dbBuilder.ExecutionAddress)
 	return builder
 }
@@ -563,7 +571,7 @@ func (cache *builderCache) prepopulateFromDB() (uint64, error) {
 
 			cache.builderSetCache[dbBuilder.BuilderIndex] = builderEntry
 
-			_ = cache.indexer.builderPubkeyCache.Add(phase0.BLSPubKey(builder.PublicKey), phase0.ValidatorIndex(dbBuilder.BuilderIndex))
+			_ = cache.indexer.builderPubkeyCache.Add(types.BuilderKey(builder), phase0.ValidatorIndex(dbBuilder.BuilderIndex))
 
 			restoreCount++
 		}
@@ -622,8 +630,9 @@ func (cache *builderCache) persistBuilders(tx *sqlx.Tx) (bool, error) {
 		}
 		lastIndex = uint64(index)
 
+		pubkey := types.BuilderKey(entry.finalBuilder)
 		dbBuilder := &dbtypes.Builder{
-			Pubkey:            entry.finalBuilder.PublicKey[:],
+			Pubkey:            pubkey[:],
 			BuilderIndex:      uint64(index),
 			Version:           entry.finalBuilder.BuilderVersion,
 			ExecutionAddress:  entry.finalBuilder.ExecutionAddress[:],

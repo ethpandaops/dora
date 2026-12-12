@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
+
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
@@ -134,7 +136,7 @@ func buildFilteredQueuedWithdrawalsPageData(ctx context.Context, pageIdx uint64,
 	// Build queue filter
 	queueFilter := &services.WithdrawalQueueFilter{
 		ValidatorName: validatorName,
-		PublicKey:     common.FromHex(pubkey),
+		PublicKey:     utils.ParsePubKeyFilter(pubkey),
 	}
 	if minIndex > 0 {
 		queueFilter.MinValidatorIndex = &minIndex
@@ -152,7 +154,7 @@ func buildFilteredQueuedWithdrawalsPageData(ctx context.Context, pageIdx uint64,
 			ValidatorName:     queueEntry.ValidatorName,
 			Amount:            uint64(queueEntry.Amount),
 			WithdrawableEpoch: uint64(queueEntry.WithdrawableEpoch),
-			PublicKey:         queueEntry.Validator.Validator.PublicKey[:],
+			PublicKey:         types.ValidatorKey(queueEntry.Validator.Validator).Bytes(),
 		}
 
 		if strings.HasPrefix(queueEntry.Validator.Status.String(), "pending") {

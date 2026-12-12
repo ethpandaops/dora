@@ -9,12 +9,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/utils"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -43,7 +47,7 @@ type validatorCache struct {
 	// queue to their estimated index. It is replaced wholesale on every set update, so a
 	// projection that disappears (or moves) can never leave a stale mapping behind — unlike
 	// the persistent pubkeyCache, which projections must never be written to.
-	projectedPubkeys map[phase0.BLSPubKey]phase0.ValidatorIndex
+	projectedPubkeys map[types.PubKey]phase0.ValidatorIndex
 }
 
 // validatorEntryProjected marks an entry whose finalValidator is a placeholder for a validator
@@ -74,14 +78,14 @@ func (e *validatorEntry) isProjected() bool {
 // latestPubkey returns the pubkey of the most recently known state for this entry
 // (finalized value if present, otherwise the newest diff). Returns false if the entry
 // has no known validator value yet.
-func (e *validatorEntry) latestPubkey() (phase0.BLSPubKey, bool) {
+func (e *validatorEntry) latestPubkey() (types.PubKey, bool) {
 	if n := len(e.validatorDiffs); n > 0 {
-		return phase0.BLSPubKey(e.validatorDiffs[n-1].validator.PublicKey), true
+		return types.ValidatorKey(e.validatorDiffs[n-1].validator), true
 	}
 	if e.finalValidator != nil {
-		return phase0.BLSPubKey(e.finalValidator.PublicKey), true
+		return types.ValidatorKey(e.finalValidator), true
 	}
-	return phase0.BLSPubKey{}, false
+	return types.PubKey{}, false
 }
 
 // ValidatorData contains the essential validator state information for active validators
@@ -187,7 +191,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 
 	// Rebuilt from scratch on every update: a projected index is an estimate that shifts as
 	// the queue ahead of it drains, so a mapping must never outlive the update that made it.
-	projectedPubkeys := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(validators)-min(realCount, len(validators)))
+	projectedPubkeys := make(map[types.PubKey]phase0.ValidatorIndex, len(validators)-min(realCount, len(validators)))
 
 	isParentMap := map[phase0.Root]bool{}
 	isAheadMap := map[phase0.Root]bool{}
@@ -206,7 +210,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 			cachedValidator.finalValidator = validators[i]
 			cachedValidator.entryFlags |= validatorEntryProjected
 			cachedValidator.statusFlags = GetValidatorStatusFlags(validators[i])
-			projectedPubkeys[phase0.BLSPubKey(validators[i].PublicKey)] = phase0.ValidatorIndex(i)
+			projectedPubkeys[types.ValidatorKey(validators[i])] = phase0.ValidatorIndex(i)
 
 			continue
 		}
@@ -224,7 +228,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 			cachedValidator = &validatorEntry{}
 			cache.valsetCache[i] = cachedValidator
 
-			cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(validators[i].PublicKey), phase0.ValidatorIndex(i))
+			cache.indexer.pubkeyCache.Add(types.ValidatorKey(validators[i]), phase0.ValidatorIndex(i))
 		} else {
 			if cachedValidator.isProjected() {
 				// The chain caught up with a projection: this index is now occupied by a real
@@ -235,7 +239,7 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 				cachedValidator.entryFlags &^= validatorEntryProjected
 				cachedValidator.finalValidator = nil
 				cachedValidator.finalChecksum = 0
-				if err := cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(validators[i].PublicKey), phase0.ValidatorIndex(i)); err != nil {
+				if err := cache.indexer.pubkeyCache.Add(types.ValidatorKey(validators[i]), phase0.ValidatorIndex(i)); err != nil {
 					cache.indexer.logger.WithError(err).Warnf("could not add pubkey cache entry for validator %v", i)
 				}
 			}
@@ -246,8 +250,8 @@ func (cache *validatorCache) updateValidatorSet(slot phase0.Slot, dependentRoot 
 			// Reconcile the pubkey→index map when the pubkey occupying this index changes.
 			// Real validators never change pubkey, so this only guards against a cache entry
 			// left over from an earlier, differently-shaped set.
-			if existingPubkey, ok := cachedValidator.latestPubkey(); ok && existingPubkey != phase0.BLSPubKey(validators[i].PublicKey) {
-				cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(validators[i].PublicKey), phase0.ValidatorIndex(i))
+			if existingPubkey, ok := cachedValidator.latestPubkey(); ok && existingPubkey != types.ValidatorKey(validators[i]) {
+				cache.indexer.pubkeyCache.Add(types.ValidatorKey(validators[i]), phase0.ValidatorIndex(i))
 			}
 		}
 
@@ -387,6 +391,7 @@ func (cache *validatorCache) checkValidatorEqual(validator1 *all.Validator, vali
 		return false
 	}
 	return bytes.Equal(validator1.PublicKey[:], validator2.PublicKey[:]) &&
+		validator1.VRFRoot == validator2.VRFRoot &&
 		bytes.Equal(validator1.WithdrawalCredentials, validator2.WithdrawalCredentials) &&
 		validator1.EffectiveBalance == validator2.EffectiveBalance &&
 		validator1.Slashed == validator2.Slashed &&
@@ -431,7 +436,7 @@ func (cache *validatorCache) getValidatorSetSize() uint64 {
 
 // getProjectedIndexByPubkey resolves a pubkey to the index its validator is projected to
 // get once the chain processes its pending deposit.
-func (cache *validatorCache) getProjectedIndexByPubkey(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (cache *validatorCache) getProjectedIndexByPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	cache.cacheMutex.RLock()
 	defer cache.cacheMutex.RUnlock()
 
@@ -696,8 +701,11 @@ func (cache *validatorCache) getValidatorStatusMap(epoch phase0.Epoch, blockRoot
 
 // UnwrapDbValidator unwraps a dbtypes.Validator to an all.Validator
 func UnwrapDbValidator(dbValidator *dbtypes.Validator) *all.Validator {
+	pubkey := types.PubKey(dbValidator.Pubkey)
+
 	validator := &all.Validator{
-		PublicKey:                  all.PubKey(phase0.BLSPubKey(dbValidator.Pubkey)),
+		Version:                    spec.DataVersionPhase0,
+		PublicKey:                  pubkey.StateKey(),
 		WithdrawalCredentials:      dbValidator.WithdrawalCredentials,
 		EffectiveBalance:           phase0.Gwei(dbValidator.EffectiveBalance),
 		Slashed:                    dbValidator.Slashed,
@@ -706,6 +714,12 @@ func UnwrapDbValidator(dbValidator *dbtypes.Validator) *all.Validator {
 		ExitEpoch:                  phase0.Epoch(db.ConvertInt64ToUint64(dbValidator.ExitEpoch)),
 		WithdrawableEpoch:          phase0.Epoch(db.ConvertInt64ToUint64(dbValidator.WithdrawableEpoch)),
 	}
+
+	if pubkey.IsXMSS() {
+		validator.Version = spec.DataVersionPQ
+		copy(validator.VRFRoot[:], dbValidator.VrfRoot)
+	}
+
 	return validator
 }
 
@@ -768,16 +782,8 @@ func (cache *validatorCache) getValidatorByIndexAndRoot(index phase0.ValidatorIn
 			validator = UnwrapDbValidator(dbValidator)
 		}
 	} else {
-		validator = &all.Validator{
-			PublicKey:                  validator.PublicKey,
-			WithdrawalCredentials:      validator.WithdrawalCredentials,
-			EffectiveBalance:           validator.EffectiveBalance,
-			Slashed:                    validator.Slashed,
-			ActivationEligibilityEpoch: validator.ActivationEligibilityEpoch,
-			ActivationEpoch:            validator.ActivationEpoch,
-			ExitEpoch:                  validator.ExitEpoch,
-			WithdrawableEpoch:          validator.WithdrawableEpoch,
-		}
+		validatorCopy := *validator
+		validator = &validatorCopy
 	}
 
 	return validator
@@ -793,6 +799,9 @@ func calculateValidatorChecksum(v *all.Validator) uint64 {
 	// Create a byte slice containing all validator fields
 	data := make([]byte, 0)
 	data = append(data, v.PublicKey[:]...)
+	if v.VRFRoot != (pq.VRFRoot{}) {
+		data = append(data, v.VRFRoot[:]...)
+	}
 	data = append(data, v.WithdrawalCredentials[:]...)
 	data = append(data, uint64ToBytes(uint64(v.EffectiveBalance))...)
 	if v.Slashed {
@@ -837,7 +846,7 @@ func (cache *validatorCache) prepopulateFromDB() (uint64, error) {
 	// on chain and re-register its pubkey in the persistent cache, so they are dropped here and
 	// removed from the db instead.
 	staleProjections := make([]uint64, 0)
-	staleProjectionPubkeys := make([]phase0.BLSPubKey, 0)
+	staleProjectionPubkeys := make([]types.PubKey, 0)
 
 	// Load validators in batches. The range query is inclusive on both ends, so the end index
 	// must stop one short of the next batch's start.
@@ -854,7 +863,7 @@ func (cache *validatorCache) prepopulateFromDB() (uint64, error) {
 			val := UnwrapDbValidator(dbVal)
 			if IsProjectedValidator(val) {
 				staleProjections = append(staleProjections, dbVal.ValidatorIndex)
-				staleProjectionPubkeys = append(staleProjectionPubkeys, phase0.BLSPubKey(val.PublicKey))
+				staleProjectionPubkeys = append(staleProjectionPubkeys, types.ValidatorKey(val))
 
 				continue
 			}
@@ -878,7 +887,7 @@ func (cache *validatorCache) prepopulateFromDB() (uint64, error) {
 			cache.valsetCache[dbVal.ValidatorIndex] = valEntry
 
 			// Update pubkey cache
-			cache.indexer.pubkeyCache.Add(phase0.BLSPubKey(dbVal.Pubkey), phase0.ValidatorIndex(dbVal.ValidatorIndex))
+			cache.indexer.pubkeyCache.Add(types.PubKey(dbVal.Pubkey), phase0.ValidatorIndex(dbVal.ValidatorIndex))
 
 			restoreCount++
 		}
@@ -959,9 +968,10 @@ func (cache *validatorCache) persistValidators(tx *sqlx.Tx) (bool, error) {
 		lastIndex = uint64(index)
 
 		// Convert to db type
+		pubkey := types.ValidatorKey(entry.finalValidator)
 		dbVal := &dbtypes.Validator{
 			ValidatorIndex:             uint64(index),
-			Pubkey:                     entry.finalValidator.PublicKey[:],
+			Pubkey:                     pubkey[:],
 			WithdrawalCredentials:      entry.finalValidator.WithdrawalCredentials[:],
 			EffectiveBalance:           uint64(entry.finalValidator.EffectiveBalance),
 			Slashed:                    entry.finalValidator.Slashed,
@@ -970,6 +980,9 @@ func (cache *validatorCache) persistValidators(tx *sqlx.Tx) (bool, error) {
 			ExitEpoch:                  db.ConvertUint64ToInt64(uint64(entry.finalValidator.ExitEpoch)),
 			WithdrawableEpoch:          db.ConvertUint64ToInt64(uint64(entry.finalValidator.WithdrawableEpoch)),
 			CredType:                   withdrawalCredType(entry.finalValidator.WithdrawalCredentials),
+		}
+		if pubkey.IsXMSS() {
+			dbVal.VrfRoot = entry.finalValidator.VRFRoot[:]
 		}
 
 		batch = append(batch, dbVal)

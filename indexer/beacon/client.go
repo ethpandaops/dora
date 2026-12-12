@@ -16,7 +16,6 @@ import (
 	"github.com/ethpandaops/dora/utils"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
-	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/jmoiron/sqlx"
 	"github.com/sirupsen/logrus"
@@ -43,7 +42,7 @@ type Client struct {
 
 	streamSubscription              *utils.Subscription[*rpc.BeaconStreamEvent]
 	executionPayloadSubscription    *utils.Subscription[*v1.ExecutionPayloadAvailableEvent]
-	executionPayloadBidSubscription *utils.Subscription[*gloas.SignedExecutionPayloadBid]
+	executionPayloadBidSubscription *utils.Subscription[*all.SignedExecutionPayloadBid]
 	executionProofSubscription      *utils.Subscription[*rpc.ExecutionProof]
 	singleAttestationSubscription   *utils.Subscription[*rpc.SingleAttestationEvent]
 
@@ -768,7 +767,7 @@ func (c *Client) persistExecutionPayload(block *Block) error {
 	})
 }
 
-func (c *Client) processExecutionPayloadBidEvent(executionPayloadBidEvent *gloas.SignedExecutionPayloadBid) error {
+func (c *Client) processExecutionPayloadBidEvent(executionPayloadBidEvent *all.SignedExecutionPayloadBid) error {
 	bid := &dbtypes.BlockBid{
 		ParentRoot:   executionPayloadBidEvent.Message.ParentBlockRoot[:],
 		ParentHash:   executionPayloadBidEvent.Message.ParentBlockHash[:],

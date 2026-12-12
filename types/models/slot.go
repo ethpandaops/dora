@@ -58,6 +58,15 @@ const (
 	SlotStatusDataUnavailable SlotStatus = 3
 )
 
+// SlotPagePQData holds the block fields of the pq fork.
+type SlotPagePQData struct {
+	Signature            []byte `json:"signature"`
+	SignatureLeafIndex   uint64 `json:"signature_leaf_index"`
+	VRFLeaf              []byte `json:"vrf_leaf" ssz-size:"36"`
+	VRFProof             []byte `json:"vrf_proof"`
+	AttestationProofSize uint64 `json:"attestation_proof_size"`
+}
+
 type SlotPageBlockData struct {
 	BlockRoot                            []byte                  `json:"blockroot" ssz-size:"32"`
 	ParentRoot                           []byte                  `json:"parentroot" ssz-size:"32"`
@@ -94,6 +103,9 @@ type SlotPageBlockData struct {
 	BuilderExitRequestsCount             uint64                  `json:"builder_exit_requests_count"`
 	ValidatorPQRegistrationRequestsCount uint64                  `json:"validator_pq_registration_requests_count"`
 	BuilderPQRegistrationRequestsCount   uint64                  `json:"builder_pq_registration_requests_count"`
+	PreregistrationsCount                uint64                  `json:"preregistrations_count"`
+	VoluntaryExitRequestsCount           uint64                  `json:"voluntary_exit_requests_count"`
+	PQ                                   *SlotPagePQData         `json:"pq,omitempty" ssz-type:"optional"`
 	RequestsFromParentPayload            bool                    `json:"requests_from_parent_payload"`
 	BidsCount                            uint64                  `json:"bids_count"`
 	PtcVotesCount                        uint64                  `json:"ptc_votes_count"`
@@ -123,6 +135,8 @@ type SlotPageBlockData struct {
 	BuilderExitRequests             []*SlotPageBuilderExitRequest             `json:"builder_exit_requests"`               // Builder exit requests processed by this block (Gloas)
 	ValidatorPQRegistrationRequests []*SlotPageValidatorPQRegistrationRequest `json:"validator_pq_registration_requests"`  // Validator PQ registration requests processed by this block (Heze)
 	BuilderPQRegistrationRequests   []*SlotPageBuilderPQRegistrationRequest   `json:"builder_pq_registration_requests"`    // Builder PQ registration requests processed by this block (Heze)
+	Preregistrations                []*SlotPagePreregistration                `json:"preregistrations"`                    // Validator and builder preregistration requests (pq)
+	VoluntaryExitRequests           []*SlotPageVoluntaryExitRequest           `json:"voluntary_exit_requests"`             // Voluntary exit requests (pq)
 	Bids                            []*SlotPageBid                            `json:"bids"`                                // Execution payload bids for this block (ePBS)
 	HasGossipBids                   bool                                      `json:"has_gossip_bids"`                     // At least one bid came from an external builder (self-built bids are not gossiped)
 	PtcVotes                        *SlotPagePtcVotes                         `json:"ptc_votes" ssz-type:"optional"`       // PTC votes included in this block (for previous slot)
@@ -313,12 +327,12 @@ type SlotPageProposerSlashing struct {
 	Header1ParentRoot []byte `json:"header1_parentroot" ssz-size:"32"`
 	Header1StateRoot  []byte `json:"header1_stateroot" ssz-size:"32"`
 	Header1BodyRoot   []byte `json:"header1_bodyroot" ssz-size:"32"`
-	Header1Signature  []byte `json:"header1_signature" ssz-size:"96"`
+	Header1Signature  []byte `json:"header1_signature"`
 	Header2Slot       uint64 `json:"header2_slot"`
 	Header2ParentRoot []byte `json:"header2_parentroot" ssz-size:"32"`
 	Header2StateRoot  []byte `json:"header2_stateroot" ssz-size:"32"`
 	Header2BodyRoot   []byte `json:"header2_bodyroot" ssz-size:"32"`
-	Header2Signature  []byte `json:"header2_signature" ssz-size:"96"`
+	Header2Signature  []byte `json:"header2_signature"`
 }
 
 type SlotPageBLSChange struct {
@@ -430,6 +444,22 @@ type SlotPageBuilderDepositRequest struct {
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	IsInactiveBuilder bool   `json:"is_inactive_builder"` // pubkey is a known builder but its index was reused
+}
+
+// SlotPagePreregistration is a validator or builder preregistration request.
+type SlotPagePreregistration struct {
+	IsBuilder       bool   `json:"is_builder"`
+	PublicKey       []byte `json:"pubkey" ssz-size:"48"`
+	WithdrawalCreds []byte `json:"withdrawal_creds" ssz-size:"32"`
+	VRFRoot         []byte `json:"vrf_root"`
+}
+
+// SlotPageVoluntaryExitRequest is an execution layer voluntary exit request.
+type SlotPageVoluntaryExitRequest struct {
+	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
+	Exists         bool   `json:"exists"`
+	ValidatorIndex uint64 `json:"validator_index"`
+	ValidatorName  string `json:"validator_name"`
 }
 
 type SlotPageBuilderExitRequest struct {

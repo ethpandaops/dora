@@ -16,6 +16,7 @@ type SlotWavesResponse struct {
 	SlotMs       uint32               `json:"slot_ms"`
 	Attestations *SlotAttestationWave `json:"attestations,omitempty" ssz-type:"optional"`
 	Ptc          *SlotPtcWave         `json:"ptc,omitempty" ssz-type:"optional"`
+	Aggregates   *SlotAggregateWave   `json:"aggregates,omitempty" ssz-type:"optional"`
 	// Payload and Head bucket when each observing node first saw the revealed
 	// execution payload and first adopted the block as head; Executed buckets
 	// when each node's execution client finished importing the payload.
@@ -29,6 +30,17 @@ type SlotWavesResponse struct {
 // in 50ms chunks capped to the slot.
 type SlotSeenWave struct {
 	TotalCount uint64                   `json:"total_count"`
+	Buckets    []*SlotAttestationBucket `json:"buckets,omitempty"`
+}
+
+// SlotAggregateWave buckets when observing nodes first saw each aggregate of the slot,
+// in 50ms chunks. LateCount holds the sightings of the following slot.
+type SlotAggregateWave struct {
+	TotalCount uint64 `json:"total_count"`
+	LateCount  uint64 `json:"late_count,omitempty"`
+	// DeadlineMs is when aggregates are due.
+	DeadlineMs uint32                   `json:"deadline_ms,omitempty"`
+	SendMs     []uint32                 `json:"send_ms,omitempty"`
 	Buckets    []*SlotAttestationBucket `json:"buckets,omitempty"`
 }
 

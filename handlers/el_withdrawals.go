@@ -14,6 +14,7 @@ import (
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -215,7 +216,7 @@ func buildFilteredElWithdrawalsPageData(ctx context.Context, pageIdx uint64, pag
 			MaxIndex:      maxIndex,
 			ValidatorName: vname,
 			WithOrphaned:  withOrphaned,
-			PublicKey:     common.FromHex(pubkey),
+			PublicKey:     utils.ParsePubKeyFilter(pubkey),
 		},
 	}
 

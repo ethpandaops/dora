@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	dtypes "github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -193,6 +195,12 @@ func (ci *DepositIndexer) persistDepositTxs(tx *sqlx.Tx, requests []*dbtypes.Dep
 
 // checkDepositValidity checks if a deposit transaction has a valid signature
 func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, parentTxs []*dbtypes.DepositTx, forkId uint64) {
+	// a pq deposit carries no signature
+	if chainState := ds.indexerCtx.ChainState; chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+		depositTx.ValidSignature = 1
+		return
+	}
+
 	// first, check if there is already a valid deposit for the same public key
 	isTopUp := false
 	for _, parentTx := range parentTxs {
@@ -203,7 +211,7 @@ func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, par
 	}
 
 	if !isTopUp {
-		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(depositTx.PublicKey))
+		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByDepositPubkey(dtypes.PubKey(depositTx.PublicKey))
 		if isFound {
 			validator := ds.indexerCtx.BeaconIndexer.GetValidatorByIndex(validator, nil)
 			if validator != nil && validator.ActivationEpoch == 0 {

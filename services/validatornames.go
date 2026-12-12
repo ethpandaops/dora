@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/config"
@@ -49,7 +51,7 @@ type ValidatorNames struct {
 	updaterRunning        bool
 	namesMutex            sync.RWMutex
 	nameRanges            []validatorNameRange // index-based names, sorted & disjoint
-	namesByPubkey         map[phase0.BLSPubKey]*validatorNameEntry
+	namesByPubkey         map[types.PubKey]*validatorNameEntry
 	namesByWithdrawal     map[common.Address]*validatorNameEntry
 	namesByDepositOrigin  map[common.Address]*validatorNameEntry
 	namesByDepositTarget  map[common.Address]*validatorNameEntry
@@ -204,7 +206,7 @@ func (vn *ValidatorNames) resolveNames() (bool, error) {
 	logger_vn.Debugf("resolve validator names")
 
 	vn.namesMutex.RLock()
-	var namesByPubkeyCopy map[phase0.BLSPubKey]*validatorNameEntry
+	var namesByPubkeyCopy map[types.PubKey]*validatorNameEntry
 	if vn.namesByPubkey != nil {
 		namesByPubkeyCopy = maps.Clone(vn.namesByPubkey)
 	}
@@ -258,7 +260,7 @@ func (vn *ValidatorNames) resolveNames() (bool, error) {
 				Address: address[:],
 			})
 			for _, deposit := range deposits {
-				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey))
+				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey))
 				if found {
 					addResolved(uint64(validatorIndex), namesByDepositOriginCopy[address])
 				}
@@ -281,7 +283,7 @@ func (vn *ValidatorNames) resolveNames() (bool, error) {
 				TargetAddress: address[:],
 			})
 			for _, deposit := range deposits {
-				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey))
+				validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey))
 				if found {
 					addResolved(uint64(validatorIndex), namesByDepositTargetCopy[address])
 				}
@@ -708,7 +710,7 @@ func parseValidatorNameRanges(ranges map[string]string) []validatorNameRange {
 }
 
 func (vn *ValidatorNames) GetValidatorNameByPubkey(pubkey []byte) string {
-	validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(pubkey))
+	validatorIndex, found := vn.beaconIndexer.GetValidatorIndexByPubkey(types.PubKey(pubkey))
 	if !found {
 		return ""
 	}
@@ -745,7 +747,7 @@ func (vn *ValidatorNames) LoadValidatorNames() chan bool {
 		// reload never blanks the names in between.
 		vn.namesMutex.Lock()
 		vn.nameRanges = nil
-		vn.namesByPubkey = make(map[phase0.BLSPubKey]*validatorNameEntry)
+		vn.namesByPubkey = make(map[types.PubKey]*validatorNameEntry)
 		vn.namesByWithdrawal = make(map[common.Address]*validatorNameEntry)
 		vn.namesByDepositOrigin = make(map[common.Address]*validatorNameEntry)
 		vn.namesByDepositTarget = make(map[common.Address]*validatorNameEntry)
@@ -846,7 +848,7 @@ type nameKey struct {
 	kind       nameKeyKind
 	startIndex uint64 // nameKeyRange
 	endIndex   uint64 // nameKeyRange, inclusive
-	pubkey     phase0.BLSPubKey
+	pubkey     types.PubKey
 	address    common.Address
 }
 
@@ -857,11 +859,17 @@ func parseNameKey(key string) (*nameKey, error) {
 	if selector, value, found := strings.Cut(key, ":"); found {
 		switch selector {
 		case "pubkey":
-			pubkey, err := hex.DecodeString(strings.TrimPrefix(value, "0x"))
-			if err != nil || len(pubkey) != len(phase0.BLSPubKey{}) {
+			keyBytes, err := hex.DecodeString(strings.TrimPrefix(value, "0x"))
+			if err != nil {
 				return nil, fmt.Errorf("invalid pubkey: %v", value)
 			}
-			return &nameKey{kind: nameKeyPubkey, pubkey: phase0.BLSPubKey(pubkey)}, nil
+
+			pubkey, ok := types.PubKeyFromBytes(keyBytes)
+			if !ok {
+				return nil, fmt.Errorf("invalid pubkey: %v", value)
+			}
+
+			return &nameKey{kind: nameKeyPubkey, pubkey: pubkey}, nil
 		case "withdrawal":
 			return &nameKey{kind: nameKeyWithdrawal, address: common.HexToAddress(value)}, nil
 		case "depositor", "deposit_origin":

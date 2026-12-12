@@ -160,10 +160,10 @@
                     <td class="text-monospace">
                       <div class="d-flex">
                         <span class="flex-grow-1 text-truncate" style="max-width: 150px;">
-                          0x{{ printf "%x" $mevBlock.BuilderPubkey }}
+                          0x{{ formatPubKey $mevBlock.BuilderPubkey }}
                         </span>
                         <div>
-                          <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $mevBlock.BuilderPubkey }}"></i>
+                          <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $mevBlock.BuilderPubkey }}"></i>
                         </div>
                       </div>
                     </td>

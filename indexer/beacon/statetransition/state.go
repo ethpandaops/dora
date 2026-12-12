@@ -4,11 +4,15 @@ import (
 	"math"
 
 	"github.com/ethpandaops/dora/clients/consensus"
+	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
+	"golang.org/x/crypto/sha3"
 )
 
 // stateAccessor wraps a fork-agnostic *all.BeaconState with ChainSpec, dynSsz,
@@ -435,4 +439,81 @@ func (s *stateAccessor) getExitChurnLimit() phase0.Gwei {
 	}
 
 	return s.getGloasChurnLimit()
+}
+
+// isHeze reports whether the Heze rules apply. The pq fork builds on Heze.
+func isHeze(version spec.DataVersion) bool {
+	return version >= spec.DataVersionHeze
+}
+
+func (s *stateAccessor) isPQ() bool {
+	return s.Version == spec.DataVersionPQ
+}
+
+// validatorKey returns a validator's public key as requests name it.
+func validatorKey(v *all.Validator) phase0.BLSPubKey {
+	return phase0.BLSPubKey(types.ValidatorKey(v))
+}
+
+// builderKey returns a builder's public key as requests name it.
+func builderKey(b *all.Builder) phase0.BLSPubKey {
+	return phase0.BLSPubKey(types.BuilderKey(b))
+}
+
+// stateKey converts a request public key into the form the state holds.
+func (s *stateAccessor) stateKey(pubkey phase0.BLSPubKey) all.PubKey {
+	if s.isPQ() {
+		return types.PubKey(pubkey).StateKey()
+	}
+
+	return all.PubKey(pubkey)
+}
+
+// isLegacyPubkey implements is_legacy_pubkey.
+func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
+	return !types.PubKey(pubkey).IsXMSS()
+}
+
+// ComputeDepositPubkey implements compute_deposit_pubkey (pq), in the form requests name keys:
+// a legacy BLS key maps to the XMSS key derived from it.
+func ComputeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
+	if !isLegacyPubkey(pubkey) {
+		return pubkey
+	}
+
+	return pq.XMSSPubKey(shake256(pubkey[:], []byte{legacyXMSSPubkeyDomain})).DepositPubKey()
+}
+
+// ComputeDepositVRFRoot implements compute_deposit_vrf_root (pq).
+func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) pq.VRFRoot {
+	if isLegacyPubkey(deposit.Pubkey) {
+		return pq.VRFRoot(shake256(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
+	}
+
+	return pq.VRFRoot(deposit.Signature[:pq.VRFRootSize])
+}
+
+// shake256 implements shake256 (pq): the first 36 bytes of the SHAKE256 output.
+func shake256(data ...[]byte) [36]byte {
+	hasher := sha3.NewShake256()
+	for _, part := range data {
+		hasher.Write(part)
+	}
+
+	var out [36]byte
+
+	hasher.Read(out[:])
+
+	return out
+}
+
+// LEGACY_XMSS_PUBKEY_DOMAIN and LEGACY_VRF_ROOT_DOMAIN.
+const (
+	legacyXMSSPubkeyDomain byte = 0x00
+	legacyVRFRootDomain    byte = 0x01
+)
+
+// xmssKey returns the XMSS key a request public key carries.
+func xmssKey(pubkey phase0.BLSPubKey) pq.XMSSPubKey {
+	return pq.XMSSPubKey(pubkey[pq.DepositPrefixSize:])
 }

@@ -28,15 +28,15 @@ func processPendingDeposits(s *stateAccessor) error {
 	// (51K deposits × 2.2M validators) would take hours.
 	pubkeyIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
 	for i, v := range s.Validators {
-		pubkeyIndex[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+		pubkeyIndex[validatorKey(v)] = phase0.ValidatorIndex(i)
 	}
 
 	// Computed once and reused: the deposit domain is fork-agnostic and depends
 	// only on the genesis fork version.
 	depositDomain := depositsig.Domain(s.specs.GenesisForkVersion)
 
-	// Gloas dropped the Eth1 bridge gate: by then all bridge deposits are applied.
-	hasEth1BridgeGate := s.Version < spec.DataVersionGloas
+	// Fulu dropped the Eth1 bridge gate.
+	hasEth1BridgeGate := s.Version < spec.DataVersionFulu
 
 	for _, deposit := range s.PendingDeposits {
 		// Do not process deposit requests if Eth1 bridge deposits are not yet applied.
@@ -57,7 +57,12 @@ func processPendingDeposits(s *stateAccessor) error {
 		// Read validator state.
 		isValidatorExited := false
 		isValidatorWithdrawn := false
-		if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
+		lookupKey := deposit.Pubkey
+		if s.isPQ() {
+			lookupKey = ComputeDepositPubkey(deposit.Pubkey)
+		}
+
+		if existingIdx, ok := pubkeyIndex[lookupKey]; ok {
 			v := s.Validators[existingIdx]
 			isValidatorExited = v.ExitEpoch < FarFutureEpoch
 			isValidatorWithdrawn = v.WithdrawableEpoch < nextEpoch
@@ -125,6 +130,36 @@ func processPendingDeposits(s *stateAccessor) error {
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-apply_pending_deposit
 func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubkeyIndex map[phase0.BLSPubKey]phase0.ValidatorIndex, depositDomain zrnt_common.BLSDomain) {
+	// pq: deposits carry no signature. The validator of a legacy deposit, which names a
+	// BLS key, is exited at once.
+	if s.isPQ() {
+		pubkey := ComputeDepositPubkey(deposit.Pubkey)
+		if existingIdx, ok := pubkeyIndex[pubkey]; ok {
+			s.increaseBalance(existingIdx, deposit.Amount)
+			return
+		}
+
+		// deposits creating validators with BLS withdrawal credentials are skipped
+		if len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
+			return
+		}
+
+		addValidatorToRegistry(s, pubkey, deposit.WithdrawalCredentials, deposit.Amount)
+
+		index := phase0.ValidatorIndex(len(s.Validators) - 1)
+		validator := s.Validators[index]
+		validator.VRFRoot = ComputeDepositVRFRoot(deposit)
+
+		if isLegacyPubkey(deposit.Pubkey) {
+			validator.ExitEpoch = s.currentEpoch()
+			validator.WithdrawableEpoch = validator.ExitEpoch + phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay)
+		}
+
+		pubkeyIndex[pubkey] = index
+
+		return
+	}
+
 	if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
 		s.increaseBalance(existingIdx, phase0.Gwei(deposit.Amount))
 		return
@@ -132,7 +167,7 @@ func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubk
 
 	// New in Heze: deposits creating validators with BLS withdrawal credentials are skipped.
 	// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#modified-apply_pending_deposit
-	if s.Version >= spec.DataVersionHeze && len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
+	if isHeze(s.Version) && len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
 		return
 	}
 
@@ -169,7 +204,7 @@ func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdraw
 	credentials := append([]byte(nil), withdrawalCredentials...)
 	v := &all.Validator{
 		Version:                    s.Version,
-		PublicKey:                  all.PubKey(pubkey),
+		PublicKey:                  s.stateKey(pubkey),
 		WithdrawalCredentials:      credentials,
 		EffectiveBalance:           0,
 		Slashed:                    false,
@@ -220,4 +255,26 @@ func processPendingConsolidations(s *stateAccessor) {
 	}
 
 	s.PendingConsolidations = s.PendingConsolidations[nextPendingConsolidation:]
+}
+
+// processPreregistrationExpiry implements process_preregistration_expiry.
+func processPreregistrationExpiry(s *stateAccessor) {
+	latestPayloadEpoch := phase0.Epoch(uint64(s.LatestExecutionPayloadBid.Slot) / s.specs.SlotsPerEpoch)
+
+	validators := s.ValidatorPreregistrations[:0:0]
+	for _, preregistration := range s.ValidatorPreregistrations {
+		if latestPayloadEpoch < preregistration.ExpiryEpoch {
+			validators = append(validators, preregistration)
+		}
+	}
+
+	builders := s.BuilderPreregistrations[:0:0]
+	for _, preregistration := range s.BuilderPreregistrations {
+		if latestPayloadEpoch < preregistration.ExpiryEpoch {
+			builders = append(builders, preregistration)
+		}
+	}
+
+	s.ValidatorPreregistrations = validators
+	s.BuilderPreregistrations = builders
 }

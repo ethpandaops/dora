@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
@@ -180,7 +182,7 @@ func buildExitsPageData(ctx context.Context, firstEpoch uint64, pageSize uint64,
 				if builder == nil {
 					exitData.ValidatorStatus = "Unknown"
 				} else {
-					exitData.PublicKey = builder.PublicKey[:]
+					exitData.PublicKey = types.BuilderKey(builder).Bytes()
 
 					// Determine builder status
 					currentEpoch := chainState.CurrentEpoch()
@@ -199,7 +201,7 @@ func buildExitsPageData(ctx context.Context, firstEpoch uint64, pageSize uint64,
 				if validator == nil {
 					exitData.ValidatorStatus = "Unknown"
 				} else {
-					exitData.PublicKey = validator.Validator.PublicKey[:]
+					exitData.PublicKey = types.ValidatorKey(validator.Validator).Bytes()
 					exitData.WithdrawalCreds = validator.Validator.WithdrawalCredentials
 
 					if strings.HasPrefix(validator.Status.String(), "pending") {
@@ -304,7 +306,7 @@ func buildExitsPageData(ctx context.Context, firstEpoch uint64, pageSize uint64,
 			exitingData := &models.ExitsPageDataExitingValidator{
 				ValidatorIndex:   uint64(validator.Index),
 				ValidatorName:    services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-				PublicKey:        validator.Validator.PublicKey[:],
+				PublicKey:        types.ValidatorKey(validator.Validator).Bytes(),
 				WithdrawalCreds:  validator.Validator.WithdrawalCredentials,
 				EffectiveBalance: uint64(validator.Validator.EffectiveBalance),
 				ExitEpoch:        uint64(validator.Validator.ExitEpoch),

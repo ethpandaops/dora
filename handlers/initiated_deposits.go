@@ -8,13 +8,15 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
 
@@ -162,7 +164,7 @@ func buildFilteredInitiatedDepositsPageData(ctx context.Context, pageIdx uint64,
 	// load initiated deposits
 	depositFilter := &dbtypes.DepositTxFilter{
 		Address:       common.FromHex(address),
-		PublicKey:     common.FromHex(publickey),
+		PublicKey:     utils.ParsePubKeyFilter(publickey),
 		ValidatorName: vname,
 		MinAmount:     minAmount,
 		MaxAmount:     maxAmount,
@@ -196,7 +198,7 @@ func buildFilteredInitiatedDepositsPageData(ctx context.Context, pageIdx uint64,
 			IsBuilder:             isBuilder,
 		}
 
-		owner := resolveDepositPubkeyOwner(phase0.BLSPubKey(depositTx.PublicKey))
+		owner := resolveDepositPubkeyOwner(types.PubKey(depositTx.PublicKey))
 		switch {
 		case owner.Validator != nil:
 			depositTxData.ValidatorExists = true

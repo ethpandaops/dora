@@ -13,8 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
@@ -310,7 +311,7 @@ func buildSubmitDepositValidatorModel(validator v1all.Validator) models.SubmitDe
 	}
 	return models.SubmitDepositPageDataValidator{
 		Index:    uint64(validator.Index),
-		Pubkey:   phase0.BLSPubKey(validator.Validator.PublicKey).String(),
+		Pubkey:   fmt.Sprintf("0x%x", types.ValidatorKey(validator.Validator).Bytes()),
 		Balance:  uint64(validator.Balance),
 		CredType: fmt.Sprintf("%02x", validator.Validator.WithdrawalCredentials[0]),
 		Status:   status,

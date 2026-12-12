@@ -437,7 +437,7 @@ func computeEpochDuties(chainState *consensus.ChainState, epoch phase0.Epoch, st
 		committees[slotIndex] = slotCommittees
 	}
 
-	ptcSize := specs.PtcSize
+	ptcSize := specs.PtcSizeAt(epoch)
 	var ptc [][]uint64
 	if chainState.IsEip7732Enabled(epoch) && ptcSize > 0 {
 		ptc = make([][]uint64, slotsPerEpoch)
@@ -453,15 +453,40 @@ func computeEpochDuties(chainState *consensus.ChainState, epoch phase0.Epoch, st
 		ptcSize = 0
 	}
 
+	committeesPerSlot := specs.CommitteeCountPerSlot(epoch, uint64(len(activeIndices)))
+	var aggregatorsPerCommittee uint64
+	var aggregators [][][]uint64
+	if specs.IsPqActive(epoch) {
+		aggregators = make([][][]uint64, slotsPerEpoch)
+		for slotIndex := range slotsPerEpoch {
+			slot := chainState.EpochToSlot(epoch) + phase0.Slot(slotIndex)
+			slotAggregators := make([][]uint64, committeesPerSlot)
+			for committeeIndex := range committeesPerSlot {
+				var members []uint64
+				if int(committeeIndex) < len(attesterDuties[slotIndex]) {
+					members = resolve(duties.GetAggregatorDuties(specs, beaconState, attesterDuties[slotIndex][committeeIndex], slot, committeeIndex))
+				}
+				aggregatorsPerCommittee = max(aggregatorsPerCommittee, uint64(len(members)))
+				slotAggregators[committeeIndex] = members
+			}
+			aggregators[slotIndex] = slotAggregators
+		}
+		if aggregatorsPerCommittee == 0 {
+			aggregators = nil
+		}
+	}
+
 	return &btypes.EpochDuties{
-		FirstSlot:         uint64(epoch) * slotsPerEpoch,
-		Epoch:             uint64(epoch),
-		ValidatorCount:    uint64(len(activeIndices)),
-		SlotsPerEpoch:     slotsPerEpoch,
-		CommitteesPerSlot: duties.SlotCommitteeCount(specs, uint64(len(activeIndices))),
-		PtcSize:           ptcSize,
-		Committees:        committees,
-		Ptc:               ptc,
+		FirstSlot:               uint64(epoch) * slotsPerEpoch,
+		Epoch:                   uint64(epoch),
+		ValidatorCount:          uint64(len(activeIndices)),
+		SlotsPerEpoch:           slotsPerEpoch,
+		CommitteesPerSlot:       committeesPerSlot,
+		PtcSize:                 ptcSize,
+		AggregatorsPerCommittee: aggregatorsPerCommittee,
+		Committees:              committees,
+		Ptc:                     ptc,
+		Aggregators:             aggregators,
 	}, nil
 }
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
 	"github.com/ethpandaops/dora/services"
@@ -257,7 +259,7 @@ func buildValidatorsOfflinePageData(ctx context.Context, pageIdx uint64, pageSiz
 		validatorData := &models.ValidatorsPageDataValidator{
 			Index:            uint64(validator.Index),
 			Name:             services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			PublicKey:        validator.Validator.PublicKey[:],
+			PublicKey:        types.ValidatorKey(validator.Validator).Bytes(),
 			Balance:          uint64(validator.Balance),
 			EffectiveBalance: uint64(validator.Validator.EffectiveBalance),
 		}

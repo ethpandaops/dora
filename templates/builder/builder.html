@@ -130,8 +130,8 @@
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Represents the public key for this builder">Public Key:</span></div>
           <div class="col-md-10 text-monospace">
-            0x{{ printf "%x" .PublicKey }}
-            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PublicKey }}"></i>
+            0x{{ formatPubKey .PublicKey }}
+            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey .PublicKey }}"></i>
           </div>
         </div>
         <div class="row border-bottom p-2 mx-0">

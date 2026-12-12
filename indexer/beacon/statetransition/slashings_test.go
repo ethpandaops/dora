@@ -8,6 +8,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 const gwei = phase0.Gwei(1_000_000_000)
@@ -174,11 +175,20 @@ func TestProcessAttesterSlashingSkipsUnslashable(t *testing.T) {
 	}
 }
 
-// TestProcessDepositRequestStartIndex checks that the first deposit request sets
-// deposit_requests_start_index and later ones leave it alone.
+// TestProcessDepositRequestStartIndex checks that in Electra the first deposit request
+// sets deposit_requests_start_index and later ones leave it alone, and that Fulu and
+// later never set it.
 func TestProcessDepositRequestStartIndex(t *testing.T) {
 	specs := testSpecs()
+
+	later := newTestState(specs, 10, 3)
+	processDepositRequest(later, &electra.DepositRequest{Index: 42, WithdrawalCredentials: make([]byte, 32)})
+	if later.DepositRequestsStartIndex != unsetDepositRequestsStartIndex || len(later.PendingDeposits) != 1 {
+		t.Fatalf("gloas: start index = %d, %d pending deposits", later.DepositRequestsStartIndex, len(later.PendingDeposits))
+	}
+
 	s := newTestState(specs, 10, 3)
+	s.Version = spec.DataVersionElectra
 
 	processDepositRequest(s, &electra.DepositRequest{Index: 42, WithdrawalCredentials: make([]byte, 32)})
 	if s.DepositRequestsStartIndex != 42 {
@@ -235,4 +245,26 @@ func TestChurnLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// newPQTestState builds a pq state whose validator i holds the XMSS key {i+1}.
+func newPQTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
+	specs := testSpecs()
+	specs.PreregistrationsLimit = 16
+	specs.PreregistrationExpiryEpochs = 4
+
+	s := newTestState(specs, epoch, validatorCount)
+	s.Version = spec.DataVersionPQ
+	s.LatestExecutionPayloadBid = &all.ExecutionPayloadBid{Version: spec.DataVersionPQ}
+
+	for i, validator := range s.Validators {
+		validator.Version = spec.DataVersionPQ
+		validator.PublicKey = all.PubKey{byte(i + 1)}
+	}
+
+	return s
+}
+
+func xmssTestKey(id byte) pq.XMSSPubKey {
+	return pq.XMSSPubKey{id}
 }

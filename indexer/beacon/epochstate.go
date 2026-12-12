@@ -3,6 +3,7 @@ package beacon
 import (
 	"context"
 	"fmt"
+	"github.com/ethpandaops/dora/types"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -255,6 +256,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 			}
 			stateEpoch := chainState.EpochOfSlot(state.Slot)
 			projectedValidators, projectedBalances := cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
+				pq:                         state.Version == spec.DataVersionPQ,
 				genesisForkVersion:         specs.GenesisForkVersion,
 				currentEpoch:               stateEpoch,
 				depositBalanceToConsume:    state.DepositBalanceToConsume,
@@ -295,9 +297,9 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 		s.builderBalances = builderBalances
 	}
 
-	validatorPubkeyMap := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(state.Validators))
+	validatorPubkeyMap := make(map[types.PubKey]phase0.ValidatorIndex, len(state.Validators))
 	for i, v := range state.Validators {
-		validatorPubkeyMap[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+		validatorPubkeyMap[types.ValidatorKey(v)] = phase0.ValidatorIndex(i)
 	}
 
 	s.validatorBalances = balances
@@ -312,7 +314,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 
 		syncCommittee := make([]phase0.ValidatorIndex, len(pubkeys))
 		for i, v := range pubkeys {
-			syncCommittee[i] = validatorPubkeyMap[v]
+			syncCommittee[i] = validatorPubkeyMap[types.PubKey(v)]
 		}
 		if cache != nil {
 			syncCommittee = cache.getOrUpdateSyncCommittee(syncCommittee)

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -35,6 +37,12 @@ type BuilderWithIndex struct {
 //   - Superseded predecessors live only in the DB. Per product decision they are hidden by default
 //     and only returned when the caller explicitly requests the Superseded status.
 func (bs *ChainService) GetFilteredBuilderSet(ctx context.Context, filter *dbtypes.BuilderFilter, withBalance bool) ([]BuilderWithIndex, uint64) {
+	if len(filter.PubKey) > 0 {
+		normalized := *filter
+		normalized.PubKey = bs.pubkeyFilterPrefix(filter.PubKey)
+		filter = &normalized
+	}
+
 	var overrideForkId *beacon.ForkKey
 
 	canonicalHead := bs.beaconIndexer.GetCanonicalHead(overrideForkId)
@@ -83,7 +91,8 @@ func (bs *ChainService) GetFilteredBuilderSet(ctx context.Context, filter *dbtyp
 			}
 			if len(filter.PubKey) > 0 {
 				pubkeylen := min(len(filter.PubKey), 48)
-				if !bytes.Equal(builder.PublicKey[:pubkeylen], filter.PubKey) {
+				pubkey := types.BuilderKey(builder)
+				if !bytes.Equal(pubkey[:pubkeylen], filter.PubKey) {
 					return nil
 				}
 			}
@@ -209,8 +218,13 @@ func (bs *ChainService) GetBuilderByIndex(index gloas.BuilderIndex) *all.Builder
 
 // GetBuilderIndexByPubkey resolves a builder index from its pubkey via the dedicated
 // builder pubkey cache (separate from validators, see GetValidatorIndexByPubkey).
-func (bs *ChainService) GetBuilderIndexByPubkey(pubkey phase0.BLSPubKey) (gloas.BuilderIndex, bool) {
+func (bs *ChainService) GetBuilderIndexByPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
 	return bs.beaconIndexer.GetBuilderIndexByPubkey(pubkey)
+}
+
+// GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
+func (bs *ChainService) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
+	return bs.beaconIndexer.GetBuilderIndexByDepositPubkey(pubkey)
 }
 
 // GetActiveBuildersByIndexes batch-resolves the builder currently occupying each of the given
@@ -256,31 +270,32 @@ func (bs *ChainService) GetBuildersByPubkeys(ctx context.Context, pubkeys [][]by
 	result := make(map[string]BuilderWithIndex, len(pubkeys))
 	missing := make([][]byte, 0)
 	seenMissing := make(map[string]bool)
+	inputKeys := make(map[types.PubKey]string, len(pubkeys))
 	for _, pk := range pubkeys {
-		if len(pk) != 48 {
+		pubkey, isPubKey := types.PubKeyFromBytes(pk)
+		if !isPubKey {
 			continue
 		}
 		if _, ok := result[string(pk)]; ok {
 			continue
 		}
-		var pubkey phase0.BLSPubKey
-		copy(pubkey[:], pk)
 		if idx, found := bs.beaconIndexer.GetBuilderIndexByPubkey(pubkey); found {
 			// the cache only holds current occupants; accept it only if this pubkey still owns the index
-			if b := bs.beaconIndexer.GetBuilderByIndex(idx, nil); b != nil && phase0.BLSPubKey(b.PublicKey) == pubkey {
+			if b := bs.beaconIndexer.GetBuilderByIndex(idx, nil); b != nil && types.BuilderKey(b) == pubkey {
 				result[string(pk)] = BuilderWithIndex{Index: idx, Builder: b}
 				continue
 			}
 		}
 		if !seenMissing[string(pk)] {
 			seenMissing[string(pk)] = true
-			missing = append(missing, pk)
+			missing = append(missing, pubkey.Bytes())
+			inputKeys[pubkey] = string(pk)
 		}
 	}
 
 	if len(missing) > 0 {
 		_ = db.StreamBuildersByPubkeys(ctx, missing, func(dbBuilder *dbtypes.Builder) bool {
-			result[string(dbBuilder.Pubkey)] = BuilderWithIndex{
+			result[inputKeys[types.PubKey(dbBuilder.Pubkey)]] = BuilderWithIndex{
 				Index:      gloas.BuilderIndex(dbBuilder.BuilderIndex),
 				Builder:    beacon.UnwrapDbBuilder(dbBuilder),
 				Superseded: dbBuilder.Superseded,
