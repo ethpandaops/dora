@@ -72,7 +72,7 @@
   }
 
   var baseModel = {
-    formatAddCommas: function(x) { return x; },
+    formatAddCommas: function(x) { return x != null ? Number(x).toLocaleString("en-US") : ""; },
     unixtime: function(x) { return Math.floor(new Date(x).getTime() / 1000); },
     timestamp: function(x) {
       var d = new Date(x);

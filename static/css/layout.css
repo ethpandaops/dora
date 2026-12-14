@@ -433,3 +433,9 @@ a.addr-hl {
   background: linear-gradient(90deg, var(--bs-danger) 50%, var(--bs-info) 50%);
   color: #fff;
 }
+
+/* Visual thousands separator emitted by formatAddCommas; rendering via ::after
+   keeps selected and copied numbers plain without commas. */
+.thousands-separator::after {
+  content: ",";
+}
