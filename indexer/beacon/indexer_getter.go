@@ -399,26 +399,38 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
 }
 
-// DepositPubkey returns the key a deposit naming pubkey is for: on a pq chain a legacy BLS
-// key maps to the XMSS key derived from it.
-func (indexer *Indexer) DepositPubkey(pubkey types.PubKey) types.PubKey {
-	if pubkey.IsXMSS() {
-		return pubkey
-	}
-
-	chainState := indexer.consensusPool.GetChainState()
-	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+// BuilderDepositPubkey returns the key a builder deposit naming pubkey is for: on a pq chain a
+// legacy BLS key maps to the XMSS key derived from it.
+func (indexer *Indexer) BuilderDepositPubkey(pubkey types.PubKey) types.PubKey {
+	if pubkey.IsXMSS() || !indexer.isPqActive() {
 		return pubkey
 	}
 
 	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey)))
 }
 
+// ValidatorDepositPubkey returns the key a validator deposit naming pubkey with the given
+// withdrawal credentials is for: on a pq chain a legacy BLS key maps to the XMSS key derived
+// from it and the withdrawal credentials.
+func (indexer *Indexer) ValidatorDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) types.PubKey {
+	if pubkey.IsXMSS() || !indexer.isPqActive() {
+		return pubkey
+	}
+
+	return types.PubKey(statetransition.ComputeValidatorDepositPubkey(phase0.BLSPubKey(pubkey), withdrawalCredentials))
+}
+
+func (indexer *Indexer) isPqActive() bool {
+	chainState := indexer.consensusPool.GetChainState()
+	specs := chainState.GetSpecs()
+
+	return specs != nil && specs.IsPqActive(chainState.CurrentEpoch())
+}
+
 // BuilderExitPubkey returns the key a builder exit request naming pubkey is for: on a pq
 // chain only the XMSS key part is read.
 func (indexer *Indexer) BuilderExitPubkey(pubkey types.PubKey) types.PubKey {
-	chainState := indexer.consensusPool.GetChainState()
-	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+	if !indexer.isPqActive() {
 		return pubkey
 	}
 
@@ -427,14 +439,15 @@ func (indexer *Indexer) BuilderExitPubkey(pubkey types.PubKey) types.PubKey {
 	return exitKey
 }
 
-// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
-func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
-	return indexer.GetValidatorIndexByPubkey(indexer.DepositPubkey(pubkey))
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey with the given
+// withdrawal credentials is for.
+func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	return indexer.GetValidatorIndexByPubkey(indexer.ValidatorDepositPubkey(pubkey, withdrawalCredentials))
 }
 
 // GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
 func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
-	return indexer.GetBuilderIndexByPubkey(indexer.DepositPubkey(pubkey))
+	return indexer.GetBuilderIndexByPubkey(indexer.BuilderDepositPubkey(pubkey))
 }
 
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
@@ -850,7 +863,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.BuilderDepositPubkey(types.PubKey(deposit.Pubkey))); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

@@ -31,9 +31,10 @@ func (bs *ChainService) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
 }
 
-// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
-func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
-	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey)
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey with the given
+// withdrawal credentials is for.
+func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey, withdrawalCredentials)
 }
 
 // IsProjectedValidatorIndex reports whether the given index currently resolves to a

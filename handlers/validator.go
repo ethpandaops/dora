@@ -501,7 +501,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			}
 
 			// Add validator status
-			if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey())); !found {
+			if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey()), deposit.WithdrawalCredentials()); !found {
 				depositData.ValidatorStatus = "Deposited"
 				depositData.ValidatorExists = false
 			} else {

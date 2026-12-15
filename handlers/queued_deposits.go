@@ -232,7 +232,7 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 		}
 
 		// Get validator status if exists
-		owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey))
+		owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey), depositData.Withdrawalcredentials)
 		switch {
 		case owner.Validator != nil:
 			depositData.ValidatorExists = true
