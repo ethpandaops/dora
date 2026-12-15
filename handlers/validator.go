@@ -227,6 +227,12 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 	if pqData, ok := services.GlobalBeaconService.GetValidatorPQRegistration(validator.Index); ok {
 		pageData.PQData = pqData[:]
 	}
+	if role, rank, ok := getValidatorAttestingRole(chainState.CurrentEpoch(), validator.Index); ok {
+		pageData.ShowAttestingRole = true
+		pageData.AttestingRole = role
+		pageData.AttestingRoleEpoch = uint64(chainState.CurrentEpoch())
+		pageData.AttestingCoreRank = rank
+	}
 
 	// Build the lifecycle timeline (Deposited -> Pending -> Active -> Exited). Post-Electra
 	// deposits are gated by the pending-deposit queue, so the Deposited stage tracks whether

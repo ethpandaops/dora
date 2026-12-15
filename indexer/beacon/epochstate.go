@@ -52,6 +52,7 @@ type epochState struct {
 	validatorPQRegistrations  map[phase0.ValidatorIndex][80]byte
 	builderPQRegistrations    map[phase0.BLSPubKey][40]byte
 	attestingSets             []*pq.AttestingSet
+	coreEntryBalance          phase0.Gwei
 }
 
 // newEpochState creates a new epochState instance with the root of the state to be loaded.
@@ -366,6 +367,7 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 
 	if state.Version >= spec.DataVersionPQ {
 		s.attestingSets = slices.Clone(state.AttestingSets)
+		s.coreEntryBalance = state.CoreEntryBalance
 	}
 
 	return nil

@@ -156,6 +156,7 @@
           {{ end }}
         </span>
         <span class="{{ $textClass }}">{{ .Label }}</span>
+        {{ if .Badge }}<span class="badge rounded-pill text-bg-secondary ms-1">{{ .Badge }}</span>{{ end }}
       </span>
     </a>
   {{ end }}
