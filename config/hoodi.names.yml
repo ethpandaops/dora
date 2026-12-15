@@ -43,6 +43,8 @@
 975000-979999: "unused"
 980000-984999: "ef-security"
 985000-1059999: "attestant"
+1673154-1674053: "ethrex"
+1674054-1674153: "ethrex + ethlambda"
 
 "withdrawal:0x4473dCDDbf77679A643BdB654dbd86D67F8d32f2": "Lido"
 "withdrawal:0x346D827a75F98F0A7a324Ff80b7C3F90252E8baC": "Blockshard"
