@@ -22,7 +22,7 @@ func BuildEpochDuties(specs *consensus.ChainSpec, epoch phase0.Epoch, values *Ep
 	}
 
 	slotsPerEpoch := specs.SlotsPerEpoch
-	validatorCount := values.ActiveValidators
+	validatorCount := values.CommitteeValidatorCount()
 	committeesPerSlot := duties.SlotCommitteeCount(specs, validatorCount)
 
 	resolve := func(activeIdx duties.ActiveIndiceIndex) uint64 {

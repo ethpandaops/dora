@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/ethpandaops/dora/types"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 // epochState represents a beacon state which a epoch status depends on.
@@ -49,6 +51,7 @@ type epochState struct {
 	latestExecutionHash       phase0.Hash32
 	validatorPQRegistrations  map[phase0.ValidatorIndex][80]byte
 	builderPQRegistrations    map[phase0.BLSPubKey][40]byte
+	attestingSets             []*pq.AttestingSet
 }
 
 // newEpochState creates a new epochState instance with the root of the state to be loaded.
@@ -360,6 +363,21 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 	}
 
 	s.proposerLookahead = state.ProposerLookahead
+
+	if state.Version >= spec.DataVersionPQ {
+		s.attestingSets = slices.Clone(state.AttestingSets)
+	}
+
+	return nil
+}
+
+// getAttestingSet returns the attesting set of the epoch, nil if the state holds none for it.
+func (s *epochState) getAttestingSet(epoch phase0.Epoch) *pq.AttestingSet {
+	for _, attestingSet := range s.attestingSets {
+		if attestingSet != nil && attestingSet.Epoch == epoch {
+			return attestingSet
+		}
+	}
 
 	return nil
 }

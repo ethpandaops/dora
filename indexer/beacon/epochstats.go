@@ -63,6 +63,8 @@ type EpochStatsValues struct {
 	AttesterDuties            [][][]duties.ActiveIndiceIndex
 	SyncCommitteeDuties       []phase0.ValidatorIndex
 	PtcDuties                 [][]duties.ActiveIndiceIndex // [slot_index][ptc_member_index] - PTC duties for Gloas+ epochs
+	AttestingIndices          []duties.ActiveIndiceIndex   // positions into ActiveIndices of the attesting set (core and orbit) of pq epochs
+	AttestingBalance          phase0.Gwei                  // effective balance of the attesting set of pq epochs
 	ActiveValidators          uint64
 	TotalBalance              phase0.Gwei
 	ActiveBalance             phase0.Gwei
@@ -74,6 +76,81 @@ type EpochStatsValues struct {
 	SourceBlockUid            uint64   // block UID of the source block (last block of parent epoch)
 	PendingConsolidations     []electra.PendingConsolidation
 	ConsolidatingBalance      phase0.Gwei
+}
+
+// CommitteeValidatorCount returns the number of validators the committees of the epoch are
+// drawn from: the attesting set on pq epochs, all active validators before.
+func (v *EpochStatsValues) CommitteeValidatorCount() uint64 {
+	if v.AttestingIndices != nil {
+		return uint64(len(v.AttestingIndices))
+	}
+
+	return v.ActiveValidators
+}
+
+// VotingBalance returns the effective balance of the validators that attest in the epoch: the
+// attesting set on pq epochs, all active validators before.
+func (v *EpochStatsValues) VotingBalance() phase0.Gwei {
+	if v.AttestingIndices != nil || v.AttestingBalance > 0 {
+		return v.AttestingBalance
+	}
+
+	return v.EffectiveBalance
+}
+
+// setAttestingIndices sets the attesting set of a pq epoch and its effective balance.
+func (v *EpochStatsValues) setAttestingIndices(positions []duties.ActiveIndiceIndex) {
+	v.AttestingIndices = positions
+	v.AttestingBalance = 0
+	for _, position := range positions {
+		v.AttestingBalance += phase0.Gwei(v.EffectiveBalances[position]) * EtherGweiFactor
+	}
+}
+
+// prepareDutiesState restricts the committees and proposers of a pq epoch to the attesting set
+// and the unslashed validators. It reports whether the committees of the epoch can be computed,
+// which they cannot for a pq epoch whose attesting set is unknown.
+func (v *EpochStatsValues) prepareDutiesState(specs *consensus.ChainSpec, epoch phase0.Epoch, state *duties.BeaconState) bool {
+	if !specs.IsPqActive(epoch) {
+		return true
+	}
+
+	slashed := make(map[duties.ActiveIndiceIndex]struct{}, len(v.SlashedIndices))
+	for _, position := range v.SlashedIndices {
+		slashed[position] = struct{}{}
+	}
+
+	state.ProposerIndices = make([]duties.ActiveIndiceIndex, 0, len(v.ActiveIndices))
+	for position := range v.ActiveIndices {
+		if _, ok := slashed[duties.ActiveIndiceIndex(position)]; !ok {
+			state.ProposerIndices = append(state.ProposerIndices, duties.ActiveIndiceIndex(position))
+		}
+	}
+
+	state.AttestingIndices = v.AttestingIndices
+
+	return v.AttestingIndices != nil
+}
+
+// loadAttestingSet sets the attesting set of a pq epoch from the state that holds it.
+func (v *EpochStatsValues) loadAttestingSet(specs *consensus.ChainSpec, epoch phase0.Epoch, state *epochState) error {
+	if !specs.IsPqActive(epoch) || state == nil {
+		return nil
+	}
+
+	attestingSet := state.getAttestingSet(epoch)
+	if attestingSet == nil {
+		return fmt.Errorf("the state holds no attesting set for epoch %v", epoch)
+	}
+
+	positions, err := duties.GetAttestingIndices(attestingSet, v.ActiveIndices)
+	if err != nil {
+		return err
+	}
+
+	v.setAttestingIndices(positions)
+
+	return nil
 }
 
 // EpochStatsPacked holds the packed values for the epoch-specific information.
@@ -97,6 +174,7 @@ type EpochStatsPacked struct {
 	PendingConsolidations     []electra.PendingConsolidation `ssz-max:"10000000"`
 	ConsolidatingBalance      phase0.Gwei
 	SlashedIndices            []uint32 `ssz-max:"10000000"` // positions into ActiveValidators of active-but-slashed validators
+	AttestingIndices          []uint32 `ssz-max:"10000000"` // positions into ActiveValidators of the pq attesting set
 }
 
 // EpochStatsPackedValidator holds the packed values for an active validator.
@@ -188,6 +266,14 @@ func (es *EpochStats) buildPackedSSZ() ([]byte, error) {
 		slashedIndices[i] = uint32(activeIndiceIndex)
 	}
 
+	var attestingIndices []uint32
+	if es.values.AttestingIndices != nil {
+		attestingIndices = make([]uint32, len(es.values.AttestingIndices))
+		for i, activeIndiceIndex := range es.values.AttestingIndices {
+			attestingIndices[i] = uint32(activeIndiceIndex)
+		}
+	}
+
 	packedValues := &EpochStatsPacked{
 		ActiveValidators:          make([]EpochStatsPackedValidator, es.values.ActiveValidators),
 		ProposerDuties:            es.values.ProposerDuties,
@@ -205,6 +291,7 @@ func (es *EpochStats) buildPackedSSZ() ([]byte, error) {
 		SourceBlockUid:            es.values.SourceBlockUid,
 		ConsolidatingBalance:      es.values.ConsolidatingBalance,
 		SlashedIndices:            slashedIndices,
+		AttestingIndices:          attestingIndices,
 	}
 
 	lastValidatorIndex := phase0.ValidatorIndex(0)
@@ -281,6 +368,17 @@ func (es *EpochStats) parsePackedSSZ(chainState *consensus.ChainState, ssz []byt
 		}
 	}
 
+	if len(packedValues.AttestingIndices) > 0 {
+		attestingIndices := make([]duties.ActiveIndiceIndex, len(packedValues.AttestingIndices))
+		for i, activeIndiceIndex := range packedValues.AttestingIndices {
+			if uint64(activeIndiceIndex) >= uint64(len(values.ActiveIndices)) {
+				return nil, fmt.Errorf("attesting index %v out of range", activeIndiceIndex)
+			}
+			attestingIndices[i] = duties.ActiveIndiceIndex(activeIndiceIndex)
+		}
+		values.setAttestingIndices(attestingIndices)
+	}
+
 	values.ActiveValidators = uint64(len(packedValues.ActiveValidators))
 
 	if withDuties {
@@ -293,6 +391,7 @@ func (es *EpochStats) parsePackedSSZ(chainState *consensus.ChainState, ssz []byt
 				return phase0.Gwei(values.EffectiveBalances[index]) * EtherGweiFactor
 			},
 		}
+		hasCommittees := values.prepareDutiesState(chainState.GetSpecs(), es.epoch, beaconState)
 
 		// compute proposers
 		proposerDuties := []phase0.ValidatorIndex{}
@@ -314,7 +413,10 @@ func (es *EpochStats) parsePackedSSZ(chainState *consensus.ChainState, ssz []byt
 		}
 
 		// compute committees
-		attesterDuties, _ := duties.GetAttesterDuties(chainState.GetSpecs(), beaconState, es.epoch)
+		var attesterDuties [][][]duties.ActiveIndiceIndex
+		if hasCommittees {
+			attesterDuties, _ = duties.GetAttesterDuties(chainState.GetSpecs(), beaconState, es.epoch)
+		}
 		values.AttesterDuties = attesterDuties
 
 		// compute PTC duties (Gloas+ only)
@@ -348,6 +450,8 @@ func (es *EpochStats) pruneValues() {
 		AttesterDuties:         nil, // prune
 		SyncCommitteeDuties:    es.values.SyncCommitteeDuties,
 		PtcDuties:              nil, // prune - only needed for recent epochs
+		AttestingIndices:       nil, // prune
+		AttestingBalance:       es.values.AttestingBalance,
 		ActiveValidators:       es.values.ActiveValidators,
 		TotalBalance:           es.values.TotalBalance,
 		ActiveBalance:          es.values.ActiveBalance,
@@ -507,6 +611,11 @@ func (es *EpochStats) processState(indexer *Indexer, validatorSet []*all.Validat
 		},
 	}
 
+	if err := values.loadAttestingSet(chainState.GetSpecs(), es.epoch, dependentState); err != nil {
+		indexer.logger.Warnf("failed loading attesting set for epoch %v: %v", es.epoch, err)
+	}
+	hasCommittees := values.prepareDutiesState(chainState.GetSpecs(), es.epoch, beaconState)
+
 	indexer.logger.Debugf("processing epoch %v stats (root: %v / state: %v), validators: %v/%v", es.epoch, es.dependentRoot.String(), dependentState.stateRoot.String(), values.ActiveValidators, len(validatorSet))
 
 	// compute proposers
@@ -540,9 +649,15 @@ func (es *EpochStats) processState(indexer *Indexer, validatorSet []*all.Validat
 	}
 
 	// compute committees
-	attesterDuties, err := duties.GetAttesterDuties(chainState.GetSpecs(), beaconState, es.epoch)
-	if err != nil {
-		indexer.logger.Warnf("failed computing attester duties for epoch %v: %v", es.epoch, err)
+	var attesterDuties [][][]duties.ActiveIndiceIndex
+	var err error
+	if hasCommittees {
+		attesterDuties, err = duties.GetAttesterDuties(chainState.GetSpecs(), beaconState, es.epoch)
+		if err != nil {
+			indexer.logger.Warnf("failed computing attester duties for epoch %v: %v", es.epoch, err)
+		}
+	} else {
+		duties.GetSeed(chainState.GetSpecs(), beaconState, es.epoch, chainState.GetSpecs().DomainBeaconAttester)
 	}
 	values.AttesterDuties = attesterDuties
 
@@ -701,11 +816,16 @@ func (es *EpochStats) precomputeFromParentState(indexer *Indexer, parentState *E
 			},
 		}
 		chainState := indexer.consensusPool.GetChainState()
+		specs := chainState.GetSpecs()
+
+		if err := values.loadAttestingSet(specs, es.epoch, parentState.dependentState); err != nil {
+			indexer.logger.Debugf("no attesting set to precompute epoch %v committees: %v", es.epoch, err)
+		}
+		hasCommittees := values.prepareDutiesState(specs, es.epoch, beaconState)
 
 		// compute proposers
 		proposerDuties := []phase0.ValidatorIndex{}
 
-		specs := chainState.GetSpecs()
 		if parentState.dependentState != nil && uint64(len(parentState.dependentState.proposerLookahead)) > specs.SlotsPerEpoch {
 			proposerDuties = parentState.dependentState.proposerLookahead[specs.SlotsPerEpoch:]
 		} else {
@@ -723,7 +843,10 @@ func (es *EpochStats) precomputeFromParentState(indexer *Indexer, parentState *E
 		values.ProposerDuties = proposerDuties
 
 		// compute committees
-		attesterDuties, _ := duties.GetAttesterDuties(chainState.GetSpecs(), beaconState, es.epoch)
+		var attesterDuties [][][]duties.ActiveIndiceIndex
+		if hasCommittees {
+			attesterDuties, _ = duties.GetAttesterDuties(chainState.GetSpecs(), beaconState, es.epoch)
+		}
 		values.AttesterDuties = attesterDuties
 
 		// compute PTC duties (Gloas+ only)

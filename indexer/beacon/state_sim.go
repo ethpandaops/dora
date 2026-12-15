@@ -638,7 +638,7 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 	}
 
 	// get_consolidation_churn_limit
-	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.EffectiveBalance))
+	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.VotingBalance()))
 
 	// check consolidationChurnLimit
 	if consolidationChurnLimit <= chainSpec.MinActivationBalance {

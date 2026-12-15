@@ -145,7 +145,7 @@ func buildIndexPageData(ctx context.Context) (*models.IndexPageData, time.Durati
 
 	if recentEpochStatsValues != nil {
 		pageData.ActiveValidatorCount = recentEpochStatsValues.ActiveValidators
-		pageData.TotalEligibleEther = uint64(recentEpochStatsValues.EffectiveBalance)
+		pageData.TotalEligibleEther = uint64(recentEpochStatsValues.VotingBalance())
 		pageData.AverageValidatorBalance = uint64(recentEpochStatsValues.ActiveBalance) / recentEpochStatsValues.ActiveValidators
 	}
 
