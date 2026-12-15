@@ -243,7 +243,6 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 	}
 
 	if s.isPQ() {
-		processAggregationCommitteeWindow(s)
 		processPreregistrationExpiry(s)
 	}
 
