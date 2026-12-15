@@ -547,12 +547,19 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			vrfProof = append(vrfProof, body.VRFReveal[i][:]...)
 		}
 
+		attestationSignatures := uint64(0)
+		for _, attestation := range attestations {
+			if attestation != nil {
+				attestationSignatures += uint64(len(attestation.Signatures))
+			}
+		}
+
 		pageData.PQ = &models.SlotPagePQData{
-			Signature:            signature[:],
-			SignatureLeafIndex:   uint64(signature.LeafIndex()),
-			VRFLeaf:              body.VRFReveal[0][:],
-			VRFProof:             vrfProof,
-			AttestationProofSize: uint64(len(body.Proof)),
+			Signature:             signature[:],
+			SignatureLeafIndex:    uint64(signature.LeafIndex()),
+			VRFLeaf:               body.VRFReveal[0][:],
+			VRFProof:              vrfProof,
+			AttestationSignatures: attestationSignatures,
 		}
 	} else {
 		pageData.Signature = utils.SignatureBytes(blockData.Header.Version, &blockData.Header.Signature)

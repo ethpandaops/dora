@@ -142,6 +142,11 @@ type ChainSpecConfig struct {
 	BuilderPaymentThresholdDenominator   uint64 `yaml:"BUILDER_PAYMENT_THRESHOLD_DENOMINATOR"      check-if-fork:"GloasForkEpoch"`
 	PayloadDueBps                        uint64 `yaml:"PAYLOAD_DUE_BPS"                            check-if-fork:"GloasForkEpoch"`
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
+
+	// PQ
+	CoreSize                 uint64 `yaml:"CORE_SIZE"                   check-if-fork:"PqForkEpoch"`
+	OrbitSize                uint64 `yaml:"ORBIT_SIZE"                  check-if-fork:"PqForkEpoch"`
+	AttestationSubnetCountPq uint64 `yaml:"ATTESTATION_SUBNET_COUNT_PQ" check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -245,11 +250,16 @@ type ChainSpecPreset struct {
 	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch" check-severity:"warning"`
 
 	// PQ
-	PtcSizePq                      uint64 `yaml:"PTC_SIZE_PQ"                        check-if-fork:"PqForkEpoch"`
-	MinAttestationInclusionDelayPq uint64 `yaml:"MIN_ATTESTATION_INCLUSION_DELAY_PQ" check-if-fork:"PqForkEpoch"`
-	MaxStarkProofSize              uint64 `yaml:"MAX_STARK_PROOF_SIZE"               check-if-fork:"PqForkEpoch"`
-	PreregistrationExpiryEpochs    uint64 `yaml:"PREREGISTRATION_EXPIRY_EPOCHS"      check-if-fork:"PqForkEpoch"`
-	PreregistrationsLimit          uint64 `yaml:"PREREGISTRATIONS_LIMIT"             check-if-fork:"PqForkEpoch"`
+	PtcSizePq                             uint64 `yaml:"PTC_SIZE_PQ"                                check-if-fork:"PqForkEpoch"`
+	AttestingSetEpochs                    uint64 `yaml:"ATTESTING_SET_EPOCHS"                       check-if-fork:"PqForkEpoch"`
+	AttestingSetLimit                     uint64 `yaml:"ATTESTING_SET_LIMIT"                        check-if-fork:"PqForkEpoch"`
+	MaxAttestationsPq                     uint64 `yaml:"MAX_ATTESTATIONS_PQ"                        check-if-fork:"PqForkEpoch"`
+	MaxAttestationSignaturesPerBlock      uint64 `yaml:"MAX_ATTESTATION_SIGNATURES_PER_BLOCK"       check-if-fork:"PqForkEpoch"`
+	MaxAttesterSlashingSignaturesPerBlock uint64 `yaml:"MAX_ATTESTER_SLASHING_SIGNATURES_PER_BLOCK" check-if-fork:"PqForkEpoch"`
+	MaxOrbitAttestationSignaturesPerBlock uint64 `yaml:"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK" check-if-fork:"PqForkEpoch"`
+	MaxAttesterSlashingsPq                uint64 `yaml:"MAX_ATTESTER_SLASHINGS_PQ"                  check-if-fork:"PqForkEpoch"`
+	PreregistrationExpiryEpochs           uint64 `yaml:"PREREGISTRATION_EXPIRY_EPOCHS"              check-if-fork:"PqForkEpoch"`
+	PreregistrationsLimit                 uint64 `yaml:"PREREGISTRATIONS_LIMIT"                     check-if-fork:"PqForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {

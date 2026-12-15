@@ -166,8 +166,8 @@
           </div>
         </div>
         <div class="row border-bottom p-2 mx-0">
-          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Proof of the leanXMSS signatures of all attestations in this block">Attestation Proof:</span></div>
-          <div class="col-md-10">{{ formatAddCommas .Block.PQ.AttestationProofSize }} bytes</div>
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="The leanXMSS signatures the attestations of this block carry, one for each attester">Attestation Signatures:</span></div>
+          <div class="col-md-10">{{ formatAddCommas .Block.PQ.AttestationSignatures }}</div>
         </div>
         {{ else }}
         <div class="row border-bottom p-2 mx-0">

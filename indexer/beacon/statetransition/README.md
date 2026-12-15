@@ -19,6 +19,13 @@ The package implements consensus-specs **v1.7.0-beta.6**. The release is
 recorded in `SpecVersion` (statetransition.go), which the spec vector workflow
 and `.github/scripts/fetch-spec-tests.sh pinned` read.
 
+Heze and the pq feature fork follow the consensus-specs `pq-orbit` branch at
+`eda0e51e`, which no release covers. Their vectors are generated from the pyspec
+of that commit (`make test reftests=true fork=pq preset=minimal`) and run with
+`SPEC_TESTS_DIR=<consensus-specs>/reftests SPEC_CONFIGS_DIR=<consensus-specs>`.
+`upgrade_to_pq` is not implemented, so the pq `fork` and `transition` suites
+are skipped.
+
 The badges above show, for `master`:
 
 1. the pinned release's vectors, replayed on every change to the package,

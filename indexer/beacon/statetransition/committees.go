@@ -1,14 +1,17 @@
 package statetransition
 
 import (
+	"cmp"
 	"encoding/binary"
 	"fmt"
 	"runtime"
+	"slices"
 	"sync"
 
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	blsu "github.com/protolambda/bls12-381-util"
 )
 
@@ -362,4 +365,261 @@ func aggregateBLSPubkeys(pubkeys []phase0.BLSPubKey) (phase0.BLSPubKey, error) {
 	}
 	out := agg.Serialize()
 	return phase0.BLSPubKey(out), nil
+}
+
+// domainOrbit is DOMAIN_ORBIT (pq).
+var domainOrbit = phase0.DomainType{0x12, 0x00, 0x00, 0x00}
+
+// getAttestingSet implements get_attesting_set (pq/EIP-8558).
+func (s *stateAccessor) getAttestingSet(epoch phase0.Epoch) *pq.AttestingSet {
+	if len(s.AttestingSets) > 0 {
+		attestingSet := s.AttestingSets[uint64(epoch)%uint64(len(s.AttestingSets))]
+		if attestingSet != nil && attestingSet.Epoch == epoch {
+			return attestingSet
+		}
+	}
+
+	panic(fmt.Errorf("the state holds no attesting set for epoch %d", epoch))
+}
+
+// getAttestingSetIndices returns the attesting set (core and orbit) of the epoch, sorted
+// by validator index.
+func (s *stateAccessor) getAttestingSetIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
+	if indices, ok := s.caches.attestingIndices[epoch]; ok {
+		return indices
+	}
+
+	attestingSet := s.getAttestingSet(epoch)
+	indices := make([]phase0.ValidatorIndex, 0, len(attestingSet.Core)+len(attestingSet.Orbit))
+	indices = append(indices, attestingSet.Core...)
+	indices = append(indices, attestingSet.Orbit...)
+	slices.Sort(indices)
+
+	if s.caches.attestingIndices == nil {
+		s.caches.attestingIndices = make(map[phase0.Epoch][]phase0.ValidatorIndex, 3)
+	}
+	s.caches.attestingIndices[epoch] = indices
+
+	return indices
+}
+
+// getAttestingCandidates implements get_attesting_candidates (pq/EIP-8558): the active,
+// unslashed validators.
+func (s *stateAccessor) getAttestingCandidates(epoch phase0.Epoch) []phase0.ValidatorIndex {
+	active := s.getRegistryActiveIndices(epoch)
+	candidates := make([]phase0.ValidatorIndex, 0, len(active))
+	for _, index := range active {
+		if !s.Validators[index].Slashed {
+			candidates = append(candidates, index)
+		}
+	}
+
+	return candidates
+}
+
+// getTotalActiveStake implements get_total_active_stake (pq/EIP-8558).
+func (s *stateAccessor) getTotalActiveStake() phase0.Gwei {
+	return s.getTotalBalance(s.getRegistryActiveIndices(s.currentEpoch()))
+}
+
+// getTotalCoreBalance implements get_total_core_balance (pq/EIP-8558).
+func (s *stateAccessor) getTotalCoreBalance() phase0.Gwei {
+	return s.getTotalBalance(s.getAttestingSet(s.currentEpoch()).Core)
+}
+
+// getCoreTargetBalance implements get_core_target_balance (pq/EIP-8558).
+func (s *stateAccessor) getCoreTargetBalance(epoch phase0.Epoch) phase0.Gwei {
+	core := s.getAttestingSet(epoch).Core
+	inCore := make(map[phase0.ValidatorIndex]struct{}, len(core))
+	for _, index := range core {
+		inCore[index] = struct{}{}
+	}
+
+	participants := s.getUnslashedParticipatingIndices(TimelyTargetFlagIndex, epoch)
+	coreParticipants := make([]phase0.ValidatorIndex, 0, len(participants))
+	for _, index := range participants {
+		if _, ok := inCore[index]; ok {
+			coreParticipants = append(coreParticipants, index)
+		}
+	}
+
+	return s.getTotalBalance(coreParticipants)
+}
+
+// getAttesterBaseReward implements get_attester_base_reward (pq/EIP-8558).
+func (s *stateAccessor) getAttesterBaseReward(index phase0.ValidatorIndex, epoch phase0.Epoch) phase0.Gwei {
+	baseReward := s.getBaseReward(index)
+	attestingSet := s.getAttestingSet(epoch)
+	if !slices.Contains(attestingSet.Orbit, index) {
+		return baseReward
+	}
+
+	return baseReward * phase0.Gwei(attestingSet.OrbitCandidateCount) / phase0.Gwei(len(attestingSet.Orbit))
+}
+
+// coreRank is the key get_core_rank (pq/EIP-8558) sorts validators by, lowest first.
+type coreRank struct {
+	balanceGap phase0.Gwei
+	tiebreak   uint64
+	index      phase0.ValidatorIndex
+}
+
+func compareCoreRank(a, b coreRank) int {
+	if a.balanceGap != b.balanceGap {
+		return cmp.Compare(a.balanceGap, b.balanceGap)
+	}
+	if a.tiebreak != b.tiebreak {
+		return cmp.Compare(a.tiebreak, b.tiebreak)
+	}
+	return cmp.Compare(a.index, b.index)
+}
+
+// coreRanker implements get_core_rank (pq/EIP-8558) for one epoch.
+type coreRanker struct {
+	s    *stateAccessor
+	seed phase0.Root
+}
+
+func newCoreRanker(s *stateAccessor, epoch phase0.Epoch) *coreRanker {
+	return &coreRanker{s: s, seed: getSeed(s, epoch, domainOrbit)}
+}
+
+func (r *coreRanker) rank(index phase0.ValidatorIndex) coreRank {
+	var buf [40]byte
+	copy(buf[:32], r.seed[:])
+	binary.LittleEndian.PutUint64(buf[32:], uint64(index))
+	hash := hash256(buf[:])
+
+	return coreRank{
+		balanceGap: phase0.Gwei(r.s.specs.MaxEffectiveBalanceElectra) - r.s.Validators[index].EffectiveBalance,
+		tiebreak:   binary.LittleEndian.Uint64(hash[:8]),
+		index:      index,
+	}
+}
+
+// sorted returns the indices in core rank order.
+func (r *coreRanker) sorted(indices []phase0.ValidatorIndex) []phase0.ValidatorIndex {
+	ranks := make([]coreRank, len(indices))
+	for i, index := range indices {
+		ranks[i] = r.rank(index)
+	}
+	slices.SortFunc(ranks, compareCoreRank)
+
+	sorted := make([]phase0.ValidatorIndex, len(ranks))
+	for i, rank := range ranks {
+		sorted[i] = rank.index
+	}
+
+	return sorted
+}
+
+// computeCoreIndicesAndUpdateChurn implements compute_core_indices_and_update_churn
+// (pq/EIP-8558).
+func computeCoreIndicesAndUpdateChurn(s *stateAccessor, epoch phase0.Epoch) []phase0.ValidatorIndex {
+	previousCore := s.getAttestingSet(epoch - 1).Core
+
+	inCore := make(map[phase0.ValidatorIndex]struct{}, len(previousCore))
+	core := make([]phase0.ValidatorIndex, 0, len(previousCore))
+	for _, index := range previousCore {
+		if isActiveValidator(s.Validators[index], epoch) {
+			inCore[index] = struct{}{}
+			core = append(core, index)
+		}
+	}
+
+	if isInInactivityLeak(s) && len(core) > 0 {
+		return core
+	}
+
+	budget := s.CoreEntryBalance + s.getExitChurnLimit()
+
+	eligible := slices.Clone(core)
+	for _, index := range s.getAttestingCandidates(epoch) {
+		if _, ok := inCore[index]; !ok && s.Validators[index].ExitEpoch == FarFutureEpoch {
+			eligible = append(eligible, index)
+		}
+	}
+
+	ranker := newCoreRanker(s, epoch)
+	target := ranker.sorted(eligible)
+	if uint64(len(target)) > s.specs.CoreSize {
+		target = target[:s.specs.CoreSize]
+	}
+
+	entrants := make([]phase0.ValidatorIndex, 0)
+	for _, index := range target {
+		if _, ok := inCore[index]; !ok {
+			entrants = append(entrants, index)
+		}
+	}
+
+	staying := ranker.sorted(core)
+	admitted := make([]phase0.ValidatorIndex, 0, len(entrants))
+	for _, index := range entrants {
+		cost := s.Validators[index].EffectiveBalance
+		displaces := uint64(len(staying)+len(admitted)) >= s.specs.CoreSize
+		if displaces {
+			cost += 2 * s.Validators[staying[len(staying)-1]].EffectiveBalance
+		}
+		if cost > budget {
+			break
+		}
+		if displaces {
+			staying = staying[:len(staying)-1]
+		}
+		admitted = append(admitted, index)
+		budget -= cost
+	}
+
+	if len(admitted) < len(entrants) {
+		s.CoreEntryBalance = budget
+	} else {
+		s.CoreEntryBalance = 0
+	}
+
+	return ranker.sorted(append(staying, admitted...))
+}
+
+// computeOrbitIndices implements compute_orbit_indices (pq/EIP-8558).
+func computeOrbitIndices(s *stateAccessor, epoch phase0.Epoch, orbitCandidates []phase0.ValidatorIndex) []phase0.ValidatorIndex {
+	seed := getSeed(s, epoch, domainOrbit)
+	total := uint64(len(orbitCandidates))
+	size := min(s.specs.OrbitSize, total)
+
+	orbit := make([]phase0.ValidatorIndex, size)
+	for i := uint64(0); i < size; i++ {
+		orbit[i] = orbitCandidates[computeShuffledIndex(i, total, seed, s.specs)]
+	}
+	slices.Sort(orbit)
+
+	return orbit
+}
+
+// processAttestingSetUpdate implements process_attesting_set_update (pq/EIP-8558): fixes the
+// attesting set of the epoch after next.
+func processAttestingSetUpdate(s *stateAccessor) {
+	epoch := s.currentEpoch() + phase0.Epoch(s.specs.MinSeedLookahead) + 1
+	core := computeCoreIndicesAndUpdateChurn(s, epoch)
+
+	inCore := make(map[phase0.ValidatorIndex]struct{}, len(core))
+	for _, index := range core {
+		inCore[index] = struct{}{}
+	}
+
+	candidates := s.getAttestingCandidates(epoch)
+	orbitCandidates := make([]phase0.ValidatorIndex, 0, len(candidates))
+	for _, index := range candidates {
+		if _, ok := inCore[index]; !ok {
+			orbitCandidates = append(orbitCandidates, index)
+		}
+	}
+
+	s.AttestingSets[uint64(epoch)%uint64(len(s.AttestingSets))] = &pq.AttestingSet{
+		Epoch:               epoch,
+		Core:                core,
+		Orbit:               computeOrbitIndices(s, epoch, orbitCandidates),
+		OrbitCandidateCount: uint64(len(orbitCandidates)),
+	}
+
+	s.caches.attestingIndices = nil
 }

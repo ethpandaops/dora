@@ -46,6 +46,7 @@ type stateTransitionCaches struct {
 	pubkeyCache            map[phase0.BLSPubKey]phase0.ValidatorIndex
 	activeIndicesEpoch     phase0.Epoch
 	activeIndices          []phase0.ValidatorIndex
+	attestingIndices       map[phase0.Epoch][]phase0.ValidatorIndex
 	totalActiveBalEpoch    phase0.Epoch
 	totalActiveBalCache    *phase0.Gwei
 	baseRewardPerIncrEpoch phase0.Epoch
@@ -65,6 +66,7 @@ func (c *stateTransitionCaches) invalidateBalanceCaches() {
 	c.totalActiveBalCache = nil
 	c.baseRewardPerIncrCache = nil
 	c.activeIndices = nil
+	c.attestingIndices = nil
 	c.committeeCache = newCommitteeCache()
 	// pubkeyCache filters validators by activeness against the epoch in which
 	// it was first built. Once that epoch is past, newly activated validators
@@ -181,7 +183,18 @@ func isSlashableValidator(v *all.Validator, epoch phase0.Epoch) bool {
 
 // getActiveValidatorIndices returns all active validator indices for the given epoch.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#get_active_validator_indices
+// Modified in pq (EIP-8558): the attesting set (core and orbit) of the epoch.
 func (s *stateAccessor) getActiveValidatorIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
+	if s.isPQ() {
+		return s.getAttestingSetIndices(epoch)
+	}
+
+	return s.getRegistryActiveIndices(epoch)
+}
+
+// getRegistryActiveIndices returns the indices of the validators that are active at the
+// given epoch according to their activation and exit epochs.
+func (s *stateAccessor) getRegistryActiveIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
 	if s.caches.activeIndices != nil && s.caches.activeIndicesEpoch == epoch {
 		return s.caches.activeIndices
 	}
@@ -206,17 +219,22 @@ func (s *stateAccessor) getTotalActiveBalance() phase0.Gwei {
 	if s.caches.totalActiveBalCache != nil && s.caches.totalActiveBalEpoch == epoch {
 		return *s.caches.totalActiveBalCache
 	}
+	total := s.getTotalBalance(s.getActiveValidatorIndices(epoch))
+	s.caches.totalActiveBalCache = &total
+	s.caches.totalActiveBalEpoch = epoch
+	return total
+}
+
+// getTotalBalance implements get_total_balance: the combined effective balance of the
+// given validators, at least EFFECTIVE_BALANCE_INCREMENT.
+func (s *stateAccessor) getTotalBalance(indices []phase0.ValidatorIndex) phase0.Gwei {
 	total := phase0.Gwei(0)
-	for _, v := range s.Validators {
-		if isActiveValidator(v, epoch) {
-			total += v.EffectiveBalance
-		}
+	for _, index := range indices {
+		total += s.Validators[index].EffectiveBalance
 	}
 	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
 		total = phase0.Gwei(s.specs.EffectiveBalanceIncrement)
 	}
-	s.caches.totalActiveBalCache = &total
-	s.caches.totalActiveBalEpoch = epoch
 	return total
 }
 
@@ -300,6 +318,18 @@ var ParticipationFlagWeights = [ParticipationFlagCount]uint64{
 	TimelyHeadWeight,
 }
 
+// PQ incentivization weights (EIP-8558).
+const (
+	TimelySourceWeightPQ = 15
+	TimelyHeadWeightPQ   = 15
+)
+
+var ParticipationFlagWeightsPQ = [ParticipationFlagCount]uint64{
+	TimelySourceWeightPQ,
+	TimelyTargetWeight,
+	TimelyHeadWeightPQ,
+}
+
 // hasFlag checks if a participation flags byte has the given flag set.
 func hasFlag(flags altair.ParticipationFlags, flagIndex int) bool {
 	return flags&altair.ParticipationFlags(1<<flagIndex) != 0
@@ -307,12 +337,16 @@ func hasFlag(flags altair.ParticipationFlags, flagIndex int) bool {
 
 // getBaseRewardPerIncrement returns the base reward per increment.
 // New in Altair: https://github.com/ethereum/consensus-specs/blob/master/specs/altair/beacon-chain.md#get_base_reward_per_increment
+// Modified in pq (EIP-8558): computed from the stake of all active validators.
 func (s *stateAccessor) getBaseRewardPerIncrement() phase0.Gwei {
 	epoch := s.currentEpoch()
 	if s.caches.baseRewardPerIncrCache != nil && s.caches.baseRewardPerIncrEpoch == epoch {
 		return *s.caches.baseRewardPerIncrCache
 	}
 	totalBalance := s.getTotalActiveBalance()
+	if s.isPQ() {
+		totalBalance = s.getTotalActiveStake()
+	}
 	result := phase0.Gwei(s.specs.EffectiveBalanceIncrement) * phase0.Gwei(s.specs.BaseRewardFactor) / phase0.Gwei(intSqrt(uint64(totalBalance)))
 	s.caches.baseRewardPerIncrCache = &result
 	s.caches.baseRewardPerIncrEpoch = epoch
@@ -338,9 +372,9 @@ func (s *stateAccessor) getUnslashedParticipatingIndices(flagIndex int, epoch ph
 	}
 
 	indices := make([]phase0.ValidatorIndex, 0)
-	for i, v := range s.Validators {
-		if isActiveValidator(v, epoch) && !v.Slashed && int(i) < len(participation) && hasFlag(participation[i], flagIndex) {
-			indices = append(indices, phase0.ValidatorIndex(i))
+	for _, i := range s.getActiveValidatorIndices(epoch) {
+		if !s.Validators[i].Slashed && int(i) < len(participation) && hasFlag(participation[i], flagIndex) {
+			indices = append(indices, i)
 		}
 	}
 	return indices
@@ -349,15 +383,7 @@ func (s *stateAccessor) getUnslashedParticipatingIndices(flagIndex int, epoch ph
 // getUnslashedParticipatingBalance returns the total effective balance of
 // unslashed validators that participated with the given flag.
 func (s *stateAccessor) getUnslashedParticipatingBalance(flagIndex int, epoch phase0.Epoch) phase0.Gwei {
-	total := phase0.Gwei(0)
-	indices := s.getUnslashedParticipatingIndices(flagIndex, epoch)
-	for _, idx := range indices {
-		total += s.Validators[idx].EffectiveBalance
-	}
-	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
-		return phase0.Gwei(s.specs.EffectiveBalanceIncrement)
-	}
-	return total
+	return s.getTotalBalance(s.getUnslashedParticipatingIndices(flagIndex, epoch))
 }
 
 // increaseBalance adds delta to a validator's balance.
@@ -484,6 +510,17 @@ func ComputeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
 	return pq.XMSSPubKey(shake256(pubkey[:], []byte{legacyXMSSPubkeyDomain})).DepositPubKey()
 }
 
+// ComputeValidatorDepositPubkey implements compute_validator_deposit_pubkey (pq), in the form
+// requests name keys: a legacy BLS key maps to the XMSS key derived from it and the
+// withdrawal credentials.
+func ComputeValidatorDepositPubkey(pubkey phase0.BLSPubKey, withdrawalCredentials []byte) phase0.BLSPubKey {
+	if !isLegacyPubkey(pubkey) {
+		return pubkey
+	}
+
+	return pq.XMSSPubKey(shake256(pubkey[:], withdrawalCredentials, []byte{legacyDepositPubkeyDomain})).DepositPubKey()
+}
+
 // ComputeDepositVRFRoot implements compute_deposit_vrf_root (pq).
 func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) pq.VRFRoot {
 	if isLegacyPubkey(deposit.Pubkey) {
@@ -493,24 +530,25 @@ func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) pq.VRFRoot {
 	return pq.VRFRoot(deposit.Signature[:pq.VRFRootSize])
 }
 
-// shake256 implements shake256 (pq): the first 36 bytes of the SHAKE256 output.
-func shake256(data ...[]byte) [36]byte {
+// shake256 implements shake256 (pq): the first 40 bytes of the SHAKE256 output.
+func shake256(data ...[]byte) [pq.VRFRootSize]byte {
 	hasher := sha3.NewShake256()
 	for _, part := range data {
 		hasher.Write(part)
 	}
 
-	var out [36]byte
+	var out [pq.VRFRootSize]byte
 
 	hasher.Read(out[:])
 
 	return out
 }
 
-// LEGACY_XMSS_PUBKEY_DOMAIN and LEGACY_VRF_ROOT_DOMAIN.
+// LEGACY_XMSS_PUBKEY_DOMAIN, LEGACY_VRF_ROOT_DOMAIN and LEGACY_DEPOSIT_PUBKEY_DOMAIN.
 const (
-	legacyXMSSPubkeyDomain byte = 0x00
-	legacyVRFRootDomain    byte = 0x01
+	legacyXMSSPubkeyDomain    byte = 0x00
+	legacyVRFRootDomain       byte = 0x01
+	legacyDepositPubkeyDomain byte = 0x02
 )
 
 // xmssKey returns the XMSS key a request public key carries.

@@ -46,7 +46,7 @@ func initiateValidatorExit(s *stateAccessor, index phase0.ValidatorIndex) {
 	v.WithdrawableEpoch = exitQueueEpoch + phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay)
 
 	// [New in Heze:EIP8483]
-	if s.Version >= spec.DataVersionHeze {
+	if isHeze(s.Version) && !s.isPQ() {
 		removeValidatorPQRegistration(s, index)
 	}
 }
