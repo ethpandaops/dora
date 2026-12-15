@@ -911,6 +911,15 @@ func (block *Block) GetDbBuilderExits(indexer *Indexer, isCanonical bool) []*dbt
 	return indexer.dbWriter.buildDbBuilderExits(block, !isCanonical, nil)
 }
 
+// GetDbPQRegistrations returns the database representation of the EIP-8483 PQ registration requests in this block.
+func (block *Block) GetDbPQRegistrations(indexer *Indexer, isCanonical bool) []*dbtypes.PQRegistration {
+	if block.isDisposed {
+		return nil
+	}
+
+	return indexer.dbWriter.buildDbPQRegistrations(block, !isCanonical, nil, nil)
+}
+
 // GetForkId returns the fork ID of this block.
 func (block *Block) GetForkId() ForkKey {
 	return block.forkId

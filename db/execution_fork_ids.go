@@ -21,6 +21,7 @@ var executionRequestTxTables = []string{
 	"builder_exit_request_txs",
 	"withdrawal_request_txs",
 	"consolidation_request_txs",
+	"pq_registration_txs",
 }
 
 // updateForkIdBatchSize bounds how many block hashes go into one UPDATE, keeping the statement

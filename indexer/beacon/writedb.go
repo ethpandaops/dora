@@ -183,6 +183,11 @@ func (dbw *dbWriter) persistBlockChildObjects(tx *sqlx.Tx, block *Block, deposit
 		return err
 	}
 
+	err = dbw.persistBlockPQRegistrations(tx, block, orphaned, overrideForkId, sim)
+	if err != nil {
+		return err
+	}
+
 	// insert withdrawals
 	err = dbw.persistBlockWithdrawals(tx, block, orphaned, overrideForkId, sim)
 	if err != nil {
@@ -1204,6 +1209,93 @@ func (dbw *dbWriter) buildDbBuilderExits(block *Block, orphaned bool, overrideFo
 	}
 
 	return dbExits
+}
+
+func (dbw *dbWriter) persistBlockPQRegistrations(tx *sqlx.Tx, block *Block, orphaned bool, overrideForkId *ForkKey, sim *stateSimulator) error {
+	dbRegistrations := dbw.buildDbPQRegistrations(block, orphaned, overrideForkId, sim)
+	if len(dbRegistrations) > 0 {
+		err := db.InsertPQRegistrations(dbw.indexer.ctx, tx, dbRegistrations)
+		if err != nil {
+			return fmt.Errorf("error inserting pq registrations: %v", err)
+		}
+	}
+
+	return nil
+}
+
+func (dbw *dbWriter) buildDbPQRegistrations(block *Block, orphaned bool, overrideForkId *ForkKey, sim *stateSimulator) []*dbtypes.PQRegistration {
+	requests, blockNumber := dbw.getProcessedExecutionRequests(block)
+	if requests == nil || (len(requests.ValidatorPQRegistrations) == 0 && len(requests.BuilderPQRegistrations) == 0) {
+		return []*dbtypes.PQRegistration{}
+	}
+
+	if sim == nil {
+		chainState := dbw.indexer.consensusPool.GetChainState()
+		epochStats := dbw.indexer.epochCache.getEpochStatsByEpochAndRoot(chainState.EpochOfSlot(block.Slot), block.Root)
+		if epochStats != nil {
+			sim = newStateSimulator(dbw.indexer, epochStats)
+		}
+	}
+
+	var blockResults [][]uint8
+	if sim != nil {
+		blockResults = sim.replayBlockResults(block)
+	}
+
+	forkId := uint64(block.forkId)
+	if overrideForkId != nil {
+		forkId = uint64(*overrideForkId)
+	}
+
+	dbRegistrations := make([]*dbtypes.PQRegistration, 0, len(requests.ValidatorPQRegistrations)+len(requests.BuilderPQRegistrations))
+	for idx, registration := range requests.ValidatorPQRegistrations {
+		dbRegistration := &dbtypes.PQRegistration{
+			SlotNumber:    uint64(block.Slot),
+			SlotRoot:      block.Root[:],
+			SlotIndex:     uint64(idx),
+			Orphaned:      orphaned,
+			ForkId:        forkId,
+			SourceAddress: registration.SourceAddress[:],
+			PublicKey:     registration.ValidatorPubkey[:],
+			PQData:        registration.PQData[:],
+			BlockNumber:   blockNumber,
+		}
+		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(registration.ValidatorPubkey)); found {
+			ownerIdx := uint64(validatorIdx)
+			dbRegistration.OwnerIndex = &ownerIdx
+		}
+		if len(blockResults) > 3 && idx < len(blockResults[3]) {
+			dbRegistration.Result = blockResults[3][idx]
+		}
+
+		dbRegistrations = append(dbRegistrations, dbRegistration)
+	}
+
+	for idx, registration := range requests.BuilderPQRegistrations {
+		dbRegistration := &dbtypes.PQRegistration{
+			SlotNumber:    uint64(block.Slot),
+			SlotRoot:      block.Root[:],
+			SlotIndex:     uint64(idx),
+			Orphaned:      orphaned,
+			ForkId:        forkId,
+			Builder:       true,
+			SourceAddress: registration.SourceAddress[:],
+			PublicKey:     registration.BuilderPubkey[:],
+			PQData:        registration.PQData[:],
+			BlockNumber:   blockNumber,
+		}
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.BuilderExitPubkey(types.PubKey(registration.BuilderPubkey))); found {
+			ownerIdx := uint64(builderIdx)
+			dbRegistration.OwnerIndex = &ownerIdx
+		}
+		if len(blockResults) > 4 && idx < len(blockResults[4]) {
+			dbRegistration.Result = blockResults[4][idx]
+		}
+
+		dbRegistrations = append(dbRegistrations, dbRegistration)
+	}
+
+	return dbRegistrations
 }
 
 func (dbw *dbWriter) persistBlockVoluntaryExits(tx *sqlx.Tx, block *Block, orphaned bool, overrideForkId *ForkKey) error {

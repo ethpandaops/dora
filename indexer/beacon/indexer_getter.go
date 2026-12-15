@@ -586,6 +586,17 @@ func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey,
 	return pqData, ok
 }
 
+// GetPQRegistrationCounts returns the number of validator and builder PQ registrations (EIP-8483)
+// in the most recent loaded epoch state.
+func (indexer *Indexer) GetPQRegistrationCounts(overrideForkId *ForkKey) (uint64, uint64) {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil {
+		return 0, 0
+	}
+
+	return uint64(len(state.validatorPQRegistrations)), uint64(len(state.builderPQRegistrations))
+}
+
 // GetFullValidatorByIndex returns the full validator set entry for a given validator index, including balances and validator status.
 // If an overrideForkId is provided, the validator for the fork is returned.
 func (indexer *Indexer) GetFullValidatorByIndex(validatorIndex phase0.ValidatorIndex, epoch phase0.Epoch, overrideForkId *ForkKey, withBalances bool) *v1all.Validator {
