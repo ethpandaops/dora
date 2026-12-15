@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -65,6 +66,9 @@ type EpochStatsValues struct {
 	PtcDuties                 [][]duties.ActiveIndiceIndex // [slot_index][ptc_member_index] - PTC duties for Gloas+ epochs
 	AttestingIndices          []duties.ActiveIndiceIndex   // positions into ActiveIndices of the attesting set (core and orbit) of pq epochs
 	AttestingBalance          phase0.Gwei                  // effective balance of the attesting set of pq epochs
+	AttestingCore             []duties.ActiveIndiceIndex
+	OrbitCandidateCount       uint64
+	CoreEntryBalance          phase0.Gwei
 	ActiveValidators          uint64
 	TotalBalance              phase0.Gwei
 	ActiveBalance             phase0.Gwei
@@ -148,9 +152,44 @@ func (v *EpochStatsValues) loadAttestingSet(specs *consensus.ChainSpec, epoch ph
 		return err
 	}
 
+	corePositions := make([]duties.ActiveIndiceIndex, len(attestingSet.Core))
+	for i, member := range attestingSet.Core {
+		position, found := slices.BinarySearch(v.ActiveIndices, member)
+		if !found {
+			return fmt.Errorf("core member %d of epoch %d is not active", member, epoch)
+		}
+		corePositions[i] = duties.ActiveIndiceIndex(position)
+	}
+
 	v.setAttestingIndices(positions)
+	v.AttestingCore = corePositions
+	v.OrbitCandidateCount = attestingSet.OrbitCandidateCount
 
 	return nil
+}
+
+// GetCoreAndOrbit returns the core of a pq epoch in core rank order and its orbit sorted by
+// validator index, ok is false if the epoch holds no attesting set split.
+func (v *EpochStatsValues) GetCoreAndOrbit() (core []phase0.ValidatorIndex, orbit []phase0.ValidatorIndex, ok bool) {
+	if v == nil || v.AttestingIndices == nil || v.AttestingCore == nil {
+		return nil, nil, false
+	}
+
+	inCore := make(map[duties.ActiveIndiceIndex]struct{}, len(v.AttestingCore))
+	core = make([]phase0.ValidatorIndex, len(v.AttestingCore))
+	for i, position := range v.AttestingCore {
+		inCore[position] = struct{}{}
+		core[i] = v.ActiveIndices[position]
+	}
+
+	orbit = make([]phase0.ValidatorIndex, 0, len(v.AttestingIndices)-len(v.AttestingCore))
+	for _, position := range v.AttestingIndices {
+		if _, found := inCore[position]; !found {
+			orbit = append(orbit, v.ActiveIndices[position])
+		}
+	}
+
+	return core, orbit, true
 }
 
 // EpochStatsPacked holds the packed values for the epoch-specific information.
@@ -175,6 +214,9 @@ type EpochStatsPacked struct {
 	ConsolidatingBalance      phase0.Gwei
 	SlashedIndices            []uint32 `ssz-max:"10000000"` // positions into ActiveValidators of active-but-slashed validators
 	AttestingIndices          []uint32 `ssz-max:"10000000"` // positions into ActiveValidators of the pq attesting set
+	AttestingCore             []uint32 `ssz-max:"10000000"`
+	OrbitCandidateCount       uint64
+	CoreEntryBalance          phase0.Gwei
 }
 
 // EpochStatsPackedValidator holds the packed values for an active validator.
@@ -274,6 +316,14 @@ func (es *EpochStats) buildPackedSSZ() ([]byte, error) {
 		}
 	}
 
+	var attestingCore []uint32
+	if es.values.AttestingCore != nil {
+		attestingCore = make([]uint32, len(es.values.AttestingCore))
+		for i, activeIndiceIndex := range es.values.AttestingCore {
+			attestingCore[i] = uint32(activeIndiceIndex)
+		}
+	}
+
 	packedValues := &EpochStatsPacked{
 		ActiveValidators:          make([]EpochStatsPackedValidator, es.values.ActiveValidators),
 		ProposerDuties:            es.values.ProposerDuties,
@@ -292,6 +342,9 @@ func (es *EpochStats) buildPackedSSZ() ([]byte, error) {
 		ConsolidatingBalance:      es.values.ConsolidatingBalance,
 		SlashedIndices:            slashedIndices,
 		AttestingIndices:          attestingIndices,
+		AttestingCore:             attestingCore,
+		OrbitCandidateCount:       es.values.OrbitCandidateCount,
+		CoreEntryBalance:          es.values.CoreEntryBalance,
 	}
 
 	lastValidatorIndex := phase0.ValidatorIndex(0)
@@ -377,6 +430,17 @@ func (es *EpochStats) parsePackedSSZ(chainState *consensus.ChainState, ssz []byt
 			attestingIndices[i] = duties.ActiveIndiceIndex(activeIndiceIndex)
 		}
 		values.setAttestingIndices(attestingIndices)
+
+		attestingCore := make([]duties.ActiveIndiceIndex, len(packedValues.AttestingCore))
+		for i, activeIndiceIndex := range packedValues.AttestingCore {
+			if uint64(activeIndiceIndex) >= uint64(len(values.ActiveIndices)) {
+				return nil, fmt.Errorf("core index %v out of range", activeIndiceIndex)
+			}
+			attestingCore[i] = duties.ActiveIndiceIndex(activeIndiceIndex)
+		}
+		values.AttestingCore = attestingCore
+		values.OrbitCandidateCount = packedValues.OrbitCandidateCount
+		values.CoreEntryBalance = packedValues.CoreEntryBalance
 	}
 
 	values.ActiveValidators = uint64(len(packedValues.ActiveValidators))
@@ -451,6 +515,9 @@ func (es *EpochStats) pruneValues() {
 		SyncCommitteeDuties:    es.values.SyncCommitteeDuties,
 		PtcDuties:              nil, // prune - only needed for recent epochs
 		AttestingIndices:       nil, // prune
+		AttestingCore:          nil,
+		OrbitCandidateCount:    es.values.OrbitCandidateCount,
+		CoreEntryBalance:       es.values.CoreEntryBalance,
 		AttestingBalance:       es.values.AttestingBalance,
 		ActiveValidators:       es.values.ActiveValidators,
 		TotalBalance:           es.values.TotalBalance,
@@ -614,6 +681,7 @@ func (es *EpochStats) processState(indexer *Indexer, validatorSet []*all.Validat
 	if err := values.loadAttestingSet(chainState.GetSpecs(), es.epoch, dependentState); err != nil {
 		indexer.logger.Warnf("failed loading attesting set for epoch %v: %v", es.epoch, err)
 	}
+	values.CoreEntryBalance = dependentState.coreEntryBalance
 	hasCommittees := values.prepareDutiesState(chainState.GetSpecs(), es.epoch, beaconState)
 
 	indexer.logger.Debugf("processing epoch %v stats (root: %v / state: %v), validators: %v/%v", es.epoch, es.dependentRoot.String(), dependentState.stateRoot.String(), values.ActiveValidators, len(validatorSet))

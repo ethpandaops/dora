@@ -38,6 +38,7 @@ var pageModelSuffixes = []string{"PageData", "Response"}
 var cachedPageValues = []any{
 	&models.AddressPageData{},
 	&models.AttestersNodeResponse{},
+	&models.AttestingSetsPageData{},
 	&models.BlobsPageData{},
 	&models.BlocksFilteredPageData{},
 	&models.BlocksPageData{},

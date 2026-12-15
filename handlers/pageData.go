@@ -231,6 +231,14 @@ func createMenuItems(active string) []types.MainMenuItem {
 		Icon:  "fa-wallet",
 	})
 
+	if specs != nil && specs.PqForkEpoch != nil && *specs.PqForkEpoch < math.MaxUint64 {
+		validatorMenuLinks = append(validatorMenuLinks, types.NavigationLink{
+			Label: "Core & Orbit",
+			Path:  "/validators/attesting_sets",
+			Icon:  "fa-atom",
+		})
+	}
+
 	validatorMenu = append(validatorMenu, types.NavigationGroup{
 		Links: validatorMenuLinks,
 	})
