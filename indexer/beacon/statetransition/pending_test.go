@@ -84,7 +84,7 @@ func TestPQLegacyDepositCreatesExitedValidator(t *testing.T) {
 	}
 
 	created := s.Validators[1]
-	if validatorKey(created) != ComputeDepositPubkey(legacy) || isLegacyPubkey(validatorKey(created)) {
+	if validatorKey(created) != ComputeValidatorDepositPubkey(legacy, created.WithdrawalCredentials) || isLegacyPubkey(validatorKey(created)) {
 		t.Errorf("created key = %x", validatorKey(created))
 	}
 
@@ -146,13 +146,20 @@ func TestPQDepositWithBLSCredentialsCreatesNoValidator(t *testing.T) {
 func TestPQLegacyKeyDerivation(t *testing.T) {
 	legacy := phase0.BLSPubKey{0x8f, 0x01}
 
-	// SHAKE256 of the key followed by the domain byte, 36 bytes of output
-	wantKey := "56d686b5ca3fc201bc1918bc6b46b30886b573f6292122e428ccae7cb0471a49facd691e"
-	wantRoot := "58a63ef8918bbd3d788e14c69f0e7eb96893c9c3f935af87604e33c7665de044286a7358"
+	// SHAKE256 of the key followed by the domain byte, 40 bytes of output
+	wantKey := "56d686b5ca3fc201bc1918bc6b46b30886b573f6292122e428ccae7cb0471a49facd691e248eed91"
+	wantRoot := "58a63ef8918bbd3d788e14c69f0e7eb96893c9c3f935af87604e33c7665de044286a7358c7b298e0"
+	// SHAKE256 of the key, the withdrawal credentials and the domain byte
+	wantDepositKey := "91b52ea07ea3410825d43be17f7429bb3c906a6cd20858aaa48fc9a04a210f3f9193150615587dc3"
 
 	key := xmssKey(ComputeDepositPubkey(legacy))
 	if got := hex.EncodeToString(key[:]); got != wantKey {
 		t.Errorf("legacy xmss key = %s, want %s", got, wantKey)
+	}
+
+	depositKey := xmssKey(ComputeValidatorDepositPubkey(legacy, append([]byte{0x01}, make([]byte, 31)...)))
+	if got := hex.EncodeToString(depositKey[:]); got != wantDepositKey {
+		t.Errorf("legacy validator deposit key = %s, want %s", got, wantDepositKey)
 	}
 
 	root := ComputeDepositVRFRoot(&electra.PendingDeposit{Pubkey: legacy})

@@ -10,11 +10,11 @@ import (
 )
 
 func TestEpochStateProcessStatePreservesPQRegistrations(t *testing.T) {
-	valPQ := [72]byte{0x11, 0x22}
-	valPQ[71] = 0x33
+	valPQ := [80]byte{0x11, 0x22}
+	valPQ[79] = 0x33
 	bldPubkey := phase0.BLSPubKey{0xb1}
-	bldPQ := [36]byte{0x44, 0x55}
-	bldPQ[35] = 0x66
+	bldPQ := [40]byte{0x44, 0x55}
+	bldPQ[39] = 0x66
 
 	hezeState := &all.BeaconState{
 		Version:                   spec.DataVersionHeze,

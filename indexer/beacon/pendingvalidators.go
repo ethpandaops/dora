@@ -74,7 +74,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	// depositKey is the key a deposit is for: on pq a legacy BLS key maps to a derived key.
 	depositKey := func(deposit *electra.PendingDeposit) types.PubKey {
 		if in.pq {
-			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey))
+			return types.PubKey(statetransition.ComputeValidatorDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials))
 		}
 
 		return types.PubKey(deposit.Pubkey)
@@ -344,7 +344,7 @@ func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase
 
 	if isPQ {
 		validator.Version = spec.DataVersionPQ
-		validator.PublicKey = types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey)).StateKey()
+		validator.PublicKey = types.PubKey(statetransition.ComputeValidatorDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)).StateKey()
 		validator.VRFRoot = statetransition.ComputeDepositVRFRoot(deposit)
 	}
 

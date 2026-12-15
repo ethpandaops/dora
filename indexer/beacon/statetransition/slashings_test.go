@@ -257,9 +257,16 @@ func newPQTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
 	s.Version = spec.DataVersionPQ
 	s.LatestExecutionPayloadBid = &all.ExecutionPayloadBid{Version: spec.DataVersionPQ}
 
+	core := make([]phase0.ValidatorIndex, validatorCount)
 	for i, validator := range s.Validators {
 		validator.Version = spec.DataVersionPQ
 		validator.PublicKey = all.PubKey{byte(i + 1)}
+		core[i] = phase0.ValidatorIndex(i)
+	}
+
+	s.AttestingSets = make([]*pq.AttestingSet, 3)
+	for e := max(epoch, 1) - 1; e <= epoch+1; e++ {
+		s.AttestingSets[uint64(e)%3] = &pq.AttestingSet{Epoch: e, Core: core}
 	}
 
 	return s

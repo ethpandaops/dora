@@ -237,13 +237,16 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 	}
 	processProposerLookahead(s)
 
+	if s.isPQ() {
+		processAttestingSetUpdate(s)
+	}
+
 	// Gloas-only: process PTC window
 	if s.Version >= spec.DataVersionGloas {
 		processPtcWindow(s)
 	}
 
 	if s.isPQ() {
-		processAggregationCommitteeWindow(s)
 		processPreregistrationExpiry(s)
 	}
 

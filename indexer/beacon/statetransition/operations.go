@@ -198,9 +198,13 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 		s.DepositRequestsStartIndex = deposit.Index
 	}
 
-	// pq: a preregistered key only accepts the deposit it was bound to
+	// pq: process_deposit_request (EIP-8205, EIP-8530)
 	if s.isPQ() {
-		if i := validatorPreregistrationIndex(s, xmssKey(ComputeDepositPubkey(deposit.Pubkey))); i >= 0 {
+		if isLegacyPubkey(deposit.Pubkey) {
+			return
+		}
+
+		if i := validatorPreregistrationIndex(s, xmssKey(deposit.Pubkey)); i >= 0 {
 			preregistration := s.ValidatorPreregistrations[i]
 			if !bytes.Equal(deposit.WithdrawalCredentials, preregistration.WithdrawalCredentials) {
 				return
@@ -376,7 +380,7 @@ func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 	builder := s.Builders[builderIndex]
 	builder.WithdrawableEpoch = s.currentEpoch() + phase0.Epoch(s.specs.MinBuilderWithdrawabilityDelay)
 
-	if s.Version >= spec.DataVersionHeze {
+	if isHeze(s.Version) && !s.isPQ() {
 		removeBuilderPQRegistration(s, phase0.BLSPubKey(builder.PublicKey))
 	}
 }
@@ -422,20 +426,20 @@ func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKe
 // list, avoiding O(N_validators) heap allocations per block.
 type validatorPQRegistrationIndex struct {
 	pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex
-	prefixOwner   map[[36]byte]phase0.ValidatorIndex
+	prefixOwner   map[[pq.XMSSPubKeySize]byte]phase0.ValidatorIndex
 	regPos        map[phase0.ValidatorIndex]int
 }
 
 func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.ValidatorPQRegistrationRequest) *validatorPQRegistrationIndex {
 	neededPubkeys := make(map[phase0.BLSPubKey]struct{}, len(requests))
-	neededPrefixes := make(map[[36]byte]struct{}, len(requests))
+	neededPrefixes := make(map[[pq.XMSSPubKeySize]byte]struct{}, len(requests))
 	for _, req := range requests {
 		if req == nil {
 			continue
 		}
 		neededPubkeys[req.ValidatorPubkey] = struct{}{}
-		var prefix [36]byte
-		copy(prefix[:], req.PQData[:36])
+		var prefix [pq.XMSSPubKeySize]byte
+		copy(prefix[:], req.PQData[:pq.XMSSPubKeySize])
 		neededPrefixes[prefix] = struct{}{}
 	}
 
@@ -458,7 +462,7 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 		}
 	}
 
-	prefixOwner := make(map[[36]byte]phase0.ValidatorIndex, len(neededPrefixes))
+	prefixOwner := make(map[[pq.XMSSPubKeySize]byte]phase0.ValidatorIndex, len(neededPrefixes))
 	regPos := make(map[phase0.ValidatorIndex]int, len(pubkeyToIndex))
 	if len(pubkeyToIndex) > 0 {
 		neededValIndices := make(map[phase0.ValidatorIndex]struct{}, len(pubkeyToIndex))
@@ -470,8 +474,8 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 			if reg == nil {
 				continue
 			}
-			var prefix [36]byte
-			copy(prefix[:], reg.PQData[:36])
+			var prefix [pq.XMSSPubKeySize]byte
+			copy(prefix[:], reg.PQData[:pq.XMSSPubKeySize])
 			if _, needed := neededPrefixes[prefix]; needed {
 				prefixOwner[prefix] = reg.ValidatorIndex
 			}
@@ -489,7 +493,7 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 }
 
 // processValidatorPQRegistrationRequest implements process_validator_pq_registration_request
-// (Heze/EIP-8483, consensus-specs v1.7.0-beta.6).
+// (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
 func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
 	processValidatorPQRegistrationRequestWithIndex(s, request, nil)
@@ -529,24 +533,25 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 	}
 
 	if idx != nil {
-		var reqPrefix [36]byte
-		copy(reqPrefix[:], request.PQData[:36])
+		var reqPrefix [pq.XMSSPubKeySize]byte
+		copy(reqPrefix[:], request.PQData[:pq.XMSSPubKeySize])
 
-		// Verify the first 36 bytes of the PQ data are not already registered by another validator.
+		// Verify the first 40 bytes of the PQ data are not already registered by another validator.
 		if owner, exists := idx.prefixOwner[reqPrefix]; exists && owner != *validatorIndex {
 			return
 		}
 
 		// Overwrite an existing registration for this validator.
 		if pos, exists := idx.regPos[*validatorIndex]; exists {
-			var oldPrefix [36]byte
-			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:36])
+			var oldPrefix [pq.XMSSPubKeySize]byte
+			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:pq.XMSSPubKeySize])
 			if oldPrefix != reqPrefix {
 				if owner, ok := idx.prefixOwner[oldPrefix]; ok && owner == *validatorIndex {
 					delete(idx.prefixOwner, oldPrefix)
 				}
 			}
 			s.ValidatorPQRegistrations[pos].PQData = request.PQData
+			s.ValidatorPQRegistrations[pos].Slot = s.Slot
 			idx.prefixOwner[reqPrefix] = *validatorIndex
 			return
 		}
@@ -555,13 +560,14 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
 			ValidatorIndex: *validatorIndex,
 			PQData:         request.PQData,
+			Slot:           s.Slot,
 		})
 		idx.regPos[*validatorIndex] = pos
 		idx.prefixOwner[reqPrefix] = *validatorIndex
 		return
 	}
 
-	// Verify the first 36 bytes of the PQ data are not already registered by another validator.
+	// Verify the first 40 bytes of the PQ data are not already registered by another validator.
 	existingPos := -1
 	for i, reg := range s.ValidatorPQRegistrations {
 		if reg == nil {
@@ -571,7 +577,7 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 			existingPos = i
 			continue
 		}
-		if bytes.Equal(reg.PQData[:36], request.PQData[:36]) {
+		if bytes.Equal(reg.PQData[:pq.XMSSPubKeySize], request.PQData[:pq.XMSSPubKeySize]) {
 			return
 		}
 	}
@@ -579,17 +585,19 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 	// Overwrite an existing registration for this validator.
 	if existingPos >= 0 {
 		s.ValidatorPQRegistrations[existingPos].PQData = request.PQData
+		s.ValidatorPQRegistrations[existingPos].Slot = s.Slot
 		return
 	}
 
 	s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
 		ValidatorIndex: *validatorIndex,
 		PQData:         request.PQData,
+		Slot:           s.Slot,
 	})
 }
 
 // processBuilderPQRegistrationRequest implements process_builder_pq_registration_request
-// (Heze/EIP-8483, consensus-specs v1.7.0-beta.6).
+// (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_builder_pq_registration_request
 func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.BuilderPQRegistrationRequest) {
 	if request == nil {
@@ -623,6 +631,7 @@ func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.Builder
 	for _, reg := range s.BuilderPQRegistrations {
 		if reg != nil && reg.BuilderPubkey == request.BuilderPubkey {
 			reg.PQData = request.PQData
+			reg.Slot = s.Slot
 			return
 		}
 	}
@@ -630,6 +639,7 @@ func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.Builder
 	s.BuilderPQRegistrations = append(s.BuilderPQRegistrations, &heze.BuilderPQRegistration{
 		BuilderPubkey: request.BuilderPubkey,
 		PQData:        request.PQData,
+		Slot:          s.Slot,
 	})
 }
 
@@ -778,13 +788,8 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 		if isAttestationSameSlot(s, data) {
 			payloadMatches = true
 		} else {
-			blockSlot := parentSlot
-			if s.isPQ() {
-				blockSlot = getLatestBlockSlot(s, data.Slot, parentSlot)
-			}
-
 			var payloadIndex uint64
-			if s.getAvailabilityBit(blockSlot) {
+			if s.getAvailabilityBit(parentSlot) {
 				payloadIndex = 1
 			}
 			payloadMatches = uint64(data.Index) == payloadIndex
@@ -801,12 +806,7 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 	if isMatchingTarget {
 		participationFlags[TimelyTargetFlagIndex] = true
 	}
-	minInclusionDelay := s.specs.MinAttestationInclusionDelay
-	if s.isPQ() {
-		minInclusionDelay = s.specs.MinAttestationInclusionDelayPq
-	}
-
-	if isMatchingHead && payloadMatches && inclusionDelay == minInclusionDelay {
+	if isMatchingHead && payloadMatches && inclusionDelay == s.specs.MinAttestationInclusionDelay {
 		participationFlags[TimelyHeadFlagIndex] = true
 	}
 
@@ -834,6 +834,11 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 	// Update participation flags, compute proposer reward, and (Gloas) accumulate
 	// builder payment weight from validators contributing new flags on same-slot
 	// attestations.
+	flagWeights := ParticipationFlagWeights
+	if s.isPQ() {
+		flagWeights = ParticipationFlagWeightsPQ
+	}
+
 	proposerRewardNumerator := uint64(0)
 	for _, index := range attestingIndices {
 		if int(index) >= len(participation) {
@@ -848,7 +853,11 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 			}
 			if !hasFlag(participation[index], fi) {
 				participation[index] |= altair.ParticipationFlags(1 << fi)
-				proposerRewardNumerator += uint64(s.getBaseReward(index)) * ParticipationFlagWeights[fi]
+				if s.isPQ() {
+					proposerRewardNumerator += uint64(s.getAttesterBaseReward(index, data.Target.Epoch)) * flagWeights[fi]
+				} else {
+					proposerRewardNumerator += uint64(s.getBaseReward(index)) * flagWeights[fi]
+				}
 				willSetNewFlag = true
 			}
 		}
@@ -1137,7 +1146,7 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 	})
 
 	// [New in Heze:EIP8483]
-	if s.Version >= spec.DataVersionHeze {
+	if isHeze(s.Version) && !s.isPQ() {
 		removeValidatorPQRegistration(s, *sourceIndex)
 	}
 }
@@ -1368,20 +1377,6 @@ var (
 	_ = slices.Contains[[]int]
 )
 
-// getLatestBlockSlot implements get_latest_block_slot.
-func getLatestBlockSlot(s *stateAccessor, slot, parentSlot phase0.Slot) phase0.Slot {
-	if parentSlot <= slot {
-		return parentSlot
-	}
-
-	blockRoot := getBlockRootAtSlot(s, slot)
-	for slot > 0 && uint64(slot)+s.specs.SlotsPerHistoricalRoot > uint64(s.Slot) && getBlockRootAtSlot(s, slot-1) == blockRoot {
-		slot--
-	}
-
-	return slot
-}
-
 // validatorPreregistrationIndex implements get_validator_preregistration.
 func validatorPreregistrationIndex(s *stateAccessor, pubkey pq.XMSSPubKey) int {
 	for i, preregistration := range s.ValidatorPreregistrations {
@@ -1407,7 +1402,7 @@ func builderPreregistrationIndex(s *stateAccessor, pubkey pq.XMSSPubKey) int {
 // isPendingValidator implements is_pending_validator (pq).
 func isPendingValidator(s *stateAccessor, pubkey pq.XMSSPubKey) bool {
 	for _, deposit := range s.PendingDeposits {
-		if xmssKey(ComputeDepositPubkey(deposit.Pubkey)) == pubkey {
+		if xmssKey(ComputeValidatorDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)) == pubkey {
 			return true
 		}
 	}

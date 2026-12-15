@@ -31,9 +31,10 @@ func (bs *ChainService) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
 }
 
-// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
-func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
-	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey)
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey with the given
+// withdrawal credentials is for.
+func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey, withdrawalCredentials)
 }
 
 // IsProjectedValidatorIndex reports whether the given index currently resolves to a
@@ -409,18 +410,18 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 	return orderBy == dbtypes.ValidatorOrderBalanceAsc || orderBy == dbtypes.ValidatorOrderBalanceDesc
 }
 
-// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
+// GetValidatorPQRegistration returns the registered 80-byte PQ data (EIP-8483)
 // for a validator from the most recent loaded epoch state, if present.
-func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([72]byte, bool) {
+func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([80]byte, bool) {
 	if bs.beaconIndexer == nil {
-		return [72]byte{}, false
+		return [80]byte{}, false
 	}
 	return bs.beaconIndexer.GetValidatorPQRegistration(validatorIndex, nil)
 }
 
-// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
+// GetValidatorPQRegistrations returns the registered 80-byte PQ data (EIP-8483)
 // for a batch of validator indices from the most recent loaded epoch state.
-func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][72]byte {
+func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][80]byte {
 	if bs.beaconIndexer == nil {
 		return nil
 	}

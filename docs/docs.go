@@ -5220,7 +5220,7 @@ const docTemplate = `{
         "api.APISlotPQData": {
             "type": "object",
             "properties": {
-                "attestation_proof_size": {
+                "attestation_signatures": {
                     "type": "integer"
                 },
                 "vrf_leaf": {

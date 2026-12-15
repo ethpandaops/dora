@@ -59,7 +59,7 @@ func processPendingDeposits(s *stateAccessor) error {
 		isValidatorWithdrawn := false
 		lookupKey := deposit.Pubkey
 		if s.isPQ() {
-			lookupKey = ComputeDepositPubkey(deposit.Pubkey)
+			lookupKey = ComputeValidatorDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)
 		}
 
 		if existingIdx, ok := pubkeyIndex[lookupKey]; ok {
@@ -133,7 +133,7 @@ func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubk
 	// pq: deposits carry no signature. The validator of a legacy deposit, which names a
 	// BLS key, is exited at once.
 	if s.isPQ() {
-		pubkey := ComputeDepositPubkey(deposit.Pubkey)
+		pubkey := ComputeValidatorDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)
 		if existingIdx, ok := pubkeyIndex[pubkey]; ok {
 			s.increaseBalance(existingIdx, deposit.Amount)
 			return

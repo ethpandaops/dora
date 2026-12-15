@@ -222,7 +222,7 @@ func APIDepositsIncludedV1(w http.ResponseWriter, r *http.Request) {
 			depositInfo.Valid = deposit.Transaction.ValidSignature != 0
 		}
 
-		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey()))
+		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey()), deposit.WithdrawalCredentials())
 		if found {
 			depositInfo.ValidatorIndex = int64(validatorIndex)
 			depositInfo.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(uint64(validatorIndex), phase0.Slot(deposit.Request.SlotNumber))

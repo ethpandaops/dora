@@ -5,9 +5,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 const seedSize = int8(32)
@@ -26,6 +28,11 @@ type BeaconState struct {
 	GetRandaoMixes      func() []phase0.Root
 	GetActiveCount      func() uint64
 	GetEffectiveBalance func(index ActiveIndiceIndex) phase0.Gwei
+
+	// AttestingIndices are the active validators the committees are drawn from, all of them if nil.
+	AttestingIndices []ActiveIndiceIndex
+	// ProposerIndices are the active validators the proposers are drawn from, all of them if nil.
+	ProposerIndices []ActiveIndiceIndex
 }
 
 func Hash(data []byte) phase0.Hash32 {
@@ -172,6 +179,15 @@ func GetProposerIndex(spec *consensus.ChainSpec, state *BeaconState, slot phase0
 	seed := Hash(seedData)
 
 	activeIndicesCount := state.GetActiveCount()
+	candidate := func(index uint64) ActiveIndiceIndex {
+		return ActiveIndiceIndex(index)
+	}
+	if state.ProposerIndices != nil {
+		activeIndicesCount = uint64(len(state.ProposerIndices))
+		candidate = func(index uint64) ActiveIndiceIndex {
+			return state.ProposerIndices[index]
+		}
+	}
 	if activeIndicesCount == 0 {
 		return 0, fmt.Errorf("empty active indices list")
 	}
@@ -190,10 +206,10 @@ func GetProposerIndex(spec *consensus.ChainSpec, state *BeaconState, slot phase0
 			hash := Hash(b)
 			randomValue := BytesToUint(hash[offset : offset+2])
 
-			effectiveBal := uint64(state.GetEffectiveBalance(ActiveIndiceIndex(candidateIndex)))
+			effectiveBal := uint64(state.GetEffectiveBalance(candidate(candidateIndex)))
 
 			if effectiveBal*maxRandomValue >= spec.MaxEffectiveBalanceElectra*uint64(randomValue) {
-				return ActiveIndiceIndex(candidateIndex), nil
+				return candidate(candidateIndex), nil
 			}
 		}
 
@@ -209,10 +225,10 @@ func GetProposerIndex(spec *consensus.ChainSpec, state *BeaconState, slot phase0
 			b := append(seed[:], UintToBytes(i/32)...)
 			randomByte := Hash(b)[i%32]
 
-			effectiveBal := uint64(state.GetEffectiveBalance(ActiveIndiceIndex(candidateIndex)))
+			effectiveBal := uint64(state.GetEffectiveBalance(candidate(candidateIndex)))
 
 			if effectiveBal*maxRandomByte >= spec.MaxEffectiveBalance*uint64(randomByte) {
-				return ActiveIndiceIndex(candidateIndex), nil
+				return candidate(candidateIndex), nil
 			}
 		}
 	}
@@ -222,7 +238,10 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	seed := GetSeed(spec, state, epoch, spec.DomainBeaconAttester)
 
 	validatorCount := state.GetActiveCount()
-	committeesPerSlot := spec.CommitteeCountPerSlot(epoch, validatorCount)
+	if state.AttestingIndices != nil {
+		validatorCount = uint64(len(state.AttestingIndices))
+	}
+	committeesPerSlot := SlotCommitteeCount(spec, validatorCount)
 	committeesCount := committeesPerSlot * spec.SlotsPerEpoch
 
 	// Save the shuffled indices in cache, this is only needed once per epoch or once per new committee index.
@@ -237,6 +256,12 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	_, err := UnshuffleList(spec, shuffledIndices, seed)
 	if err != nil {
 		return nil, err
+	}
+
+	if state.AttestingIndices != nil {
+		for i, position := range shuffledIndices {
+			shuffledIndices[i] = state.AttestingIndices[position]
+		}
 	}
 
 	attesterDuties := make([][][]ActiveIndiceIndex, spec.SlotsPerEpoch)
@@ -260,6 +285,19 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	}
 
 	return attesterDuties, nil
+}
+
+func SlotCommitteeCount(spec *consensus.ChainSpec, activeValidatorCount uint64) uint64 {
+	var committeesPerSlot = activeValidatorCount / spec.SlotsPerEpoch / spec.TargetCommitteeSize
+
+	if committeesPerSlot > spec.MaxCommitteesPerSlot {
+		return spec.MaxCommitteesPerSlot
+	}
+	if committeesPerSlot == 0 {
+		return 1
+	}
+
+	return committeesPerSlot
 }
 
 func ShuffleList(spec *consensus.ChainSpec, input []ActiveIndiceIndex, seed [32]byte) ([]ActiveIndiceIndex, error) {
@@ -405,48 +443,22 @@ func GetPtcDuties(
 	return selected, nil
 }
 
-// AggregatorsPerCommittee is AGGREGATORS_PER_COMMITTEE.
-const AggregatorsPerCommittee = 4
+// GetAttestingIndices returns the positions in activeIndices, which is sorted, of the members of
+// a pq attesting set (core and orbit), sorted by validator index.
+func GetAttestingIndices(attestingSet *pq.AttestingSet, activeIndices []phase0.ValidatorIndex) ([]ActiveIndiceIndex, error) {
+	members := make([]phase0.ValidatorIndex, 0, len(attestingSet.Core)+len(attestingSet.Orbit))
+	members = append(members, attestingSet.Core...)
+	members = append(members, attestingSet.Orbit...)
+	slices.Sort(members)
 
-// GetAggregatorDuties implements compute_aggregation_committee.
-func GetAggregatorDuties(
-	spec *consensus.ChainSpec,
-	state *BeaconState,
-	committee []ActiveIndiceIndex,
-	slot phase0.Slot,
-	committeeIndex uint64,
-) []ActiveIndiceIndex {
-	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
-	epochSeed := GetSeed(spec, state, epoch, spec.DomainSelectionProof)
-
-	seedData := append([]byte{}, epochSeed[:]...)
-	seedData = append(seedData, UintToBytes(uint64(slot))...)
-	seedData = append(seedData, UintToBytes(committeeIndex)...)
-	seed := Hash(seedData)
-
-	candidates := append([]ActiveIndiceIndex(nil), committee...)
-	aggregators := make([]ActiveIndiceIndex, 0, AggregatorsPerCommittee)
-	maxRandomValue := uint64(1<<16 - 1)
-
-	for len(aggregators) < AggregatorsPerCommittee && len(candidates) > 0 {
-		roundSeed := Hash(append(append([]byte{}, seed[:]...), UintToBytes(uint64(len(aggregators)))...))
-		total := uint64(len(candidates))
-		selected := -1
-
-		for i := uint64(0); selected < 0; i++ {
-			hash := Hash(append(append([]byte{}, roundSeed[:]...), UintToBytes(i/16)...))
-			offset := (i % 16) * 2
-			randomValue := BytesToUint(hash[offset : offset+2])
-			next := i % total
-
-			if uint64(state.GetEffectiveBalance(candidates[next]))*maxRandomValue >= spec.MaxEffectiveBalanceElectra*randomValue {
-				selected = int(next)
-			}
+	positions := make([]ActiveIndiceIndex, len(members))
+	for i, member := range members {
+		position, found := slices.BinarySearch(activeIndices, member)
+		if !found {
+			return nil, fmt.Errorf("attesting set member %d of epoch %d is not active", member, attestingSet.Epoch)
 		}
-
-		aggregators = append(aggregators, candidates[selected])
-		candidates = append(candidates[:selected], candidates[selected+1:]...)
+		positions[i] = ActiveIndiceIndex(position)
 	}
 
-	return aggregators
+	return positions, nil
 }

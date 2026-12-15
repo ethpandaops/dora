@@ -60,11 +60,18 @@ const (
 
 // SlotPagePQData holds the block fields of the pq fork.
 type SlotPagePQData struct {
-	Signature            []byte `json:"signature"`
-	SignatureLeafIndex   uint64 `json:"signature_leaf_index"`
-	VRFLeaf              []byte `json:"vrf_leaf" ssz-size:"36"`
-	VRFProof             []byte `json:"vrf_proof"`
-	AttestationProofSize uint64 `json:"attestation_proof_size"`
+	Signature             []byte `json:"signature"`
+	SignatureLeafIndex    uint64 `json:"signature_leaf_index"`
+	VRFLeaf               []byte `json:"vrf_leaf" ssz-size:"40"`
+	VRFProof              []byte `json:"vrf_proof"`
+	AttestationSignatures uint64 `json:"attestation_signatures"`
+}
+
+// SlotPageXMSSSignature identifies the XMSS signature of one attester of a pq attestation: its
+// leaf index and the first bytes of the signature after it.
+type SlotPageXMSSSignature struct {
+	LeafIndex uint32 `json:"leaf_index"`
+	Prefix    []byte `json:"prefix" ssz-size:"8"`
 }
 
 type SlotPageBlockData struct {
@@ -271,7 +278,8 @@ type SlotPageAttestation struct {
 
 	PayloadStatus *uint64 `json:"payload_status,omitempty" ssz-type:"optional"`
 
-	Signature []byte `json:"signature" ssz-size:"96"`
+	Signature      []byte                   `json:"signature" ssz-size:"96"`
+	XMSSSignatures []*SlotPageXMSSSignature `json:"xmss_signatures" ssz-max:"131072"`
 
 	BeaconBlockRoot []byte `json:"beaconblockroot" ssz-size:"32"`
 	BeaconBlockSlot uint64 `json:"beaconblockslot"`
@@ -473,7 +481,7 @@ type SlotPageBuilderExitRequest struct {
 type SlotPageValidatorPQRegistrationRequest struct {
 	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
 	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
-	PQData         []byte `json:"pq_data" ssz-size:"72"`
+	PQData         []byte `json:"pq_data" ssz-size:"80"`
 	Exists         bool   `json:"exists"`
 	ValidatorIndex uint64 `json:"validator_index"`
 	ValidatorName  string `json:"validator_name"`
@@ -482,7 +490,7 @@ type SlotPageValidatorPQRegistrationRequest struct {
 type SlotPageBuilderPQRegistrationRequest struct {
 	SourceAddress     []byte `json:"source_address" ssz-size:"20"`
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
-	PQData            []byte `json:"pq_data" ssz-size:"36"`
+	PQData            []byte `json:"pq_data" ssz-size:"40"`
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	BuilderName       string `json:"builder_name"`

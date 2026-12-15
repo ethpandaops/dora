@@ -411,6 +411,16 @@ func computeEpochDuties(chainState *consensus.ChainState, epoch phase0.Epoch, st
 		GetEffectiveBalance: func(index duties.ActiveIndiceIndex) phase0.Gwei { return effectiveBalances[index] },
 	}
 
+	committeeValidatorCount := uint64(len(activeIndices))
+	if specs.IsPqActive(epoch) {
+		attestingIndices, err := getAttestingIndices(state, epoch, activeIndices)
+		if err != nil {
+			return nil, err
+		}
+		beaconState.AttestingIndices = attestingIndices
+		committeeValidatorCount = uint64(len(attestingIndices))
+	}
+
 	attesterDuties, err := duties.GetAttesterDuties(specs, beaconState, epoch)
 	if err != nil {
 		return nil, fmt.Errorf("compute attester duties: %w", err)
@@ -453,41 +463,27 @@ func computeEpochDuties(chainState *consensus.ChainState, epoch phase0.Epoch, st
 		ptcSize = 0
 	}
 
-	committeesPerSlot := specs.CommitteeCountPerSlot(epoch, uint64(len(activeIndices)))
-	var aggregatorsPerCommittee uint64
-	var aggregators [][][]uint64
-	if specs.IsPqActive(epoch) {
-		aggregators = make([][][]uint64, slotsPerEpoch)
-		for slotIndex := range slotsPerEpoch {
-			slot := chainState.EpochToSlot(epoch) + phase0.Slot(slotIndex)
-			slotAggregators := make([][]uint64, committeesPerSlot)
-			for committeeIndex := range committeesPerSlot {
-				var members []uint64
-				if int(committeeIndex) < len(attesterDuties[slotIndex]) {
-					members = resolve(duties.GetAggregatorDuties(specs, beaconState, attesterDuties[slotIndex][committeeIndex], slot, committeeIndex))
-				}
-				aggregatorsPerCommittee = max(aggregatorsPerCommittee, uint64(len(members)))
-				slotAggregators[committeeIndex] = members
-			}
-			aggregators[slotIndex] = slotAggregators
-		}
-		if aggregatorsPerCommittee == 0 {
-			aggregators = nil
+	return &btypes.EpochDuties{
+		FirstSlot:         uint64(epoch) * slotsPerEpoch,
+		Epoch:             uint64(epoch),
+		ValidatorCount:    committeeValidatorCount,
+		SlotsPerEpoch:     slotsPerEpoch,
+		CommitteesPerSlot: duties.SlotCommitteeCount(specs, committeeValidatorCount),
+		PtcSize:           ptcSize,
+		Committees:        committees,
+		Ptc:               ptc,
+	}, nil
+}
+
+// getAttestingIndices returns the positions in activeIndices of the attesting set of a pq epoch.
+func getAttestingIndices(state *all.BeaconState, epoch phase0.Epoch, activeIndices []phase0.ValidatorIndex) ([]duties.ActiveIndiceIndex, error) {
+	for _, attestingSet := range state.AttestingSets {
+		if attestingSet != nil && attestingSet.Epoch == epoch {
+			return duties.GetAttestingIndices(attestingSet, activeIndices)
 		}
 	}
 
-	return &btypes.EpochDuties{
-		FirstSlot:               uint64(epoch) * slotsPerEpoch,
-		Epoch:                   uint64(epoch),
-		ValidatorCount:          uint64(len(activeIndices)),
-		SlotsPerEpoch:           slotsPerEpoch,
-		CommitteesPerSlot:       committeesPerSlot,
-		PtcSize:                 ptcSize,
-		AggregatorsPerCommittee: aggregatorsPerCommittee,
-		Committees:              committees,
-		Ptc:                     ptc,
-		Aggregators:             aggregators,
-	}, nil
+	return nil, fmt.Errorf("the state holds no attesting set for epoch %d", epoch)
 }
 
 // syncEpochDuties fetches the epoch boundary state, computes the duties locally

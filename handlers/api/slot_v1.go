@@ -119,11 +119,11 @@ type APISlotData struct {
 
 // APISlotPQData holds the block fields of the pq fork
 type APISlotPQData struct {
-	XMSSSignature        string `json:"xmss_signature"`
-	XMSSLeafIndex        uint64 `json:"xmss_leaf_index"`
-	VRFLeaf              string `json:"vrf_leaf"`
-	VRFProof             string `json:"vrf_proof"`
-	AttestationProofSize uint64 `json:"attestation_proof_size"`
+	XMSSSignature         string `json:"xmss_signature"`
+	XMSSLeafIndex         uint64 `json:"xmss_leaf_index"`
+	VRFLeaf               string `json:"vrf_leaf"`
+	VRFProof              string `json:"vrf_proof"`
+	AttestationSignatures uint64 `json:"attestation_signatures"`
 }
 
 // APISlotV1 returns information about a specific slot by slot number or block root
@@ -254,13 +254,20 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 				vrfProof = append(vrfProof, body.VRFReveal[i][:]...)
 			}
 
+			attestationSignatures := uint64(0)
+			for _, attestation := range body.Attestations {
+				if attestation != nil {
+					attestationSignatures += uint64(len(attestation.Signatures))
+				}
+			}
+
 			signature := blockData.Block.Signature
 			data.PQ = &APISlotPQData{
-				XMSSSignature:        fmt.Sprintf("0x%x", signature[:]),
-				XMSSLeafIndex:        uint64(signature.LeafIndex()),
-				VRFLeaf:              fmt.Sprintf("0x%x", body.VRFReveal[0][:]),
-				VRFProof:             fmt.Sprintf("0x%x", vrfProof),
-				AttestationProofSize: uint64(len(body.Proof)),
+				XMSSSignature:         fmt.Sprintf("0x%x", signature[:]),
+				XMSSLeafIndex:         uint64(signature.LeafIndex()),
+				VRFLeaf:               fmt.Sprintf("0x%x", body.VRFReveal[0][:]),
+				VRFProof:              fmt.Sprintf("0x%x", vrfProof),
+				AttestationSignatures: attestationSignatures,
 			}
 		}
 	}

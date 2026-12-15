@@ -198,7 +198,7 @@ func buildFilteredInitiatedDepositsPageData(ctx context.Context, pageIdx uint64,
 			IsBuilder:             isBuilder,
 		}
 
-		owner := resolveDepositPubkeyOwner(types.PubKey(depositTx.PublicKey))
+		owner := resolveDepositPubkeyOwner(types.PubKey(depositTx.PublicKey), depositTx.WithdrawalCredentials)
 		switch {
 		case owner.Validator != nil:
 			depositTxData.ValidatorExists = true
