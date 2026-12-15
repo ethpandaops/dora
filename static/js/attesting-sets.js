@@ -72,17 +72,27 @@
   }
 
   function normalizeData(raw) {
-    var indices = raw.indices || [];
+    var deltas = raw.indexDeltas || [];
+    var count = deltas.length;
+    var indices = new Float64Array(count);
+    var index = 0;
+    for (var i = 0; i < count; i++) {
+      index += deltas[i];
+      indices[i] = index;
+    }
     var data = {
       epoch: raw.epoch,
       coreSize: raw.coreSize || 0,
       orbitSize: raw.orbitSize || 0,
-      count: indices.length,
+      outsideCount: raw.outsideCount || 0,
+      outsideDrawn: raw.outsideDrawn || 0,
+      count: count,
       indices: indices,
-      roles: decodeBytes(raw.roles) || new Uint8Array(indices.length),
+      roles: decodeBytes(raw.roles) || new Uint8Array(count),
       prevRoles: raw.hasPrev ? decodeBytes(raw.prevRoles) : null,
       balances: raw.balances || [],
-      attested: decodeBytes(raw.attested) || new Uint8Array(indices.length),
+      attested: decodeBytes(raw.attested) || new Uint8Array(count),
+      nameRefs: raw.nameRefs || [],
       names: raw.names || [],
       coreOrder: raw.coreOrder || [],
     };
@@ -90,6 +100,11 @@
       data.prevRoles = null;
     }
     return data;
+  }
+
+  function nameOf(data, j) {
+    var ref = data.nameRefs[j];
+    return ref ? data.names[ref - 1] || '' : '';
   }
 
   function OrbitView(stage, canvas, tooltip) {
@@ -238,9 +253,11 @@
     var starInner = radius * 0.8;
 
 
-    var coreRank = new Map();
+    var coreRank = new Int32Array(n).fill(-1);
     for (var r = 0; r < d.coreOrder.length; r++) {
-      coreRank.set(d.coreOrder[r], r);
+      if (d.coreOrder[r] < n) {
+        coreRank[d.coreOrder[r]] = r;
+      }
     }
     var coreCount = Math.max(1, d.coreOrder.length);
     var orbitCount = 0;
@@ -249,6 +266,7 @@
         orbitCount++;
       }
     }
+    this.orbitCount = orbitCount;
     orbitCount = Math.max(1, orbitCount);
 
     var coreSpacing = Math.sqrt((Math.PI * coreRadius * coreRadius) / coreCount);
@@ -272,7 +290,7 @@
       var bf = Math.sqrt(Math.min(1, (d.balances[j] || 0) / MAX_EFFECTIVE_BALANCE));
       this.rank[j] = -1;
       if (role === ROLE_CORE) {
-        var rank = coreRank.has(index) ? coreRank.get(index) : j % coreCount;
+        var rank = coreRank[j] >= 0 ? coreRank[j] : j % coreCount;
         var rr = coreRadius * Math.sqrt((rank + 0.5) / coreCount);
         var ra = rank * GOLDEN_ANGLE;
         this.posX[j] = cx + rr * Math.cos(ra);
@@ -812,12 +830,7 @@
     var th = this.theme;
     var d = this.data;
     var coreCount = d.coreOrder.length;
-    var orbitCount = 0;
-    for (var j = 0; j < d.count; j++) {
-      if (d.roles[j] === ROLE_ORBIT) {
-        orbitCount++;
-      }
-    }
+    var orbitCount = this.orbitCount;
     var small = this.width < 520;
     ctx.font = '600 ' + (small ? 10 : 11) + 'px ' + th.font;
     ctx.textAlign = 'center';
@@ -898,7 +911,7 @@
     if (this.prevRoles && this.prevRoles[j] !== role) {
       rows.push(['Before', ROLE_NAMES[this.prevRoles[j]] || 'unknown']);
     }
-    var name = d.names[j];
+    var name = nameOf(d, j);
     var html = '<div class="as-tt-title">' + escapeHtml(name ? name + ' (' + d.indices[j] + ')' : 'Validator ' + d.indices[j]) + '</div>';
     for (var r = 0; r < rows.length; r++) {
       html += '<div class="as-tt-row"><span>' + escapeHtml(rows[r][0]) + '</span><span>' + escapeHtml(rows[r][1]) + '</span></div>';
@@ -937,23 +950,27 @@
     }
   };
 
-  function readPageData(root) {
-    var el = root.querySelector('#as-data');
-    if (!el) {
-      return null;
-    }
-    try {
-      return normalizeData(JSON.parse(el.textContent));
-    } catch (e) {
-      console.warn('attesting sets: invalid data', e);
-      return null;
-    }
+  function fetchData(src) {
+    return fetch(src, { credentials: 'same-origin' }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (text) {
+          throw new Error(text.trim() || 'HTTP ' + res.status);
+        });
+      }
+      return res.json();
+    }).then(normalizeData);
+  }
+
+  function epochOfUrl(url) {
+    var epoch = new URL(url, window.location.href).searchParams.get('epoch');
+    return epoch === null ? NaN : parseInt(epoch, 10);
   }
 
   function AttestingSetsPage() {
     this.content = document.getElementById('attesting-sets-content');
     this.view = null;
     this.loading = false;
+    this.dataRequest = 0;
     this.init();
   }
 
@@ -962,36 +979,64 @@
     this.setupView();
     this.setupScrubber();
     document.addEventListener('click', function (e) {
-      var link = e.target.closest ? e.target.closest('.as-epoch-link') : null;
-      if (!link || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || !e.target.closest) {
+        return;
+      }
+      var epochLink = e.target.closest('.as-epoch-link');
+      if (epochLink) {
+        e.preventDefault();
+        self.loadEpoch(epochLink.href, true);
+        return;
+      }
+      if (e.target.closest('#as-retry')) {
+        self.loadData();
+        return;
+      }
+      var membersLink = e.target.closest('#as-members a.as-members-link, #as-members .pagination a.page-link');
+      if (membersLink && membersLink.getAttribute('href') && membersLink.getAttribute('href') !== '#') {
+        e.preventDefault();
+        self.loadMembers(membersLink.href, true);
+      }
+    });
+    document.addEventListener('submit', function (e) {
+      var form = e.target;
+      if (!form.closest || !form.closest('#as-members')) {
         return;
       }
       e.preventDefault();
-      self.loadEpoch(parseInt(link.getAttribute('data-epoch'), 10), true);
+      var params = new URLSearchParams();
+      new FormData(form).forEach(function (value, key) {
+        if (value !== '') {
+          params.append(key, value);
+        }
+      });
+      self.loadMembers(new URL(form.getAttribute('action') || window.location.pathname, window.location.href).pathname + '?' + params.toString(), true);
     });
     window.addEventListener('popstate', function (e) {
-      if (e.state && typeof e.state.epoch === 'number') {
-        self.loadEpoch(e.state.epoch, false);
+      if (!e.state || !e.state.url) {
+        return;
+      }
+      var current = self.content ? parseInt(self.content.getAttribute('data-epoch'), 10) : NaN;
+      if (epochOfUrl(e.state.url) === current) {
+        self.loadMembers(e.state.url, false);
+      } else {
+        self.loadEpoch(e.state.url, false);
       }
     });
-    if (this.content) {
-      history.replaceState({ epoch: parseInt(this.content.getAttribute('data-epoch'), 10) }, '', window.location.href);
-    }
+    history.replaceState({ url: window.location.href }, '', window.location.href);
   };
 
   AttestingSetsPage.prototype.setupView = function () {
     var stage = document.getElementById('as-stage');
-    if (!stage) {
-      return;
-    }
-    var data = readPageData(document);
-    if (!data) {
+    if (!stage || this.view) {
+      if (stage) {
+        this.loadData();
+      }
       return;
     }
     var view = new OrbitView(stage, document.getElementById('as-canvas'), document.getElementById('as-tooltip'));
     this.view = view;
     window.attestingSetsView = view;
-    view.setData(data);
     var replay = document.getElementById('as-replay');
     var pause = document.getElementById('as-pause');
     replay.addEventListener('click', function () {
@@ -1004,6 +1049,43 @@
     pause.addEventListener('click', function () {
       var paused = view.togglePause();
       pause.innerHTML = paused ? '<i class="fas fa-play"></i>' : '<i class="fas fa-pause"></i>';
+    });
+    this.loadData();
+  };
+
+  AttestingSetsPage.prototype.showStatus = function (state, message) {
+    var status = document.getElementById('as-status');
+    if (!status) {
+      return;
+    }
+    status.hidden = state === 'ready';
+    status.querySelector('.as-status-loading').hidden = state !== 'loading';
+    status.querySelector('.as-status-error').hidden = state !== 'error';
+    if (state === 'error') {
+      status.querySelector('.as-status-message').textContent = message || 'The attesting set could not be loaded.';
+    }
+  };
+
+  AttestingSetsPage.prototype.loadData = function (pending, oldData) {
+    var self = this;
+    var stage = document.getElementById('as-stage');
+    if (!stage || !this.view) {
+      return;
+    }
+    var request = ++this.dataRequest;
+    this.showStatus('loading');
+    (pending || fetchData(stage.getAttribute('data-src'))).then(function (data) {
+      if (request !== self.dataRequest) {
+        return;
+      }
+      self.showStatus('ready');
+      self.view.setData(data, oldData ? rolesFrom(oldData, data) : undefined);
+    }).catch(function (err) {
+      if (request !== self.dataRequest) {
+        return;
+      }
+      console.warn('attesting sets: data not loaded', err);
+      self.showStatus('error', 'The attesting set could not be loaded' + (err && err.message ? ': ' + err.message : '.'));
     });
   };
 
@@ -1028,52 +1110,67 @@
     showLabel();
     scrubber.addEventListener('input', showLabel);
     scrubber.addEventListener('change', function () {
-      self.loadEpoch(epochs[scrubber.value], true);
+      var viewQuery = self.content.getAttribute('data-view-query');
+      self.loadEpoch('/validators/attesting_sets?epoch=' + epochs[scrubber.value] + (viewQuery ? '&' + viewQuery : ''), true);
     });
   };
 
-  AttestingSetsPage.prototype.loadEpoch = function (epoch, push) {
-    var self = this;
-    var url = '/validators/attesting_sets?epoch=' + epoch;
-    if (this.loading || !this.content) {
-      return;
-    }
-    this.loading = true;
-    this.content.classList.add('as-loading');
-    fetch(url, { credentials: 'same-origin' }).then(function (res) {
+  AttestingSetsPage.prototype.fetchPage = function (url) {
+    return fetch(url, { credentials: 'same-origin' }).then(function (res) {
       if (!res.ok) {
         throw new Error('HTTP ' + res.status);
       }
       return res.text();
     }).then(function (text) {
-      var doc = new DOMParser().parseFromString(text, 'text/html');
+      return new DOMParser().parseFromString(text, 'text/html');
+    });
+  };
+
+  AttestingSetsPage.prototype.loadEpoch = function (url, push) {
+    var self = this;
+    if (this.loading || !this.content) {
+      return;
+    }
+    var epoch = epochOfUrl(url);
+    this.loading = true;
+    this.content.classList.add('as-loading');
+    var pendingData = isNaN(epoch) ? null : fetchData('/validators/attesting_sets/data?epoch=' + epoch);
+    if (pendingData) {
+      pendingData.catch(function () {});
+    }
+    this.fetchPage(url).then(function (doc) {
       var next = doc.getElementById('attesting-sets-content');
+      if (!next) {
+        throw new Error('no content');
+      }
       var oldStage = document.getElementById('as-stage');
-      var newStage = next ? next.querySelector('#as-stage') : null;
-      if (!next || !oldStage || !newStage || !self.view) {
-        window.location.href = url;
-        return;
+      var newStage = next.querySelector('#as-stage');
+      var oldData = self.view ? self.view.data : null;
+      var keepStage = oldStage && newStage && self.view;
+      if (keepStage) {
+        oldStage.setAttribute('data-src', newStage.getAttribute('data-src'));
+        oldStage.querySelector('.as-overlay-tl').innerHTML = newStage.querySelector('.as-overlay-tl').innerHTML;
+        oldStage.querySelector('#as-canvas').setAttribute('aria-label', newStage.querySelector('#as-canvas').getAttribute('aria-label'));
+        oldStage.querySelector('#as-replay').disabled = newStage.querySelector('#as-replay').disabled;
+        newStage.parentNode.replaceChild(oldStage, newStage);
+      } else if (self.view) {
+        self.view.destroy();
+        self.view = null;
       }
-      var oldData = self.view.data;
-      var data = readPageData(next);
-      if (!data) {
-        window.location.href = url;
-        return;
-      }
-      oldStage.querySelector('.as-overlay-tl').innerHTML = newStage.querySelector('.as-overlay-tl').innerHTML;
-      oldStage.querySelector('#as-canvas').setAttribute('aria-label', newStage.querySelector('#as-canvas').getAttribute('aria-label'));
-      oldStage.querySelector('#as-replay').disabled = newStage.querySelector('#as-replay').disabled;
-      newStage.parentNode.replaceChild(oldStage, newStage);
       self.content.parentNode.replaceChild(next, self.content);
       self.content = next;
       self.setupScrubber();
       if (push) {
-        history.pushState({ epoch: epoch }, '', url);
+        history.pushState({ url: url }, '', url);
       }
       if (window.explorer && window.explorer.initControls) {
         window.explorer.initControls();
       }
-      self.view.setData(data, rolesFrom(oldData, data));
+      if (keepStage) {
+        self.loadData(pendingData || undefined, oldData);
+      } else {
+        self.setupView();
+      }
     }).catch(function () {
       window.location.href = url;
     }).finally(function () {
@@ -1081,6 +1178,42 @@
       if (self.content) {
         self.content.classList.remove('as-loading');
       }
+    });
+  };
+
+  AttestingSetsPage.prototype.loadMembers = function (url, push) {
+    var self = this;
+    var members = document.getElementById('as-members');
+    if (!members) {
+      window.location.href = url;
+      return;
+    }
+    members.classList.add('as-loading');
+    this.fetchPage(url).then(function (doc) {
+      var next = doc.getElementById('as-members');
+      var nextContent = doc.getElementById('attesting-sets-content');
+      if (!next || !nextContent) {
+        throw new Error('no members');
+      }
+      members.parentNode.replaceChild(next, members);
+      if (self.content) {
+        self.content.setAttribute('data-view-query', nextContent.getAttribute('data-view-query') || '');
+        self.content.querySelectorAll('.as-epoch-bar').forEach(function (bar) {
+          var nextBar = nextContent.querySelector('.as-epoch-bar');
+          if (nextBar) {
+            bar.parentNode.replaceChild(nextBar, bar);
+          }
+        });
+        self.setupScrubber();
+      }
+      if (push) {
+        history.pushState({ url: url }, '', url);
+      }
+      if (window.explorer && window.explorer.initControls) {
+        window.explorer.initControls();
+      }
+    }).catch(function () {
+      window.location.href = url;
     });
   };
 

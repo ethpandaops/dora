@@ -11,29 +11,31 @@
       </nav>
     </div>
 
-    <div id="attesting-sets-content" data-epoch="{{ .Epoch }}">
+    <div id="attesting-sets-content" data-epoch="{{ .Epoch }}" data-view-query="{{ .ViewQuery }}">
       <div class="card mt-2">
-        <div class="card-body px-3 py-2 d-flex flex-wrap align-items-center gap-2">
-          {{ if .HasPrevEpoch }}
-            <a class="btn btn-sm btn-outline-secondary as-epoch-link" href="/validators/attesting_sets?epoch={{ .PrevEpoch }}" data-epoch="{{ .PrevEpoch }}" title="Previous epoch"><i class="fas fa-chevron-left"></i></a>
-          {{ else }}
-            <span class="btn btn-sm btn-outline-secondary disabled"><i class="fas fa-chevron-left"></i></span>
-          {{ end }}
-          <span class="fw-semibold">Epoch <a href="/epoch/{{ .Epoch }}">{{ .Epoch }}</a></span>
-          {{ if eq .Epoch .CurrentEpoch }}<span class="badge text-bg-info">current</span>{{ else if gt .Epoch .CurrentEpoch }}<span class="badge text-bg-secondary">upcoming</span>{{ end }}
-          {{ if .HasNextEpoch }}
-            <a class="btn btn-sm btn-outline-secondary as-epoch-link" href="/validators/attesting_sets?epoch={{ .NextEpoch }}" data-epoch="{{ .NextEpoch }}" title="Next epoch"><i class="fas fa-chevron-right"></i></a>
-          {{ else }}
-            <span class="btn btn-sm btn-outline-secondary disabled"><i class="fas fa-chevron-right"></i></span>
-          {{ end }}
+        <div class="card-body px-3 py-2 as-epoch-bar">
+          <div class="d-flex align-items-center gap-2">
+            {{ if .HasPrevEpoch }}
+              <a class="btn btn-sm btn-outline-secondary as-epoch-link" href="{{ .PrevEpochLink }}" data-epoch="{{ .PrevEpoch }}" title="Previous epoch"><i class="fas fa-chevron-left"></i></a>
+            {{ else }}
+              <span class="btn btn-sm btn-outline-secondary disabled"><i class="fas fa-chevron-left"></i></span>
+            {{ end }}
+            <span class="fw-semibold text-nowrap">Epoch <a href="/epoch/{{ .Epoch }}">{{ .Epoch }}</a></span>
+            {{ if eq .Epoch .CurrentEpoch }}<span class="badge text-bg-info">current</span>{{ else if gt .Epoch .CurrentEpoch }}<span class="badge text-bg-secondary">upcoming</span>{{ end }}
+            {{ if .HasNextEpoch }}
+              <a class="btn btn-sm btn-outline-secondary as-epoch-link" href="{{ .NextEpochLink }}" data-epoch="{{ .NextEpoch }}" title="Next epoch"><i class="fas fa-chevron-right"></i></a>
+            {{ else }}
+              <span class="btn btn-sm btn-outline-secondary disabled"><i class="fas fa-chevron-right"></i></span>
+            {{ end }}
+          </div>
           {{ if gt (len .AvailableEpochs) 1 }}
-            <div class="as-scrubber d-flex align-items-center gap-2 ms-md-3 flex-grow-1">
+            <div class="as-scrubber d-flex align-items-center gap-2">
               <span class="small text-muted text-nowrap">Loaded epochs</span>
               <input type="range" class="form-range" id="as-scrubber" min="0" max="{{ sub (len .AvailableEpochs) 1 }}" step="1" aria-label="Select an epoch" data-epochs="{{ range $i, $e := .AvailableEpochs }}{{ if $i }},{{ end }}{{ $e }}{{ end }}">
               <span class="small text-nowrap fw-semibold" id="as-scrubber-label"></span>
             </div>
           {{ end }}
-          <span class="small text-muted ms-auto ps-md-2">PQ fork at epoch {{ .PqForkEpoch }}</span>
+          <span class="small text-muted as-fork-label">PQ fork at epoch {{ .PqForkEpoch }}</span>
         </div>
       </div>
 
@@ -45,22 +47,27 @@
           {{ end }}
         </div>
       {{ else }}
+        {{ $s := .Summary }}
         <div class="card mt-2 as-hero">
-          <div class="as-stage" id="as-stage">
-            <canvas id="as-canvas" role="img" aria-label="Attesting set of epoch {{ .Epoch }}: {{ .CoreCount }} core validators, {{ .OrbitCount }} orbit validators, {{ .UnselectedCount }} candidates not selected"></canvas>
+          <div class="as-stage" id="as-stage" data-src="/validators/attesting_sets/data?epoch={{ .Epoch }}">
+            <canvas id="as-canvas" role="img" aria-label="Attesting set of epoch {{ .Epoch }}: {{ $s.CoreCount }} core validators, {{ $s.OrbitCount }} orbit validators, {{ $s.UnselectedCount }} candidates not selected"></canvas>
             <div class="as-overlay as-overlay-tl">
               <div class="as-overlay-epoch">Epoch {{ .Epoch }}</div>
-              {{ if .HasPreviousSet }}
+              {{ if $s.HasPreviousSet }}
                 <div class="as-overlay-changes">
-                  <span title="Entered the core">+{{ .EnteredCoreCount }}</span> / <span title="Left the core">&minus;{{ .LeftCoreCount }}</span> core
+                  <span title="Entered the core">+{{ $s.EnteredCoreCount }}</span> / <span title="Left the core">&minus;{{ $s.LeftCoreCount }}</span> core
                   &middot;
-                  <span title="Entered the orbit">+{{ .EnteredOrbitCount }}</span> / <span title="Left the orbit">&minus;{{ .LeftOrbitCount }}</span> orbit
+                  <span title="Entered the orbit">+{{ $s.EnteredOrbitCount }}</span> / <span title="Left the orbit">&minus;{{ $s.LeftOrbitCount }}</span> orbit
                 </div>
               {{ end }}
             </div>
             <div class="as-overlay as-overlay-tr">
-              <button type="button" class="btn btn-sm as-btn" id="as-replay" title="Replay the change from the previous epoch" {{ if not .HasPreviousSet }}disabled{{ end }}><i class="fas fa-rotate-left me-1"></i>Replay</button>
-              <button type="button" class="btn btn-sm as-btn" id="as-pause" title="Pause or resume the motion"><i class="fas fa-pause"></i></button>
+              <button type="button" class="btn btn-sm as-btn" id="as-replay" title="Replay the change from the previous epoch" aria-label="Replay the change from the previous epoch" {{ if not $s.HasPreviousSet }}disabled{{ end }}><i class="fas fa-rotate-left"></i><span class="d-none d-sm-inline ms-1">Replay</span></button>
+              <button type="button" class="btn btn-sm as-btn" id="as-pause" title="Pause or resume the motion" aria-label="Pause or resume the motion"><i class="fas fa-pause"></i></button>
+            </div>
+            <div class="as-status" id="as-status" role="status">
+              <span class="as-status-loading"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading the attesting set&hellip;</span>
+              <span class="as-status-error" hidden><i class="fas fa-triangle-exclamation me-1"></i><span class="as-status-message">The attesting set could not be loaded.</span> <button type="button" class="btn btn-sm btn-link p-0 align-baseline" id="as-retry">Retry</button></span>
             </div>
             <div class="as-tooltip" id="as-tooltip" role="tooltip" hidden></div>
           </div>
@@ -73,7 +80,7 @@
             <span class="as-legend-item"><svg width="14" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5.5" class="as-sym-entered"/></svg>Entered this epoch</span>
             <span class="as-legend-item"><svg width="24" height="14" aria-hidden="true"><circle cx="7" cy="7" r="5" class="as-sym-left as-sym-left-core"/><circle cx="17" cy="7" r="5" class="as-sym-left as-sym-left-orbit"/></svg>Left core or orbit (ring in old colour)</span>
             <span class="as-legend-item text-muted">Size and brightness follow effective balance</span>
-            {{ if gt .VizHiddenCandidates 0 }}<span class="as-legend-item text-muted">{{ formatAddCommas .VizHiddenCandidates }} candidates not drawn</span>{{ end }}
+            <span class="as-legend-item text-muted" id="as-sample-note"><span>Showing {{ formatAddCommas $s.VizOutsideDrawn }} of {{ formatAddCommas $s.VizOutsideCount }} candidates</span></span>
           </div>
         </div>
 
@@ -82,8 +89,8 @@
             <div class="card h-100 as-stat as-stat-core">
               <div class="card-body py-2">
                 <div class="small text-muted">Core</div>
-                <div class="fs-5 fw-semibold">{{ formatAddCommas .CoreCount }} <span class="fs-6 text-muted">/ {{ formatAddCommas .CoreSize }}</span></div>
-                <div class="small">{{ formatEthFromGwei .CoreBalance }} <span class="text-muted">({{ formatFloat .CoreBalancePercent 2 }}% of active)</span></div>
+                <div class="fs-5 fw-semibold">{{ formatAddCommas $s.CoreCount }} <span class="fs-6 text-muted">/ {{ formatAddCommas $s.CoreSize }}</span></div>
+                <div class="small">{{ formatEthFromGwei $s.CoreBalance }} <span class="text-muted">({{ formatFloat $s.CoreBalancePercent 2 }}% of active)</span></div>
               </div>
             </div>
           </div>
@@ -91,8 +98,8 @@
             <div class="card h-100 as-stat as-stat-orbit">
               <div class="card-body py-2">
                 <div class="small text-muted">Orbit</div>
-                <div class="fs-5 fw-semibold">{{ formatAddCommas .OrbitCount }} <span class="fs-6 text-muted">/ {{ formatAddCommas .OrbitSize }}</span></div>
-                <div class="small">{{ formatEthFromGwei .OrbitBalance }} <span class="text-muted">({{ formatFloat .OrbitBalancePercent 2 }}% of active)</span></div>
+                <div class="fs-5 fw-semibold">{{ formatAddCommas $s.OrbitCount }} <span class="fs-6 text-muted">/ {{ formatAddCommas $s.OrbitSize }}</span></div>
+                <div class="small">{{ formatEthFromGwei $s.OrbitBalance }} <span class="text-muted">({{ formatFloat $s.OrbitBalancePercent 2 }}% of active)</span></div>
               </div>
             </div>
           </div>
@@ -100,8 +107,8 @@
             <div class="card h-100 as-stat">
               <div class="card-body py-2">
                 <div class="small text-muted" title="orbit_candidate_count of the attesting set: the candidates outside the core the orbit was drawn from when the set was fixed">Orbit candidates</div>
-                <div class="fs-5 fw-semibold">{{ formatAddCommas .OrbitCandidateCount }}</div>
-                <div class="small text-muted">{{ formatAddCommas .UnselectedCount }} active candidates not selected now{{ if gt .IneligibleCount 0 }}, {{ formatAddCommas .IneligibleCount }} slashed{{ end }}</div>
+                <div class="fs-5 fw-semibold">{{ formatAddCommas $s.OrbitCandidateCount }}</div>
+                <div class="small text-muted">{{ formatAddCommas $s.UnselectedCount }} active candidates not selected now{{ if gt $s.IneligibleCount 0 }}, {{ formatAddCommas $s.IneligibleCount }} slashed{{ end }}</div>
               </div>
             </div>
           </div>
@@ -109,12 +116,12 @@
             <div class="card h-100 as-stat">
               <div class="card-body py-2">
                 <div class="small text-muted" title="core_entry_balance in the beacon state at the start of this epoch: the entry budget carried for core entrants still waiting">Core entry balance</div>
-                {{ if .HasCoreEntryBalance }}
-                  <div class="fs-5 fw-semibold">{{ formatEthFromGwei .CoreEntryBalance }}</div>
+                {{ if $s.HasCoreEntryBalance }}
+                  <div class="fs-5 fw-semibold">{{ formatEthFromGwei $s.CoreEntryBalance }}</div>
                 {{ else }}
                   <div class="fs-5 fw-semibold text-muted">unknown</div>
                 {{ end }}
-                <div class="small text-muted">{{ if .HasCoreEntryBalance }}state at the start of epoch {{ .Epoch }}{{ else }}the state of this epoch is not loaded yet{{ end }}</div>
+                <div class="small text-muted">{{ if $s.HasCoreEntryBalance }}state at the start of epoch {{ .Epoch }}{{ else }}the state of this epoch is not loaded yet{{ end }}</div>
               </div>
             </div>
           </div>
@@ -123,98 +130,136 @@
         <div class="card mt-2">
           <div class="card-body py-2">
             <div class="d-flex flex-wrap gap-3 small">
-              <span><span class="text-muted">Active validators:</span> {{ formatAddCommas .ActiveCount }} ({{ formatEthFromGwei .ActiveBalance }})</span>
-              <span><span class="text-muted">Core vs orbit balance:</span> {{ formatEthFromGwei .CoreBalance }} vs {{ formatEthFromGwei .OrbitBalance }}</span>
-              {{ if .HasParticipation }}
-                <span><span class="text-muted">Voted:</span> core {{ .CoreAttestedCount }}/{{ .CoreCount }}, orbit {{ .OrbitAttestedCount }}/{{ .OrbitCount }}</span>
+              <span><span class="text-muted">Active validators:</span> {{ formatAddCommas $s.ActiveCount }} ({{ formatEthFromGwei $s.ActiveBalance }})</span>
+              <span><span class="text-muted">Core vs orbit balance:</span> {{ formatEthFromGwei $s.CoreBalance }} vs {{ formatEthFromGwei $s.OrbitBalance }}</span>
+              {{ if $s.HasParticipation }}
+                <span><span class="text-muted">Voted:</span> core {{ formatAddCommas $s.CoreAttestedCount }}/{{ formatAddCommas $s.CoreCount }}, orbit {{ formatAddCommas $s.OrbitAttestedCount }}/{{ formatAddCommas $s.OrbitCount }}</span>
               {{ end }}
             </div>
-            {{ if .ParticipationNote }}<div class="small text-muted mt-1">{{ .ParticipationNote }}</div>{{ end }}
+            {{ if $s.ParticipationNote }}<div class="small text-muted mt-1">{{ $s.ParticipationNote }}</div>{{ end }}
           </div>
         </div>
 
-        <div class="card mt-2">
-          <div class="card-header py-2">Changes since epoch {{ if .HasPrevEpoch }}{{ .PrevEpoch }}{{ end }}</div>
-          <div class="card-body px-0 py-2">
-            {{ if not .HasPreviousSet }}
-              <div class="px-3 small text-muted">The attesting set of the previous epoch is not loaded, so the changes cannot be shown.</div>
-            {{ else if not .Changes }}
-              <div class="px-3 small text-muted">The core and the orbit did not change.</div>
-            {{ else }}
-              <div class="px-3 pb-2 small">
-                <span class="me-3">Entered core: <b>{{ .EnteredCoreCount }}</b></span>
-                <span class="me-3">Left core: <b>{{ .LeftCoreCount }}</b></span>
-                <span class="me-3">Entered orbit: <b>{{ .EnteredOrbitCount }}</b></span>
-                <span>Left orbit: <b>{{ .LeftOrbitCount }}</b></span>
-              </div>
-              <div class="table-responsive as-table-scroll">
-                <table class="table table-sm table-nobr mb-0" id="as-changes">
-                  <thead><tr><th>Validator</th><th>From</th><th>To</th><th>Effective balance</th></tr></thead>
-                  <tbody>
-                    {{ range $c := .Changes }}
-                      <tr>
-                        <td>{{ formatValidatorWithIndex $c.Index $c.Name }}</td>
-                        <td>{{ template "as-role" $c.FromRole }}</td>
-                        <td>{{ template "as-role" $c.ToRole }}</td>
-                        <td>{{ formatEthFromGwei $c.EffectiveBalance }}</td>
-                      </tr>
-                    {{ end }}
-                  </tbody>
-                </table>
-              </div>
-            {{ end }}
-          </div>
-        </div>
+        {{ template "as-members" . }}
+      {{ end }}
+    </div>
+  </div>
+{{ end }}
 
-        <div class="row g-2 mt-0">
-          <div class="col-lg-7">
-            <div class="card h-100">
-              <div class="card-header py-2">{{ template "as-role" "core" }} Core members <span class="text-muted small">in core rank order</span></div>
-              <div class="card-body px-0 py-1">
-                <div class="table-responsive as-table-scroll">
-                  <table class="table table-sm table-nobr mb-0" id="as-core">
-                    <thead><tr><th>Rank</th><th>Validator</th><th>Effective balance</th><th>Vote</th><th>Before</th></tr></thead>
-                    <tbody>
-                      {{ range $m := .CoreMembers }}
-                        <tr>
-                          <td>{{ $m.Rank }}</td>
-                          <td>{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
-                          <td>{{ formatEthFromGwei $m.EffectiveBalance }}</td>
-                          <td>{{ template "as-attested" $m.Attested }}</td>
-                          <td>{{ if $m.Change }}{{ template "as-role" $m.Change }}{{ end }}</td>
-                        </tr>
-                      {{ end }}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="col-lg-5">
-            <div class="card h-100">
-              <div class="card-header py-2">{{ template "as-role" "orbit" }} Orbit members <span class="text-muted small">by index</span></div>
-              <div class="card-body px-0 py-1">
-                <div class="table-responsive as-table-scroll">
-                  <table class="table table-sm table-nobr mb-0" id="as-orbit">
-                    <thead><tr><th>Validator</th><th>Effective balance</th><th>Vote</th><th>Before</th></tr></thead>
-                    <tbody>
-                      {{ range $m := .OrbitMembers }}
-                        <tr>
-                          <td>{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
-                          <td>{{ formatEthFromGwei $m.EffectiveBalance }}</td>
-                          <td>{{ template "as-attested" $m.Attested }}</td>
-                          <td>{{ if $m.Change }}{{ template "as-role" $m.Change }}{{ end }}</td>
-                        </tr>
-                      {{ end }}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          </div>
+{{ define "as-members" }}
+  {{ $s := .Summary }}
+  <div class="card mt-2" id="as-members">
+    <div class="card-header pb-0 pt-2 px-2">
+      <ul class="nav nav-tabs card-header-tabs flex-nowrap as-tabs" role="tablist">
+        <li class="nav-item" role="presentation">
+          <a class="nav-link as-members-link{{ if eq .Tab "core" }} active{{ end }}" role="tab" aria-selected="{{ if eq .Tab "core" }}true{{ else }}false{{ end }}" href="/validators/attesting_sets?epoch={{ .Epoch }}{{ if .Filter }}&q={{ .Filter }}{{ end }}&c={{ .PageSize }}"><span class="d-none d-sm-inline me-1">{{ template "as-role" "core" }}</span>Core <span class="text-muted small">{{ formatAddCommas $s.CoreCount }}</span></a>
+        </li>
+        <li class="nav-item" role="presentation">
+          <a class="nav-link as-members-link{{ if eq .Tab "orbit" }} active{{ end }}" role="tab" aria-selected="{{ if eq .Tab "orbit" }}true{{ else }}false{{ end }}" href="/validators/attesting_sets?epoch={{ .Epoch }}&t=orbit{{ if .Filter }}&q={{ .Filter }}{{ end }}&c={{ .PageSize }}"><span class="d-none d-sm-inline me-1">{{ template "as-role" "orbit" }}</span>Orbit <span class="text-muted small">{{ formatAddCommas $s.OrbitCount }}</span></a>
+        </li>
+        <li class="nav-item" role="presentation">
+          <a class="nav-link as-members-link{{ if eq .Tab "changes" }} active{{ end }}" role="tab" aria-selected="{{ if eq .Tab "changes" }}true{{ else }}false{{ end }}" href="/validators/attesting_sets?epoch={{ .Epoch }}&t=changes{{ if .Filter }}&q={{ .Filter }}{{ end }}&c={{ .PageSize }}">Changes <span class="text-muted small">{{ if $s.HasPreviousSet }}{{ formatAddCommas $s.ChangeCount }}{{ else }}?{{ end }}</span></a>
+        </li>
+      </ul>
+    </div>
+    <div class="card-body px-0 py-2">
+      <form method="get" action="/validators/attesting_sets" class="as-members-form d-flex flex-wrap align-items-center gap-2 px-3 pb-2">
+        <input type="hidden" name="epoch" value="{{ .Epoch }}">
+        {{ if ne .Tab "core" }}<input type="hidden" name="t" value="{{ .Tab }}">{{ end }}
+        <div class="input-group input-group-sm as-filter-input">
+          <span class="input-group-text"><i class="fas fa-magnifying-glass"></i></span>
+          <input type="search" name="q" class="form-control" placeholder="Validator index or name" aria-label="Filter by validator index or name" value="{{ .Filter }}">
         </div>
+        <label class="d-flex align-items-center gap-1 small text-nowrap mb-0">
+          <span>Show</span>
+          <select name="c" class="form-select form-select-sm w-auto" aria-label="Entries per page">
+            <option value="10"{{ if eq .PageSize 10 }} selected{{ end }}>10</option>
+            <option value="25"{{ if eq .PageSize 25 }} selected{{ end }}>25</option>
+            <option value="50"{{ if eq .PageSize 50 }} selected{{ end }}>50</option>
+            <option value="100"{{ if eq .PageSize 100 }} selected{{ end }}>100</option>
+          </select>
+        </label>
+        <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+        {{ if .Filter }}<a class="btn btn-sm btn-outline-secondary as-members-link" href="/validators/attesting_sets?epoch={{ .Epoch }}{{ if ne .Tab "core" }}&t={{ .Tab }}{{ end }}&c={{ .PageSize }}">Clear</a>{{ end }}
+      </form>
 
-        <script type="application/json" id="as-data">{"epoch":{{ .Epoch }},"coreSize":{{ .CoreSize }},"orbitSize":{{ .OrbitSize }},"indices":{{ .VizIndices }},"roles":{{ .VizRoles }},"prevRoles":{{ .VizPrevRoles }},"balances":{{ .VizBalances }},"attested":{{ .VizAttested }},"names":{{ .VizNames }},"coreOrder":{{ .VizCoreOrder }},"hasPrev":{{ .HasPreviousSet }}}</script>
+      {{ if eq .Tab "changes" }}
+        {{ if not $s.HasPreviousSet }}
+          <div class="px-3 small text-muted">The attesting set of the previous epoch is not loaded, so the changes cannot be shown.</div>
+        {{ else if eq $s.ChangeCount 0 }}
+          <div class="px-3 small text-muted">The core and the orbit did not change since epoch {{ .PrevEpoch }}.</div>
+        {{ else }}
+          <div class="px-3 pb-2 small d-flex flex-wrap column-gap-3">
+            <span>Since epoch {{ .PrevEpoch }}:</span>
+            <span>Entered core: <b>{{ formatAddCommas $s.EnteredCoreCount }}</b></span>
+            <span>Left core: <b>{{ formatAddCommas $s.LeftCoreCount }}</b></span>
+            <span>Entered orbit: <b>{{ formatAddCommas $s.EnteredOrbitCount }}</b></span>
+            <span>Left orbit: <b>{{ formatAddCommas $s.LeftOrbitCount }}</b></span>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-sm table-nobr mb-0" id="as-changes">
+              <thead><tr><th>Validator</th><th>From</th><th>To</th><th>Effective balance</th></tr></thead>
+              <tbody>
+                {{ range $c := .ChangeRows }}
+                  <tr>
+                    <td>{{ formatValidatorWithIndex $c.Index $c.Name }}</td>
+                    <td>{{ template "as-role" $c.FromRole }}</td>
+                    <td>{{ template "as-role" $c.ToRole }}</td>
+                    <td>{{ formatEthFromGwei $c.EffectiveBalance }}</td>
+                  </tr>
+                {{ else }}
+                  <tr><td colspan="4" class="text-center text-muted py-3">No change matches the filter.</td></tr>
+                {{ end }}
+              </tbody>
+            </table>
+          </div>
+        {{ end }}
+      {{ else if eq .Tab "orbit" }}
+        <div class="table-responsive">
+          <table class="table table-sm table-nobr mb-0" id="as-orbit">
+            <thead><tr><th>Validator</th><th>Effective balance</th><th>Vote</th><th>Before</th></tr></thead>
+            <tbody>
+              {{ range $m := .OrbitRows }}
+                <tr>
+                  <td>{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
+                  <td>{{ formatEthFromGwei $m.EffectiveBalance }}</td>
+                  <td>{{ template "as-attested" $m.Attested }}</td>
+                  <td>{{ if $m.Change }}{{ template "as-role" $m.Change }}{{ end }}</td>
+                </tr>
+              {{ else }}
+                <tr><td colspan="4" class="text-center text-muted py-3">{{ if .Filter }}No orbit member matches the filter.{{ else }}The orbit is empty.{{ end }}</td></tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      {{ else }}
+        <div class="table-responsive">
+          <table class="table table-sm table-nobr mb-0" id="as-core">
+            <thead><tr><th>Rank</th><th>Validator</th><th>Effective balance</th><th>Vote</th><th>Before</th></tr></thead>
+            <tbody>
+              {{ range $m := .CoreRows }}
+                <tr>
+                  <td>{{ formatAddCommas $m.Rank }}</td>
+                  <td>{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
+                  <td>{{ formatEthFromGwei $m.EffectiveBalance }}</td>
+                  <td>{{ template "as-attested" $m.Attested }}</td>
+                  <td>{{ if $m.Change }}{{ template "as-role" $m.Change }}{{ end }}</td>
+                </tr>
+              {{ else }}
+                <tr><td colspan="5" class="text-center text-muted py-3">{{ if .Filter }}No core member matches the filter.{{ else }}The core is empty.{{ end }}</td></tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+      {{ end }}
+
+      {{ if gt .FilteredCount 0 }}
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 pt-2 as-members-footer">
+          <div class="small text-muted" role="status">
+            {{ if .LastItem }}Showing {{ formatAddCommas .FirstItem }} to {{ formatAddCommas .LastItem }} of {{ formatAddCommas .FilteredCount }}{{ else }}No entries on this page, {{ formatAddCommas .FilteredCount }} in total{{ end }}
+          </div>
+          {{ if .Pager }}{{ template "pager" .Pager }}{{ end }}
+        </div>
       {{ end }}
     </div>
   </div>

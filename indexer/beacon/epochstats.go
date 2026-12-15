@@ -168,10 +168,15 @@ func (v *EpochStatsValues) loadAttestingSet(specs *consensus.ChainSpec, epoch ph
 	return nil
 }
 
+// HasCoreAndOrbit reports whether the values hold the attesting set split of a pq epoch.
+func (v *EpochStatsValues) HasCoreAndOrbit() bool {
+	return v != nil && v.AttestingIndices != nil && v.AttestingCore != nil
+}
+
 // GetCoreAndOrbit returns the core of a pq epoch in core rank order and its orbit sorted by
 // validator index, ok is false if the epoch holds no attesting set split.
 func (v *EpochStatsValues) GetCoreAndOrbit() (core []phase0.ValidatorIndex, orbit []phase0.ValidatorIndex, ok bool) {
-	if v == nil || v.AttestingIndices == nil || v.AttestingCore == nil {
+	if !v.HasCoreAndOrbit() {
 		return nil, nil, false
 	}
 

@@ -179,28 +179,95 @@
   border-left: 4px solid #56b4e9;
 }
 
-.as-table-scroll {
-  max-height: 420px;
-  overflow-y: auto;
+.as-epoch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
 }
 
-.as-table-scroll thead th {
-  position: sticky;
-  top: 0;
-  background-color: var(--bs-body-bg);
-  z-index: 1;
+.as-scrubber {
+  flex: 1 1 260px;
+  min-width: 0;
 }
 
 .as-scrubber .form-range {
-  min-width: 120px;
+  flex: 1 1 auto;
+  min-width: 80px;
 }
 
-#attesting-sets-content.as-loading {
+.as-fork-label {
+  margin-left: auto;
+}
+
+.as-status {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--bs-secondary-color);
+  pointer-events: none;
+}
+
+.as-status[hidden] {
+  display: none;
+}
+
+.as-status > span {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background-color: rgba(var(--bs-body-bg-rgb), 0.75);
+  pointer-events: auto;
+}
+
+.as-status-error {
+  color: var(--bs-danger-text-emphasis);
+}
+
+.as-stat .card-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.as-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.as-tabs .nav-link {
+  white-space: nowrap;
+}
+
+.as-filter-input {
+  flex: 1 1 220px;
+  max-width: 340px;
+}
+
+.as-members-footer .pagination {
+  flex-wrap: wrap;
+}
+
+.as-loading {
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
 @media (max-width: 575.98px) {
+  .as-scrubber {
+    flex-basis: 100%;
+    order: 2;
+  }
+
+  .as-fork-label {
+    order: 1;
+  }
+
   .as-stage {
     height: min(100vw, 520px);
   }

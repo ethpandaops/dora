@@ -274,6 +274,7 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/validators/withdrawal-dashboard", handlers.ValidatorsWithdrawalDashboard).Methods("GET")
 	router.HandleFunc("/validators/offline", handlers.ValidatorsOffline).Methods("GET")
 	router.HandleFunc("/validators/attesting_sets", handlers.ValidatorsAttestingSets).Methods("GET")
+	router.HandleFunc("/validators/attesting_sets/data", handlers.ValidatorsAttestingSetsData).Methods("GET")
 	router.HandleFunc("/validators/deposits", handlers.Deposits).Methods("GET")
 	router.HandleFunc("/validators/deposits/submit", handlers.SubmitDeposit).Methods("GET", "POST")
 	router.HandleFunc("/validators/initiated_deposits", handlers.InitiatedDeposits).Methods("GET")
