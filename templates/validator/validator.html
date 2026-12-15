@@ -197,7 +197,7 @@
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Role of this validator in the attesting set of the current epoch">Attesting Role:</span></div>
           <div class="col-md-10">
             {{ if eq .AttestingRole "core" }}
-              <span class="badge attesting-role-badge attesting-role-core"><i class="fas fa-circle me-1"></i>Core</span> <span class="text-muted">rank {{ .AttestingCoreRank }}</span>
+              <span class="badge attesting-role-badge attesting-role-core"><i class="fas fa-circle me-1"></i>Core</span> <span class="text-muted attesting-role-rank">rank {{ formatAddCommas .AttestingCoreRank }}</span>
             {{ else if eq .AttestingRole "orbit" }}
               <span class="badge attesting-role-badge attesting-role-orbit"><i class="fas fa-diamond me-1"></i>Orbit</span>
             {{ else }}

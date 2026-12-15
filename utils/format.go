@@ -46,6 +46,15 @@ func FormatETHAddCommasFromGwei(gwei uint64) template.HTML {
 	return FormatAddCommas(uint64(float64(gwei) / math.Pow10(9)))
 }
 
+// FormatEthWholeFromGwei formats a gwei amount as whole ETH with thousands separators, and with four decimals when it is not a whole number of ETH.
+func FormatEthWholeFromGwei(gwei uint64) template.HTML {
+	if gwei%1_000_000_000 != 0 {
+		return template.HTML(FormatETHFromGwei(gwei))
+	}
+
+	return FormatAddCommas(gwei/1_000_000_000) + " ETH"
+}
+
 func FormatFloat(num float64, precision int) string {
 	p := message.NewPrinter(language.English)
 	f := fmt.Sprintf("%%.%vf", precision)

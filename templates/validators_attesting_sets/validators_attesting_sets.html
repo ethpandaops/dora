@@ -35,7 +35,7 @@
               <span class="small text-nowrap fw-semibold" id="as-scrubber-label"></span>
             </div>
           {{ end }}
-          <span class="small text-muted as-fork-label">PQ fork at epoch {{ .PqForkEpoch }}</span>
+          <span class="small text-muted as-fork-label"><span class="d-none d-sm-inline">PQ fork at epoch</span><span class="d-sm-none">PQ fork</span> {{ .PqForkEpoch }}</span>
         </div>
       </div>
 
@@ -90,7 +90,7 @@
               <div class="card-body py-2">
                 <div class="small text-muted">Core</div>
                 <div class="fs-5 fw-semibold">{{ formatAddCommas $s.CoreCount }} <span class="fs-6 text-muted">/ {{ formatAddCommas $s.CoreSize }}</span></div>
-                <div class="small">{{ formatEthFromGwei $s.CoreBalance }} <span class="text-muted">({{ formatFloat $s.CoreBalancePercent 2 }}% of active)</span></div>
+                <div class="small">{{ formatEthWholeFromGwei $s.CoreBalance }} <span class="text-muted">({{ formatFloat $s.CoreBalancePercent 2 }}% of active)</span></div>
               </div>
             </div>
           </div>
@@ -99,7 +99,7 @@
               <div class="card-body py-2">
                 <div class="small text-muted">Orbit</div>
                 <div class="fs-5 fw-semibold">{{ formatAddCommas $s.OrbitCount }} <span class="fs-6 text-muted">/ {{ formatAddCommas $s.OrbitSize }}</span></div>
-                <div class="small">{{ formatEthFromGwei $s.OrbitBalance }} <span class="text-muted">({{ formatFloat $s.OrbitBalancePercent 2 }}% of active)</span></div>
+                <div class="small">{{ formatEthWholeFromGwei $s.OrbitBalance }} <span class="text-muted">({{ formatFloat $s.OrbitBalancePercent 2 }}% of active)</span></div>
               </div>
             </div>
           </div>
@@ -117,7 +117,7 @@
               <div class="card-body py-2">
                 <div class="small text-muted" title="core_entry_balance in the beacon state at the start of this epoch: the entry budget carried for core entrants still waiting">Core entry balance</div>
                 {{ if $s.HasCoreEntryBalance }}
-                  <div class="fs-5 fw-semibold">{{ formatEthFromGwei $s.CoreEntryBalance }}</div>
+                  <div class="fs-5 fw-semibold">{{ formatEthWholeFromGwei $s.CoreEntryBalance }}</div>
                 {{ else }}
                   <div class="fs-5 fw-semibold text-muted">unknown</div>
                 {{ end }}
@@ -130,8 +130,8 @@
         <div class="card mt-2">
           <div class="card-body py-2">
             <div class="d-flex flex-wrap gap-3 small">
-              <span><span class="text-muted">Active validators:</span> {{ formatAddCommas $s.ActiveCount }} ({{ formatEthFromGwei $s.ActiveBalance }})</span>
-              <span><span class="text-muted">Core vs orbit balance:</span> {{ formatEthFromGwei $s.CoreBalance }} vs {{ formatEthFromGwei $s.OrbitBalance }}</span>
+              <span><span class="text-muted">Active validators:</span> {{ formatAddCommas $s.ActiveCount }} ({{ formatEthWholeFromGwei $s.ActiveBalance }} effective)</span>
+              <span><span class="text-muted">Core vs orbit balance:</span> {{ formatEthWholeFromGwei $s.CoreBalance }} vs {{ formatEthWholeFromGwei $s.OrbitBalance }}</span>
               {{ if $s.HasParticipation }}
                 <span><span class="text-muted">Voted:</span> core {{ formatAddCommas $s.CoreAttestedCount }}/{{ formatAddCommas $s.CoreCount }}, orbit {{ formatAddCommas $s.OrbitAttestedCount }}/{{ formatAddCommas $s.OrbitCount }}</span>
               {{ end }}
@@ -197,15 +197,15 @@
             <span>Left orbit: <b>{{ formatAddCommas $s.LeftOrbitCount }}</b></span>
           </div>
           <div class="table-responsive">
-            <table class="table table-sm table-nobr mb-0" id="as-changes">
+            <table class="table table-sm table-nobr mb-0 as-table as-table-changes" id="as-changes">
               <thead><tr><th>Validator</th><th>From</th><th>To</th><th>Effective balance</th></tr></thead>
               <tbody>
                 {{ range $c := .ChangeRows }}
                   <tr>
-                    <td>{{ formatValidatorWithIndex $c.Index $c.Name }}</td>
-                    <td>{{ template "as-role" $c.FromRole }}</td>
-                    <td>{{ template "as-role" $c.ToRole }}</td>
-                    <td>{{ formatEthFromGwei $c.EffectiveBalance }}</td>
+                    <td class="as-cell-name">{{ formatValidatorWithIndex $c.Index $c.Name }}</td>
+                    <td class="as-cell-from">{{ template "as-role" $c.FromRole }}<span class="as-arrow" aria-hidden="true"><i class="fas fa-arrow-right"></i></span></td>
+                    <td class="as-cell-to">{{ template "as-role" $c.ToRole }}</td>
+                    <td class="as-cell-balance">{{ formatEthWholeFromGwei $c.EffectiveBalance }}</td>
                   </tr>
                 {{ else }}
                   <tr><td colspan="4" class="text-center text-muted py-3">No change matches the filter.</td></tr>
@@ -216,15 +216,15 @@
         {{ end }}
       {{ else if eq .Tab "orbit" }}
         <div class="table-responsive">
-          <table class="table table-sm table-nobr mb-0" id="as-orbit">
+          <table class="table table-sm table-nobr mb-0 as-table as-table-orbit" id="as-orbit">
             <thead><tr><th>Validator</th><th>Effective balance</th><th>Vote</th><th>Before</th></tr></thead>
             <tbody>
               {{ range $m := .OrbitRows }}
                 <tr>
-                  <td>{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
-                  <td>{{ formatEthFromGwei $m.EffectiveBalance }}</td>
-                  <td>{{ template "as-attested" $m.Attested }}</td>
-                  <td>{{ if $m.Change }}{{ template "as-role" $m.Change }}{{ end }}</td>
+                  <td class="as-cell-name">{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
+                  <td class="as-cell-balance">{{ formatEthWholeFromGwei $m.EffectiveBalance }}</td>
+                  <td class="as-cell-vote">{{ template "as-attested" $m.Attested }}</td>
+                  <td class="as-cell-before">{{ if $m.Change }}<span class="as-before-label">was </span>{{ template "as-role" $m.Change }}{{ end }}</td>
                 </tr>
               {{ else }}
                 <tr><td colspan="4" class="text-center text-muted py-3">{{ if .Filter }}No orbit member matches the filter.{{ else }}The orbit is empty.{{ end }}</td></tr>
@@ -234,16 +234,16 @@
         </div>
       {{ else }}
         <div class="table-responsive">
-          <table class="table table-sm table-nobr mb-0" id="as-core">
+          <table class="table table-sm table-nobr mb-0 as-table as-table-core" id="as-core">
             <thead><tr><th>Rank</th><th>Validator</th><th>Effective balance</th><th>Vote</th><th>Before</th></tr></thead>
             <tbody>
               {{ range $m := .CoreRows }}
                 <tr>
-                  <td>{{ formatAddCommas $m.Rank }}</td>
-                  <td>{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
-                  <td>{{ formatEthFromGwei $m.EffectiveBalance }}</td>
-                  <td>{{ template "as-attested" $m.Attested }}</td>
-                  <td>{{ if $m.Change }}{{ template "as-role" $m.Change }}{{ end }}</td>
+                  <td class="as-cell-rank"><span class="as-rank-label">#</span>{{ formatAddCommas $m.Rank }}</td>
+                  <td class="as-cell-name">{{ formatValidatorWithIndex $m.Index $m.Name }}</td>
+                  <td class="as-cell-balance">{{ formatEthWholeFromGwei $m.EffectiveBalance }}</td>
+                  <td class="as-cell-vote">{{ template "as-attested" $m.Attested }}</td>
+                  <td class="as-cell-before">{{ if $m.Change }}<span class="as-before-label">was </span>{{ template "as-role" $m.Change }}{{ end }}</td>
                 </tr>
               {{ else }}
                 <tr><td colspan="5" class="text-center text-muted py-3">{{ if .Filter }}No core member matches the filter.{{ else }}The core is empty.{{ end }}</td></tr>
@@ -258,7 +258,7 @@
           <div class="small text-muted" role="status">
             {{ if .LastItem }}Showing {{ formatAddCommas .FirstItem }} to {{ formatAddCommas .LastItem }} of {{ formatAddCommas .FilteredCount }}{{ else }}No entries on this page, {{ formatAddCommas .FilteredCount }} in total{{ end }}
           </div>
-          {{ if .Pager }}{{ template "pager" .Pager }}{{ end }}
+          {{ if .Pager }}<nav class="as-pager" aria-label="Pages">{{ template "pager" .Pager }}</nav>{{ end }}
         </div>
       {{ end }}
     </div>

@@ -125,6 +125,7 @@
     this.transition = null;
     this.frameRequested = false;
     this.hoverIndex = -1;
+    this.pinned = false;
     this.pointerX = 0;
     this.pointerY = 0;
     this.stats = { initMs: 0, drawMs: [], frameIntervals: [], frames: 0 };
@@ -158,20 +159,56 @@
         self.requestFrame();
       });
     }
+    var lastPointerType = 'mouse';
+    this.canvas.addEventListener('pointerdown', function (e) {
+      lastPointerType = e.pointerType || 'mouse';
+    });
     this.canvas.addEventListener('mousemove', function (e) {
+      if (self.pinned || lastPointerType !== 'mouse') {
+        return;
+      }
       var rect = self.canvas.getBoundingClientRect();
       self.pointerX = e.clientX - rect.left;
       self.pointerY = e.clientY - rect.top;
       self.updateHover();
     });
     this.canvas.addEventListener('mouseleave', function () {
-      self.setHover(-1);
-    });
-    this.canvas.addEventListener('click', function () {
-      if (self.hoverIndex >= 0) {
-        window.location.href = '/validator/' + self.data.indices[self.hoverIndex];
+      if (!self.pinned) {
+        self.setHover(-1);
       }
     });
+    this.canvas.addEventListener('click', function (e) {
+      if (lastPointerType === 'mouse') {
+        if (self.hoverIndex >= 0) {
+          window.location.href = '/validator/' + self.data.indices[self.hoverIndex];
+        }
+        return;
+      }
+      var rect = self.canvas.getBoundingClientRect();
+      self.pointerX = e.clientX - rect.left;
+      self.pointerY = e.clientY - rect.top;
+      self.pinned = true;
+      self.updateHover();
+      if (self.hoverIndex < 0) {
+        self.unpin();
+      }
+    });
+    this.tooltip.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('.as-tt-close')) {
+        self.unpin();
+      }
+    });
+    document.addEventListener('click', function (e) {
+      if (self.pinned && !self.stage.contains(e.target)) {
+        self.unpin();
+      }
+    });
+  };
+
+  OrbitView.prototype.unpin = function () {
+    this.pinned = false;
+    this.tooltip.classList.remove('as-tooltip-pinned');
+    this.setHover(-1);
   };
 
   OrbitView.prototype.readTheme = function () {
@@ -199,6 +236,8 @@
     this.mover = new Uint8Array(data.count);
     this.prevRoles = null;
     this.hoverIndex = -1;
+    this.pinned = false;
+    this.tooltip.classList.remove('as-tooltip-pinned');
     this.tooltip.hidden = true;
     if (!this.theme) {
       this.readTheme();
@@ -622,7 +661,7 @@
     this.draw(start);
     this.recordStat(this.stats.drawMs, performance.now() - start);
     this.stats.frames++;
-    if (this.hoverIndex >= 0) {
+    if (this.hoverIndex >= 0 && !this.pinned) {
       this.updateHover();
     }
     if (!this.transition && (this.reducedMotion || this.paused)) {
@@ -831,24 +870,23 @@
     var d = this.data;
     var coreCount = d.coreOrder.length;
     var orbitCount = this.orbitCount;
-    var small = this.width < 520;
-    ctx.font = '600 ' + (small ? 10 : 11) + 'px ' + th.font;
+    ctx.font = '600 12px ' + th.font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    this.pill(ctx, 'CORE  ' + coreCount + ' / ' + d.coreSize, g.cx, g.cy + g.coreRadius + g.coreDot + 14, CORE_RGB);
-    this.pill(ctx, 'ORBIT  ' + orbitCount + ' / ' + d.orbitSize, g.cx, g.cy - g.orbitRadius - g.radius * 0.03 - g.orbitDot - 13, ORBIT_RGB);
+    this.pill(ctx, 'CORE  ' + coreCount.toLocaleString('en-US') + ' / ' + d.coreSize.toLocaleString('en-US'), g.cx, g.cy + g.coreRadius + g.coreDot + 14, CORE_RGB);
+    this.pill(ctx, 'ORBIT  ' + orbitCount.toLocaleString('en-US') + ' / ' + d.orbitSize.toLocaleString('en-US'), g.cx, g.cy - g.orbitRadius - g.radius * 0.03 - g.orbitDot - 13, ORBIT_RGB);
   };
 
   OrbitView.prototype.pill = function (ctx, text, x, y, rgb) {
     var th = this.theme;
     var width = ctx.measureText(text).width + 16;
-    var height = 18;
+    var height = 20;
     ctx.fillStyle = th.bg;
     ctx.strokeStyle = rgba(rgb, 0.8);
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) {
-      ctx.roundRect(x - width / 2, y - height / 2, width, height, 9);
+      ctx.roundRect(x - width / 2, y - height / 2, width, height, 10);
     } else {
       ctx.rect(x - width / 2, y - height / 2, width, height);
     }
@@ -880,7 +918,7 @@
       var dx = x - this.pointerX;
       var dy = y - this.pointerY;
       var dist = dx * dx + dy * dy;
-      var reach = Math.max(7, this.size[j] + 3);
+      var reach = Math.max(this.pinned ? 18 : 7, this.size[j] + 3);
       if (dist < reach * reach && dist < bestDist) {
         best = j;
         bestDist = dist;
@@ -904,7 +942,7 @@
     var role = d.roles[j];
     var rows = [];
     rows.push(['Role', ROLE_NAMES[role] + (this.rank[j] >= 0 ? ' #' + (this.rank[j] + 1) : '')]);
-    rows.push(['Effective balance', (d.balances[j] || 0).toLocaleString() + ' ETH']);
+    rows.push(['Effective balance', (d.balances[j] || 0).toLocaleString('en-US') + ' ETH']);
     if (role === ROLE_CORE || role === ROLE_ORBIT) {
       rows.push(['Vote', VOTE_NAMES[d.attested[j]] || 'unknown']);
     }
@@ -916,6 +954,10 @@
     for (var r = 0; r < rows.length; r++) {
       html += '<div class="as-tt-row"><span>' + escapeHtml(rows[r][0]) + '</span><span>' + escapeHtml(rows[r][1]) + '</span></div>';
     }
+    if (this.pinned) {
+      html += '<div class="as-tt-actions"><a href="/validator/' + d.indices[j] + '">Open validator <i class="fas fa-chevron-right ms-1"></i></a><button type="button" class="as-tt-close" aria-label="Close"><i class="fas fa-xmark"></i></button></div>';
+    }
+    this.tooltip.classList.toggle('as-tooltip-pinned', this.pinned);
     this.tooltip.innerHTML = html;
     this.tooltip.hidden = false;
     var tw = this.tooltip.offsetWidth;

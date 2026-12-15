@@ -97,12 +97,15 @@ func TestAttestingSetsPageTemplateExecute(t *testing.T) {
 	plain := strings.ReplaceAll(html, `<span class="thousands-separator"></span>`, ",")
 	for _, want := range []string{
 		"prysm-9", "7,168", "missed", `data-epochs="13,12,11"`, `data-src="/validators/attesting_sets/data?epoch=12"`,
-		"Showing 16,384 of 16,808 candidates", "Showing 1 to 2 of 7,168", `href="/validators/attesting_sets?epoch=11&amp;q=prysm"`,
+		"Showing 16,384 of 16,808 candidates", "2,048 ETH", "2,080 ETH", "96 ETH", "2,176 ETH effective", `class="as-cell-balance"`, `class="as-pager"`, "Showing 1 to 2 of 7,168", `href="/validators/attesting_sets?epoch=11&amp;q=prysm"`,
 		`<option value="50" selected>50</option>`, "of 144", `id="as-status"`, "attesting-role-orbit",
 	} {
 		if !strings.Contains(plain, want) {
 			t.Fatalf("attesting sets template missing %q", want)
 		}
+	}
+	if strings.Contains(plain, ".0000 ETH") {
+		t.Fatalf("attesting sets template shows effective balances with decimals")
 	}
 	if strings.Contains(html, `id="as-data"`) {
 		t.Fatalf("attesting sets template still inlines the visual data")

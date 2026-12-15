@@ -443,3 +443,6 @@ a.addr-hl {
 .badge.attesting-role-orbit {
   background-color: #56b4e9;
 }
+.attesting-role-rank .thousands-separator::after {
+  content: ",";
+}

@@ -130,6 +130,7 @@ func GetTemplateFuncs() template.FuncMap {
 		"formatEthFromGweiShort":        FormatETHFromGweiShort,
 		"formatFullEthFromGwei":         FormatFullEthFromGwei,
 		"formatEthAddCommasFromGwei":    FormatETHAddCommasFromGwei,
+		"formatEthWholeFromGwei":        FormatEthWholeFromGwei,
 		"formatBytesAmount":             FormatBytesAmount,
 		"formatAmount":                  FormatAmount,
 		"formatBigAmount":               FormatBigAmount,
