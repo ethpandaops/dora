@@ -26,8 +26,13 @@
           <div class="col-md-10 text-monospace">0x{{ printf "%x" $attestationSlashing.Attestation1BeaconBlockRoot }}</div>
         </div>
         <div class="row border-bottom p-1 mx-0">
+          {{ if $.Block.PQ }}
+          <div class="col-md-2">Signatures:</div>
+          <div class="col-md-10">{{ len $attestationSlashing.Attestation1Indices }} XMSS signatures</div>
+          {{ else }}
           <div class="col-md-2">Signature:</div>
           <div class="col-md-10 text-monospace">0x{{ printf "%x" $attestationSlashing.Attestation1Signature }}</div>
+          {{ end }}
         </div>
         <div class="row border-bottom p-1 mx-0">
           <div class="col-md-2">Source Epoch:</div>
@@ -61,8 +66,13 @@
           <div class="col-md-10 text-monospace">0x{{ printf "%x" $attestationSlashing.Attestation2BeaconBlockRoot }}</div>
         </div>
         <div class="row border-bottom p-1 mx-0">
+          {{ if $.Block.PQ }}
+          <div class="col-md-2">Signatures:</div>
+          <div class="col-md-10">{{ len $attestationSlashing.Attestation2Indices }} XMSS signatures</div>
+          {{ else }}
           <div class="col-md-2">Signature:</div>
           <div class="col-md-10 text-monospace">0x{{ printf "%x" $attestationSlashing.Attestation2Signature }}</div>
+          {{ end }}
         </div>
         <div class="row border-bottom p-1 mx-0">
           <div class="col-md-2">Source Epoch:</div>

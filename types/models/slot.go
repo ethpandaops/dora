@@ -67,6 +67,13 @@ type SlotPagePQData struct {
 	AttestationSignatures uint64 `json:"attestation_signatures"`
 }
 
+// SlotPageXMSSSignature identifies the XMSS signature of one attester of a pq attestation: its
+// leaf index and the first bytes of the signature after it.
+type SlotPageXMSSSignature struct {
+	LeafIndex uint32 `json:"leaf_index"`
+	Prefix    []byte `json:"prefix" ssz-size:"8"`
+}
+
 type SlotPageBlockData struct {
 	BlockRoot                            []byte                  `json:"blockroot" ssz-size:"32"`
 	ParentRoot                           []byte                  `json:"parentroot" ssz-size:"32"`
@@ -271,7 +278,8 @@ type SlotPageAttestation struct {
 
 	PayloadStatus *uint64 `json:"payload_status,omitempty" ssz-type:"optional"`
 
-	Signature []byte `json:"signature" ssz-size:"96"`
+	Signature      []byte                   `json:"signature" ssz-size:"96"`
+	XMSSSignatures []*SlotPageXMSSSignature `json:"xmss_signatures" ssz-max:"131072"`
 
 	BeaconBlockRoot []byte `json:"beaconblockroot" ssz-size:"32"`
 	BeaconBlockSlot uint64 `json:"beaconblockslot"`

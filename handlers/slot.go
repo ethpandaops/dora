@@ -578,6 +578,7 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 	assignmentsLoaded := make(map[phase0.Epoch]bool)
 	dbEpochMap := make(map[phase0.Epoch]*dbtypes.Epoch)
 	dbEpochLoaded := make(map[phase0.Epoch]bool)
+	pqCommitteeValidators := make(map[phase0.Epoch]uint64)
 	assignmentsMap[epoch] = epochStatsValues
 	assignmentsLoaded[epoch] = true
 
@@ -608,7 +609,7 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		if !assignmentsLoaded[attEpoch] { // get epoch duties from cache
 			assignmentsLoaded[attEpoch] = true
 			beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
-			if epochStats := beaconIndexer.GetEpochStats(epoch, nil); epochStats != nil {
+			if epochStats := beaconIndexer.GetEpochStats(attEpoch, nil); epochStats != nil {
 				epochStatsValues := epochStats.GetOrLoadValues(ctx, beaconIndexer, true, false)
 
 				assignmentsMap[attEpoch] = epochStatsValues
@@ -616,7 +617,19 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		}
 
 		if assignmentsMap[attEpoch] != nil {
-			totalActiveValidators = assignmentsMap[attEpoch].ActiveValidators
+			totalActiveValidators = assignmentsMap[attEpoch].CommitteeValidatorCount()
+		} else if specs.IsPqActive(attEpoch) {
+			if _, loaded := pqCommitteeValidators[attEpoch]; !loaded {
+				count := uint64(0)
+				for _, slotCommittees := range services.GlobalBeaconService.GetEpochCommittees(ctx, attEpoch) {
+					for _, committee := range slotCommittees {
+						count += uint64(len(committee))
+					}
+				}
+				pqCommitteeValidators[attEpoch] = count
+			}
+
+			totalActiveValidators = pqCommitteeValidators[attEpoch]
 		} else {
 			if !dbEpochLoaded[attEpoch] {
 				dbEpochLoaded[attEpoch] = true
@@ -650,6 +663,17 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		if att.Version >= spec.DataVersionGloas {
 			payloadStatus := uint64(attData.Index)
 			attPageData.PayloadStatus = &payloadStatus
+		}
+
+		if att.Version == spec.DataVersionPQ {
+			attPageData.XMSSSignatures = make([]*models.SlotPageXMSSSignature, len(att.Signatures))
+			for j := range att.Signatures {
+				signature := &att.Signatures[j]
+				attPageData.XMSSSignatures[j] = &models.SlotPageXMSSSignature{
+					LeafIndex: signature.LeafIndex(),
+					Prefix:    signature[4:12],
+				}
+			}
 		}
 
 		if att.Version >= spec.DataVersionElectra {
