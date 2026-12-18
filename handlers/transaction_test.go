@@ -623,6 +623,22 @@ func TestP256SignatureSplitsIntoRSAndPublicKey(t *testing.T) {
 	}
 }
 
+// 160-bit leanSPHINCS proofs (hegota-devnet-1, lean-sphincs@27c690a4) carry a 40-byte
+// public key followed by a 6,772-byte signature (6,812 bytes total).
+func TestLeanSphincs160SignatureSplitsPublicKey(t *testing.T) {
+	proof := make([]byte, utils.LeanSphincs160ProofLength)
+	proof[0] = 0xaa
+	proof[utils.LeanSphincs160PublicKeyLength-1] = 0xbb
+
+	parts := decodeFrameSignature(txtypes.LeanSphincsVerifier, proof)
+	if len(parts) != 1 || parts[0].Name != "pk" || len(parts[0].Value) != utils.LeanSphincs160PublicKeyLength {
+		t.Fatalf("160-bit leanSPHINCS parts = %+v, want single 40-byte pk", parts)
+	}
+	if parts[0].Value[0] != 0xaa || parts[0].Value[39] != 0xbb {
+		t.Fatalf("160-bit leanSPHINCS pk bytes mismatch: first=%x last=%x", parts[0].Value[0], parts[0].Value[39])
+	}
+}
+
 // Bytes that are not the length the scheme expects are left whole: carving them up would
 // name fields that are not there.
 func TestSignatureOfTheWrongLengthIsNotSplit(t *testing.T) {

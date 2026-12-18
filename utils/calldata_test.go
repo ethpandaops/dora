@@ -7,14 +7,16 @@ import (
 )
 
 func TestShouldSkipSignatureLookupPQSystemContracts(t *testing.T) {
-	valPQAddr := common.HexToAddress("0x0000A087e18201ADFAb5f03b33Cb571F7E158344")
-	bldPQAddr := common.HexToAddress("0x00001d225e8c1148b8f9C412a514727f9808ee20")
+	valPQAddr := common.HexToAddress("0x8874C93c00294137fc7f76089058d1cdf40A8483")
+	bldPQAddr := common.HexToAddress("0xB02e5E352e1aBbD14eBB6968110CAc90270b8483")
+	verPQAddr := common.HexToAddress("0x0435CdB9d078c10dD7bf49838f916C1A260c8483")
 	depositAddr := common.HexToAddress("0x00000000219ab540356cBB839Cbe05303d7705Fa")
 	normalAddr := common.HexToAddress("0x1111111111111111111111111111111111111111")
 
 	sysContracts := map[common.Address]string{
 		valPQAddr:   "Validator PQ Registration (EIP-8483)",
 		bldPQAddr:   "Builder PQ Registration (EIP-8483)",
+		verPQAddr:   "leanXMSS Verifier (EIP-8483)",
 		depositAddr: "Deposit Contract",
 	}
 
@@ -26,6 +28,11 @@ func TestShouldSkipSignatureLookupPQSystemContracts(t *testing.T) {
 	skip, name = ShouldSkipSignatureLookup(bldPQAddr.Bytes(), false, sysContracts)
 	if !skip || name != "Builder PQ Registration (EIP-8483)" {
 		t.Fatalf("builder PQ contract: got (%v, %q), want (true, %q)", skip, name, "Builder PQ Registration (EIP-8483)")
+	}
+
+	skip, name = ShouldSkipSignatureLookup(verPQAddr.Bytes(), false, sysContracts)
+	if !skip || name != "leanXMSS Verifier (EIP-8483)" {
+		t.Fatalf("leanXMSS verifier contract: got (%v, %q), want (true, %q)", skip, name, "leanXMSS Verifier (EIP-8483)")
 	}
 
 	// Deposit contract uses standard ABI selectors and must NOT skip signature lookup.

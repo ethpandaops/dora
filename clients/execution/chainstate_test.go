@@ -9,8 +9,9 @@ import (
 )
 
 func TestPQRegistrationSystemContractDefaultsAndEthConfigOverride(t *testing.T) {
-	wantDefaultVal := common.HexToAddress("0x0000A087e18201ADFAb5f03b33Cb571F7E158344")
-	wantDefaultBld := common.HexToAddress("0x00001d225e8c1148b8f9C412a514727f9808ee20")
+	wantDefaultVal := common.HexToAddress("0x8874C93c00294137fc7f76089058d1cdf40A8483")
+	wantDefaultBld := common.HexToAddress("0xB02e5E352e1aBbD14eBB6968110CAc90270b8483")
+	wantDefaultVer := common.HexToAddress("0x0435CdB9d078c10dD7bf49838f916C1A260c8483")
 
 	cs := newChainState()
 	if got := cs.GetSystemContractAddress(rpc.ValidatorPQRegistrationRequestContract); got != wantDefaultVal {
@@ -18,6 +19,9 @@ func TestPQRegistrationSystemContractDefaultsAndEthConfigOverride(t *testing.T) 
 	}
 	if got := cs.GetSystemContractAddress(rpc.BuilderPQRegistrationRequestContract); got != wantDefaultBld {
 		t.Fatalf("default builder PQ contract = %s, want %s", got.Hex(), wantDefaultBld.Hex())
+	}
+	if got := cs.GetSystemContractAddress(rpc.LeanXMSSVerifierContract); got != wantDefaultVer {
+		t.Fatalf("default leanXMSS verifier contract = %s, want %s", got.Hex(), wantDefaultVer.Hex())
 	}
 
 	// Verify JSON unmarshaling of eth_config systemContracts overrides the defaults.
@@ -28,7 +32,8 @@ func TestPQRegistrationSystemContractDefaultsAndEthConfigOverride(t *testing.T) 
 			"forkId": "0xdeadbeef",
 			"systemContracts": {
 				"VALIDATOR_PQ_REGISTRATION_REQUEST_PREDEPLOY_ADDRESS": "0x0000000000000000000000000000000000008483",
-				"BUILDER_PQ_REGISTRATION_REQUEST_PREDEPLOY_ADDRESS": "0x0000000000000000000000000000000000008484"
+				"BUILDER_PQ_REGISTRATION_REQUEST_PREDEPLOY_ADDRESS": "0x0000000000000000000000000000000000008484",
+				"LEANXMSS_VERIFIER_PREDEPLOY_ADDRESS": "0x0000000000000000000000000000000000008485"
 			}
 		}
 	}`
@@ -42,10 +47,14 @@ func TestPQRegistrationSystemContractDefaultsAndEthConfigOverride(t *testing.T) 
 
 	wantOverrideVal := common.HexToAddress("0x0000000000000000000000000000000000008483")
 	wantOverrideBld := common.HexToAddress("0x0000000000000000000000000000000000008484")
+	wantOverrideVer := common.HexToAddress("0x0000000000000000000000000000000000008485")
 	if got := cs.GetSystemContractAddress(rpc.ValidatorPQRegistrationRequestContract); got != wantOverrideVal {
 		t.Fatalf("overridden validator PQ contract = %s, want %s", got.Hex(), wantOverrideVal.Hex())
 	}
 	if got := cs.GetSystemContractAddress(rpc.BuilderPQRegistrationRequestContract); got != wantOverrideBld {
 		t.Fatalf("overridden builder PQ contract = %s, want %s", got.Hex(), wantOverrideBld.Hex())
+	}
+	if got := cs.GetSystemContractAddress(rpc.LeanXMSSVerifierContract); got != wantOverrideVer {
+		t.Fatalf("overridden leanXMSS verifier contract = %s, want %s", got.Hex(), wantOverrideVer.Hex())
 	}
 }

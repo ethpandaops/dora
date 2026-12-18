@@ -29,7 +29,7 @@ var (
 // Protocol constants for EIP-7976 calldata floor and EIP-8141 frame transactions.
 const (
 	TxBaseGas                 uint64 = 21_000
-	FrameTxBaseGas            uint64 = txtypes.FrameTxIntrinsicCost // 12,000
+	FrameTxBaseGas            uint64 = txtypes.FrameTxIntrinsicCost // tracks spamoor txtypes (9,000 in hegota-devnet-1)
 	FrameTxPerFrameGas        uint64 = txtypes.FrameTxPerFrameCost  // 475
 	CalldataStdZeroByteGas    uint64 = 4
 	CalldataStdNonZeroByteGas uint64 = 16
@@ -37,7 +37,16 @@ const (
 	// EIP-7976 prices every calldata byte alike at 4 tokens * 16 gas = 64 gas/byte
 	// (matching geth core/state_transition.go FloorDataGas and spamoor floorTokens).
 	CalldataEIP7976GasPerByte uint64 = txtypes.StandardTokenCost * txtypes.TotalCostFloorPerToken // 64
+
+	// 160-bit leanSPHINCS proof sizes (hegota-devnet-1, lean-sphincs@27c690a4).
+	LeanSphincs160PublicKeyLength = 40
+	LeanSphincs160SignatureLength = 6772
+	LeanSphincs160ProofLength     = LeanSphincs160PublicKeyLength + LeanSphincs160SignatureLength
 )
+
+// LeanXMSSVerifierAddress is the EIP-8483 standalone leanXMSS proof-of-possession
+// verifier predeploy (hegota-devnet-1, sys-asm@38c6ece0, lean-xmss@627950c6).
+var LeanXMSSVerifierAddress = common.HexToAddress("0x0435CdB9d078c10dD7bf49838f916C1A260c8483")
 
 // CalldataCostBreakdown holds exact byte counts and intrinsic/floor gas costs
 // across pre-Prague, EIP-7623 (Prague), and EIP-7976 (Amsterdam/Bogota).
@@ -81,6 +90,15 @@ func IsP256VerifyAddress(addr []byte) bool {
 		}
 	}
 	return addr[18] == 0x01 && addr[19] == 0x00
+}
+
+// IsLeanXMSSVerifierAddress reports whether addr is the 20-byte EIP-8483 standalone
+// leanXMSS verifier predeploy (0x0435CdB9d078c10dD7bf49838f916C1A260c8483).
+func IsLeanXMSSVerifierAddress(addr []byte) bool {
+	if len(addr) != 20 {
+		return false
+	}
+	return common.BytesToAddress(addr) == LeanXMSSVerifierAddress
 }
 
 // CountCalldataBytes counts zero bytes, non-zero bytes, and EIP-7623 weighted tokens

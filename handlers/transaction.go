@@ -3331,6 +3331,12 @@ func decodeFrameSignature(verifier common.Address, proof []byte) []*models.Trans
 		}
 
 	case txtypes.LeanSphincsVerifier:
+		if len(proof) == utils.LeanSphincs160ProofLength {
+			// 160-bit leanSPHINCS (hegota-devnet-1, lean-sphincs@27c690a4): 40B pk || 6,772B sig.
+			return []*models.TransactionPageDataSignaturePart{
+				part("pk", proof[:utils.LeanSphincs160PublicKeyLength], "public key, PK.seed || PK.root; the signature follows it"),
+			}
+		}
 		if len(proof) != txtypes.LeanSphincsProofLength {
 			return nil
 		}
