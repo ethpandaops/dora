@@ -264,9 +264,9 @@
                 </div>
 
                 <div class="row py-1">
-                  <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Parent Execution Block Hash">Gas Limit:</span></div>
+                  <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Gas Limit">Gas Limit:</span></div>
                   <div class="col-md-10 text-monospace text-break">
-                    {{ .GasLimit }}
+                    {{ formatAddCommas .GasLimit }}
                   </div>
                 </div>
 
@@ -532,7 +532,7 @@
 
                 <div class="row py-1">
                   <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Transactions">Transactions:</span></div>
-                  <div class="col-md-10 text-monospace text-break">{{ $block.TransactionsCount }}</div>
+                  <div class="col-md-10 text-monospace text-break">{{ formatAddCommas $block.TransactionsCount }}</div>
                 </div>
 
                 <div class="row py-1">
