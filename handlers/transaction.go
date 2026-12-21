@@ -3151,12 +3151,44 @@ func buildFrameSignatures(pageData *models.TransactionPageData, frameTx *txtypes
 			continue
 		}
 
+		verifier := frame.ResolvedTarget(frameTx.Sender)
+
+		// EIP-8141 hegota-devnet-1 160-bit leanSPHINCS proof frames carry a variable-length
+		// claim prefix (0x28 || 0x28 || pk[40] || msg[40]) followed by the 6,772-byte signature
+		// alone (no pk prefix inside the proof).
+		if frame.IsProof() && verifier == txtypes.LeanSphincsVerifier &&
+			len(frame.Data) == utils.LeanSphincs160ClaimLength+utils.LeanSphincs160ProofLength &&
+			frame.Data[0] == utils.LeanSphincs160PublicKeyLength &&
+			frame.Data[1] == utils.LeanSphincs160MessageLength {
+			pk := frame.Data[2 : 2+utils.LeanSphincs160PublicKeyLength]
+			msg := frame.Data[2+utils.LeanSphincs160PublicKeyLength : utils.LeanSphincs160ClaimLength]
+			proof := frame.Data[utils.LeanSphincs160ClaimLength:]
+
+			sig := &models.TransactionPageDataSignature{
+				Index:           uint32(i),
+				SchemeName:      frameProofSchemeNames[verifier],
+				Signature:       proof,
+				VerificationGas: frame.Limits.Execution,
+				Role:            "a public key's signature, checked by the protocol; names no account",
+				Parts: []*models.TransactionPageDataSignaturePart{
+					{Name: "pk", Value: pk, Note: "public key, PK.seed || PK.root"},
+				},
+			}
+
+			// A 40-byte zero msg stands for the transaction's 40-byte SHAKE256/320 signature hash.
+			if !bytes.Equal(msg, make([]byte, utils.LeanSphincs160MessageLength)) {
+				sig.Msg = msg
+			}
+
+			signatures = append(signatures, sig)
+
+			continue
+		}
+
 		key, msg, proof, ok := frame.ProofClaim()
 		if !ok {
 			continue
 		}
-
-		verifier := frame.ResolvedTarget(frameTx.Sender)
 
 		// A proof frame is charged its whole execution budget, whatever its verifier
 		// consumes.
@@ -3335,7 +3367,7 @@ func decodeFrameSignature(verifier common.Address, proof []byte) []*models.Trans
 			return nil
 		}
 
-		// The signature after the public key has no fields worth naming.
+		// Legacy devnet-0 layout (before variable-length claims): pk precedes the signature.
 		return []*models.TransactionPageDataSignaturePart{
 			part("pk", proof[:txtypes.LeanSphincsPublicKeyLength], "public key, PK.seed || PK.root; the signature follows it"),
 		}
