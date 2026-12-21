@@ -161,8 +161,8 @@ func TestLeanXMSSVerifierAnd160BitLeanSphincsConstants(t *testing.T) {
 	if IsLeanXMSSVerifierAddress([]byte{0x04, 0x35}) {
 		t.Fatalf("unexpected match for short slice")
 	}
-	if LeanSphincs160PublicKeyLength != 40 || LeanSphincs160SignatureLength != 6772 || LeanSphincs160ProofLength != 6812 {
-		t.Fatalf("unexpected 160-bit leanSPHINCS lengths: pk=%d sig=%d proof=%d",
-			LeanSphincs160PublicKeyLength, LeanSphincs160SignatureLength, LeanSphincs160ProofLength)
+	if LeanSphincs160PublicKeyLength != 40 || LeanSphincs160MessageLength != 40 || LeanSphincs160ClaimLength != 82 || LeanSphincs160SignatureLength != 6772 || LeanSphincs160ProofLength != 6772 {
+		t.Fatalf("unexpected 160-bit leanSPHINCS lengths: pk=%d msg=%d claim=%d sig=%d proof=%d",
+			LeanSphincs160PublicKeyLength, LeanSphincs160MessageLength, LeanSphincs160ClaimLength, LeanSphincs160SignatureLength, LeanSphincs160ProofLength)
 	}
 }

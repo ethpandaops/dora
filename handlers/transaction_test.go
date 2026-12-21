@@ -623,19 +623,56 @@ func TestP256SignatureSplitsIntoRSAndPublicKey(t *testing.T) {
 	}
 }
 
-// 160-bit leanSPHINCS proofs (hegota-devnet-1, lean-sphincs@27c690a4) carry a 40-byte
-// public key followed by a 6,772-byte signature (6,812 bytes total).
-func TestLeanSphincs160SignatureSplitsPublicKey(t *testing.T) {
-	proof := make([]byte, utils.LeanSphincs160ProofLength)
-	proof[0] = 0xaa
-	proof[utils.LeanSphincs160PublicKeyLength-1] = 0xbb
+// 160-bit leanSPHINCS proof frames (hegota-devnet-1, EIPs#12932, lean-sphincs@27c690a4)
+// carry an 82-byte variable-length claim (0x28 || 0x28 || pk[40] || msg[40]) followed by
+// the 6,772-byte signature alone (6,854 bytes total).
+func TestBuildFrameSignaturesLeanSphincs160(t *testing.T) {
+	verifier := txtypes.LeanSphincsVerifier
+	sender := common.HexToAddress("0x1111111111111111111111111111111111111111")
 
-	parts := decodeFrameSignature(txtypes.LeanSphincsVerifier, proof)
-	if len(parts) != 1 || parts[0].Name != "pk" || len(parts[0].Value) != utils.LeanSphincs160PublicKeyLength {
-		t.Fatalf("160-bit leanSPHINCS parts = %+v, want single 40-byte pk", parts)
+	data := make([]byte, utils.LeanSphincs160ClaimLength+utils.LeanSphincs160ProofLength)
+	data[0] = utils.LeanSphincs160PublicKeyLength
+	data[1] = utils.LeanSphincs160MessageLength
+	data[2] = 0xaa
+	data[2+utils.LeanSphincs160PublicKeyLength-1] = 0xbb
+	// Leave msg[40] as zeros (canonical 40-byte SHAKE256/320 sighash sentinel).
+	data[utils.LeanSphincs160ClaimLength] = 0xcc
+	data[len(data)-1] = 0xdd
+
+	frameTx := &txtypes.FrameTx{
+		Sender: sender,
+		Frames: []*txtypes.Frame{
+			{
+				Mode:   txtypes.FrameModeProof,
+				Target: &verifier,
+				Limits: txtypes.FrameLimits{Execution: 23_600},
+				Data:   data,
+			},
+		},
 	}
-	if parts[0].Value[0] != 0xaa || parts[0].Value[39] != 0xbb {
-		t.Fatalf("160-bit leanSPHINCS pk bytes mismatch: first=%x last=%x", parts[0].Value[0], parts[0].Value[39])
+
+	pageData := &models.TransactionPageData{}
+	buildFrameSignatures(pageData, frameTx)
+
+	if len(pageData.Signatures) != 1 {
+		t.Fatalf("signatures = %d, want 1", len(pageData.Signatures))
+	}
+
+	sig := pageData.Signatures[0]
+	if sig.SchemeName != "leanSPHINCS" {
+		t.Fatalf("scheme = %q, want leanSPHINCS", sig.SchemeName)
+	}
+	if len(sig.Signature) != utils.LeanSphincs160ProofLength || sig.Signature[0] != 0xcc || sig.Signature[len(sig.Signature)-1] != 0xdd {
+		t.Fatalf("signature len=%d first=%x last=%x, want 6772 cc..dd", len(sig.Signature), sig.Signature[0], sig.Signature[len(sig.Signature)-1])
+	}
+	if len(sig.Msg) != 0 {
+		t.Fatalf("zero 40-byte msg sentinel should leave Msg empty, got %d bytes", len(sig.Msg))
+	}
+	if len(sig.Parts) != 1 || sig.Parts[0].Name != "pk" || len(sig.Parts[0].Value) != utils.LeanSphincs160PublicKeyLength {
+		t.Fatalf("parts = %+v, want single 40-byte pk", sig.Parts)
+	}
+	if sig.Parts[0].Value[0] != 0xaa || sig.Parts[0].Value[39] != 0xbb {
+		t.Fatalf("pk bytes mismatch: first=%x last=%x", sig.Parts[0].Value[0], sig.Parts[0].Value[39])
 	}
 }
 

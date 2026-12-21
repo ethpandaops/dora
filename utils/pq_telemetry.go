@@ -38,10 +38,14 @@ const (
 	// (matching geth core/state_transition.go FloorDataGas and spamoor floorTokens).
 	CalldataEIP7976GasPerByte uint64 = txtypes.StandardTokenCost * txtypes.TotalCostFloorPerToken // 64
 
-	// 160-bit leanSPHINCS proof sizes (hegota-devnet-1, lean-sphincs@27c690a4).
+	// 160-bit leanSPHINCS claim and proof sizes (hegota-devnet-1, EIPs#12932, lean-sphincs@27c690a4).
+	// The 40-byte public key (PK.seed || PK.root) and 40-byte message sit in the 82-byte
+	// variable-length claim prefix (0x28 || 0x28 || pk || msg); the proof is the 6,772-byte signature alone.
 	LeanSphincs160PublicKeyLength = 40
+	LeanSphincs160MessageLength   = 40
+	LeanSphincs160ClaimLength     = 2 + LeanSphincs160PublicKeyLength + LeanSphincs160MessageLength // 82
 	LeanSphincs160SignatureLength = 6772
-	LeanSphincs160ProofLength     = LeanSphincs160PublicKeyLength + LeanSphincs160SignatureLength
+	LeanSphincs160ProofLength     = LeanSphincs160SignatureLength
 )
 
 // LeanXMSSVerifierAddress is the EIP-8483 standalone leanXMSS proof-of-possession

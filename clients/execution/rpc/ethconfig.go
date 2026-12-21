@@ -15,7 +15,7 @@ const (
 	BuilderExitRequestContract             = "BUILDER_EXIT_CONTRACT_ADDRESS"
 	ValidatorPQRegistrationRequestContract = "VALIDATOR_PQ_REGISTRATION_REQUEST_PREDEPLOY_ADDRESS"
 	BuilderPQRegistrationRequestContract   = "BUILDER_PQ_REGISTRATION_REQUEST_PREDEPLOY_ADDRESS"
-	LeanXMSSVerifierContract               = "LEANXMSS_VERIFIER_PREDEPLOY_ADDRESS"
+	LeanXMSSVerifierContract               = "LEANXMSS_VERIFIER_ADDRESS"
 	BeaconRootsContract                    = "BEACON_ROOTS_ADDRESS"
 	HistoryStorageContract                 = "HISTORY_STORAGE_ADDRESS"
 )
