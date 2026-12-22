@@ -216,7 +216,7 @@ func APIValidatorsV1(w http.ResponseWriter, r *http.Request) {
 			PublicKey:         types.ValidatorKey(validator.Validator).String(),
 			Balance:           uint64(validator.Balance),
 			EffectiveBalance:  uint64(validator.Validator.EffectiveBalance),
-			WithdrawalCreds:   fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials),
+			WithdrawalCreds:   fmt.Sprintf("0x%x", types.ValidatorCredentials(validator.Validator)),
 			Slashed:           validator.Validator.Slashed,
 			WithdrawableEpoch: uint64(validator.Validator.WithdrawableEpoch),
 		}
@@ -257,8 +257,8 @@ func APIValidatorsV1(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Set withdrawal address if available
-		if validator.Validator.WithdrawalCredentials[0] == 0x01 || validator.Validator.WithdrawalCredentials[0] == 0x02 {
-			validatorInfo.WithdrawalAddress = fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials[12:])
+		if types.ValidatorCredType(validator.Validator) != types.CredTypeBLS {
+			validatorInfo.WithdrawalAddress = fmt.Sprintf("0x%x", types.ValidatorCredentials(validator.Validator)[12:])
 		}
 
 		validators = append(validators, validatorInfo)

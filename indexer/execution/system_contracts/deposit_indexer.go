@@ -195,8 +195,8 @@ func (ci *DepositIndexer) persistDepositTxs(tx *sqlx.Tx, requests []*dbtypes.Dep
 
 // checkDepositValidity checks if a deposit transaction has a valid signature
 func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, parentTxs []*dbtypes.DepositTx, forkId uint64) {
-	// a pq deposit carries no signature
-	if chainState := ds.indexerCtx.ChainState; chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+	// an Izar deposit carries no signature
+	if chainState := ds.indexerCtx.ChainState; chainState.GetSpecs().IsIzarActive(chainState.CurrentEpoch()) {
 		depositTx.ValidSignature = 1
 		return
 	}
@@ -211,7 +211,7 @@ func (ds *DepositIndexer) checkDepositValidity(depositTx *dbtypes.DepositTx, par
 	}
 
 	if !isTopUp {
-		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByDepositPubkey(dtypes.PubKey(depositTx.PublicKey))
+		validator, isFound := ds.indexerCtx.BeaconIndexer.GetValidatorIndexByDepositPubkey(dtypes.PubKey(depositTx.PublicKey), depositTx.WithdrawalCredentials)
 		if isFound {
 			validator := ds.indexerCtx.BeaconIndexer.GetValidatorByIndex(validator, nil)
 			if validator != nil && validator.ActivationEpoch == 0 {

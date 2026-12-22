@@ -96,6 +96,8 @@ func processRewardsAndPenalties(s *stateAccessor) error {
 		}
 	}
 
+	flagWeights := s.participationFlagWeights()
+
 	for i, v := range s.Validators {
 		// is_eligible_validator: active in previous epoch OR (slashed and not yet withdrawable)
 		if !isActiveValidator(v, previousEpoch) && !(v.Slashed && previousEpoch+1 < v.WithdrawableEpoch) {
@@ -110,7 +112,7 @@ func processRewardsAndPenalties(s *stateAccessor) error {
 		}
 
 		for fi := 0; fi < ParticipationFlagCount; fi++ {
-			weight := ParticipationFlagWeights[fi]
+			weight := flagWeights[fi]
 
 			if !v.Slashed && hasFlag(flags, fi) {
 				if !isInactivityLeak {

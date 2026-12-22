@@ -17,8 +17,8 @@ import (
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -393,6 +393,8 @@ func (cache *validatorCache) checkValidatorEqual(validator1 *all.Validator, vali
 	return bytes.Equal(validator1.PublicKey[:], validator2.PublicKey[:]) &&
 		validator1.VRFRoot == validator2.VRFRoot &&
 		bytes.Equal(validator1.WithdrawalCredentials, validator2.WithdrawalCredentials) &&
+		validator1.ExecutionAddress == validator2.ExecutionAddress &&
+		validator1.MaxEffectiveBalance == validator2.MaxEffectiveBalance &&
 		validator1.EffectiveBalance == validator2.EffectiveBalance &&
 		validator1.Slashed == validator2.Slashed &&
 		validator1.ActivationEligibilityEpoch == validator2.ActivationEligibilityEpoch &&
@@ -417,11 +419,11 @@ func GetValidatorStatusFlags(validator *all.Validator) uint16 {
 	if validator.Slashed {
 		flags |= ValidatorStatusSlashed
 	}
-	if validator.WithdrawalCredentials[0] == 0x01 || validator.WithdrawalCredentials[0] == 0x02 {
+	switch types.ValidatorCredType(validator) {
+	case types.CredTypeExecution:
 		flags |= ValidatorStatusHasAddress
-	}
-	if validator.WithdrawalCredentials[0] == 0x02 {
-		flags |= ValidatorStatusCompounding
+	case types.CredTypeCompounding:
+		flags |= ValidatorStatusHasAddress | ValidatorStatusCompounding
 	}
 	return flags
 }
@@ -716,8 +718,18 @@ func UnwrapDbValidator(dbValidator *dbtypes.Validator) *all.Validator {
 	}
 
 	if pubkey.IsXMSS() {
-		validator.Version = spec.DataVersionPQ
+		validator.Version = spec.DataVersionIzar
 		copy(validator.VRFRoot[:], dbValidator.VrfRoot)
+
+		// Izar validators carry an execution address instead of withdrawal credentials
+		if len(dbValidator.WithdrawalCredentials) == 32 {
+			copy(validator.ExecutionAddress[:], dbValidator.WithdrawalCredentials[12:])
+		}
+		validator.WithdrawalCredentials = nil
+
+		if dbValidator.MaxEffectiveBalance != nil {
+			validator.MaxEffectiveBalance = phase0.Gwei(*dbValidator.MaxEffectiveBalance)
+		}
 	}
 
 	return validator
@@ -799,10 +811,14 @@ func calculateValidatorChecksum(v *all.Validator) uint64 {
 	// Create a byte slice containing all validator fields
 	data := make([]byte, 0)
 	data = append(data, v.PublicKey[:]...)
-	if v.VRFRoot != (pq.VRFRoot{}) {
+	if v.VRFRoot != (izar.VRFRoot{}) {
 		data = append(data, v.VRFRoot[:]...)
 	}
 	data = append(data, v.WithdrawalCredentials[:]...)
+	if v.Version == spec.DataVersionIzar {
+		data = append(data, v.ExecutionAddress[:]...)
+		data = append(data, uint64ToBytes(uint64(v.MaxEffectiveBalance))...)
+	}
 	data = append(data, uint64ToBytes(uint64(v.EffectiveBalance))...)
 	if v.Slashed {
 		data = append(data, 1)
@@ -972,17 +988,19 @@ func (cache *validatorCache) persistValidators(tx *sqlx.Tx) (bool, error) {
 		dbVal := &dbtypes.Validator{
 			ValidatorIndex:             uint64(index),
 			Pubkey:                     pubkey[:],
-			WithdrawalCredentials:      entry.finalValidator.WithdrawalCredentials[:],
+			WithdrawalCredentials:      types.ValidatorCredentials(entry.finalValidator),
 			EffectiveBalance:           uint64(entry.finalValidator.EffectiveBalance),
 			Slashed:                    entry.finalValidator.Slashed,
 			ActivationEligibilityEpoch: db.ConvertUint64ToInt64(uint64(entry.finalValidator.ActivationEligibilityEpoch)),
 			ActivationEpoch:            db.ConvertUint64ToInt64(uint64(entry.finalValidator.ActivationEpoch)),
 			ExitEpoch:                  db.ConvertUint64ToInt64(uint64(entry.finalValidator.ExitEpoch)),
 			WithdrawableEpoch:          db.ConvertUint64ToInt64(uint64(entry.finalValidator.WithdrawableEpoch)),
-			CredType:                   withdrawalCredType(entry.finalValidator.WithdrawalCredentials),
+			CredType:                   types.ValidatorCredType(entry.finalValidator),
 		}
 		if pubkey.IsXMSS() {
 			dbVal.VrfRoot = entry.finalValidator.VRFRoot[:]
+			maxEffectiveBalance := int64(entry.finalValidator.MaxEffectiveBalance)
+			dbVal.MaxEffectiveBalance = &maxEffectiveBalance
 		}
 
 		batch = append(batch, dbVal)

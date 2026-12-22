@@ -439,7 +439,7 @@ func UnwrapDbBuilder(dbBuilder *dbtypes.Builder) *all.Builder {
 	pubkey := types.PubKey(dbBuilder.Pubkey)
 	builder.PublicKey = pubkey.StateKey()
 	if pubkey.IsXMSS() {
-		builder.Version = spec.DataVersionPQ
+		builder.Version = spec.DataVersionIzar
 	}
 
 	copy(builder.ExecutionAddress[:], dbBuilder.ExecutionAddress)

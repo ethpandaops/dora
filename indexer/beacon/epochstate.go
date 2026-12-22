@@ -15,6 +15,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -47,8 +48,8 @@ type epochState struct {
 	pendingConsolidations     []*electra.PendingConsolidation
 	proposerLookahead         []phase0.ValidatorIndex
 	latestExecutionHash       phase0.Hash32
-	validatorPQRegistrations  map[phase0.ValidatorIndex][72]byte
-	builderPQRegistrations    map[phase0.BLSPubKey][36]byte
+	validatorPQRegistrations  map[phase0.ValidatorIndex]heze.ValidatorPQRegistration
+	builderPQRegistrations    map[phase0.BLSPubKey]heze.BuilderPQRegistration
 }
 
 // newEpochState creates a new epochState instance with the root of the state to be loaded.
@@ -256,7 +257,10 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 			}
 			stateEpoch := chainState.EpochOfSlot(state.Slot)
 			projectedValidators, projectedBalances := cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
-				pq:                         state.Version == spec.DataVersionPQ,
+				izar: state.Version == spec.DataVersionIzar,
+				sweepThreshold: func(withdrawalCredentials []byte) phase0.Gwei {
+					return statetransition.DepositSweepThreshold(specs, withdrawalCredentials)
+				},
 				genesisForkVersion:         specs.GenesisForkVersion,
 				currentEpoch:               stateEpoch,
 				depositBalanceToConsume:    state.DepositBalanceToConsume,
@@ -340,19 +344,19 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 
 	if state.Version >= spec.DataVersionHeze {
 		if len(state.ValidatorPQRegistrations) > 0 {
-			valRegs := make(map[phase0.ValidatorIndex][72]byte, len(state.ValidatorPQRegistrations))
+			valRegs := make(map[phase0.ValidatorIndex]heze.ValidatorPQRegistration, len(state.ValidatorPQRegistrations))
 			for _, reg := range state.ValidatorPQRegistrations {
 				if reg != nil {
-					valRegs[reg.ValidatorIndex] = reg.PQData
+					valRegs[reg.ValidatorIndex] = *reg
 				}
 			}
 			s.validatorPQRegistrations = valRegs
 		}
 		if len(state.BuilderPQRegistrations) > 0 {
-			bldRegs := make(map[phase0.BLSPubKey][36]byte, len(state.BuilderPQRegistrations))
+			bldRegs := make(map[phase0.BLSPubKey]heze.BuilderPQRegistration, len(state.BuilderPQRegistrations))
 			for _, reg := range state.BuilderPQRegistrations {
 				if reg != nil {
-					bldRegs[reg.BuilderPubkey] = reg.PQData
+					bldRegs[reg.BuilderPubkey] = *reg
 				}
 			}
 			s.builderPQRegistrations = bldRegs

@@ -251,7 +251,7 @@ func buildFilteredIncludedDepositsPageData(ctx context.Context, pageIdx uint64, 
 		}
 
 		// Add validator status
-		owner := resolveDepositPubkeyOwner(types.PubKey(deposit.PublicKey()))
+		owner := resolveDepositPubkeyOwner(types.PubKey(deposit.PublicKey()), deposit.WithdrawalCredentials())
 		switch {
 		case owner.Validator != nil:
 			depositData.ValidatorExists = true

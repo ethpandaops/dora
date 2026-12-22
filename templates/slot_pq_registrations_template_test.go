@@ -128,6 +128,11 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 			"_svg/timeline.html",
 		)
 		base := func(pqData []byte) *models.ValidatorPageData {
+			var registration *models.ValidatorPagePQRegistration
+			if pqData != nil {
+				registration = &models.ValidatorPagePQRegistration{PQData: pqData, Slot: 12}
+			}
+
 			return &models.ValidatorPageData{
 				CurrentEpoch:     10,
 				Index:            42,
@@ -137,12 +142,12 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 				EffectiveBalance: 32_000_000_000,
 				State:            "Active",
 				TabView:          "blocks",
-				PQData:           pqData,
+				PQRegistration:   registration,
 			}
 		}
 
 		var withPQ bytes.Buffer
-		pq := append([]byte{0xde, 0xad}, make([]byte, 70)...)
+		pq := append([]byte{0xde, 0xad}, make([]byte, 78)...)
 		if err := tmpl.ExecuteTemplate(&withPQ, "page", base(pq)); err != nil {
 			t.Fatalf("execute validator page with PQ: %v", err)
 		}
@@ -184,7 +189,7 @@ func TestModifiedTemplatesExecute(t *testing.T) {
 		}
 
 		var withPQ bytes.Buffer
-		pq := append([]byte{0xbe, 0xef}, make([]byte, 34)...)
+		pq := append([]byte{0xbe, 0xef}, make([]byte, 38)...)
 		if err := tmpl.ExecuteTemplate(&withPQ, "page", base(pq)); err != nil {
 			t.Fatalf("execute builder page with PQ: %v", err)
 		}

@@ -12,11 +12,12 @@ import (
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
 	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
 	"github.com/ethpandaops/dora/utils"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 type stateSimulator struct {
@@ -558,17 +559,8 @@ func (sim *stateSimulator) getValidator(index phase0.ValidatorIndex) *all.Valida
 	var validator *all.Validator
 
 	if sim.validatorSet != nil && len(sim.validatorSet) > int(index) {
-		valdata := sim.validatorSet[index]
-		validator = &all.Validator{
-			PublicKey:                  valdata.PublicKey,
-			WithdrawalCredentials:      valdata.WithdrawalCredentials,
-			EffectiveBalance:           valdata.EffectiveBalance,
-			Slashed:                    valdata.Slashed,
-			ActivationEligibilityEpoch: valdata.ActivationEligibilityEpoch,
-			ActivationEpoch:            valdata.ActivationEpoch,
-			ExitEpoch:                  valdata.ExitEpoch,
-			WithdrawableEpoch:          valdata.WithdrawableEpoch,
-		}
+		valdata := *sim.validatorSet[index]
+		validator = &valdata
 	} else {
 		validator = sim.indexer.validatorCache.getValidatorByIndexAndRoot(index, sim.prevState.epochRoot)
 	}
@@ -604,17 +596,23 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 		return dbtypes.ConsolidationRequestResultTgtNotFound
 	}
 
-	srcWithdrawalCreds := srcValidator.WithdrawalCredentials
-	if srcWithdrawalCreds[0] == 0x00 {
+	// Izar validators have an execution address instead of withdrawal credentials
+	isIzar := srcValidator.Version == spec.DataVersionIzar
+
+	if isIzar && srcValidator == tgtValidator {
+		return dbtypes.ConsolidationRequestResultSameValidator
+	}
+
+	srcAddress, srcHasAddress := types.ValidatorWithdrawalAddress(srcValidator)
+	if !srcHasAddress {
 		return dbtypes.ConsolidationRequestResultSrcInvalidCredentials
 	}
 
-	if !bytes.Equal(srcWithdrawalCreds[12:], consolidation.SourceAddress[:]) {
+	if !bytes.Equal(srcAddress, consolidation.SourceAddress[:]) {
 		return dbtypes.ConsolidationRequestResultSrcInvalidSender
 	}
 
-	tgtWithdrawalCreds := tgtValidator.WithdrawalCredentials
-	if tgtWithdrawalCreds[0] == 0x00 {
+	if !isIzar && types.ValidatorCredType(tgtValidator) == types.CredTypeBLS {
 		return dbtypes.ConsolidationRequestResultTgtInvalidCredentials
 	}
 
@@ -633,7 +631,7 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 		return dbtypes.ConsolidationRequestResultQueueFull
 	}
 
-	if tgtValidator.WithdrawalCredentials[0] != 0x02 {
+	if !isIzar && tgtValidator.WithdrawalCredentials[0] != 0x02 {
 		return dbtypes.ConsolidationRequestResultTgtNotCompounding
 	}
 
@@ -696,12 +694,12 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultValidatorNotFound
 	}
 
-	srcWithdrawalCreds := validator.WithdrawalCredentials
-	if srcWithdrawalCreds[0] == 0x00 {
+	srcAddress, srcHasAddress := types.ValidatorWithdrawalAddress(validator)
+	if !srcHasAddress {
 		return dbtypes.WithdrawalRequestResultValidatorInvalidCredentials
 	}
 
-	if !bytes.Equal(srcWithdrawalCreds[12:], withdrawal.SourceAddress[:]) {
+	if !bytes.Equal(srcAddress, withdrawal.SourceAddress[:]) {
 		return dbtypes.WithdrawalRequestResultValidatorInvalidSender
 	}
 
@@ -730,7 +728,7 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultSuccess
 	}
 
-	if validator.WithdrawalCredentials[0] != 0x02 {
+	if types.ValidatorCredType(validator) != types.CredTypeCompounding {
 		return dbtypes.WithdrawalRequestResultValidatorNotCompounding
 	}
 
@@ -931,9 +929,9 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 	return results
 }
 
-// applyVoluntaryExitRequest mirrors process_voluntary_exit_request (pq) as far as later
+// applyVoluntaryExitRequest mirrors process_voluntary_exit_request (Izar) as far as later
 // requests depend on it: an accepted exit marks the validator as exiting.
-func (sim *stateSimulator) applyVoluntaryExitRequest(exit *pq.VoluntaryExitRequest) {
+func (sim *stateSimulator) applyVoluntaryExitRequest(exit *izar.VoluntaryExitRequest) {
 	index, found := sim.indexer.pubkeyCache.Get(types.PubKey(exit.PublicKey.DepositPubKey()))
 	if !found {
 		return
@@ -974,12 +972,12 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		sim.prevState.registeredBuilders = make(map[types.PubKey]bool)
 	}
 
-	// pq builder deposits carry no signature, and a legacy BLS key maps to a derived key
+	// Izar builder deposits carry no signature, and a legacy BLS key maps to a derived key
 	chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
-	isPQ := chainSpec.IsPqActive(sim.epochStats.epoch)
+	isIzar := chainSpec.IsIzarActive(sim.epochStats.epoch)
 	builderKey := func(deposit *gloas.BuilderDepositRequest) types.PubKey {
-		if isPQ {
-			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey))
+		if isIzar {
+			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials))
 		}
 
 		return types.PubKey(deposit.Pubkey)
@@ -1000,7 +998,7 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 			continue
 		}
 
-		if isPQ {
+		if isIzar {
 			sigValid[i] = true
 			continue
 		}

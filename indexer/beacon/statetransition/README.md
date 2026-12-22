@@ -1,10 +1,10 @@
 # statetransition
 
-[![spec vectors v1.7.0-beta.6](https://img.shields.io/github/actions/workflow/status/ethpandaops/dora/test-spec-vectors.yml?branch=master&event=push&label=spec%20vectors%20v1.7.0-beta.6)](https://github.com/ethpandaops/dora/actions/workflows/test-spec-vectors.yml?query=branch%3Amaster+event%3Apush)
+[![spec vectors v1.7.0](https://img.shields.io/github/actions/workflow/status/ethpandaops/dora/test-spec-vectors.yml?branch=master&event=push&label=spec%20vectors%20v1.7.0)](https://github.com/ethpandaops/dora/actions/workflows/test-spec-vectors.yml?query=branch%3Amaster+event%3Apush)
 [![spec vectors, newest release](https://img.shields.io/github/actions/workflow/status/ethpandaops/dora/test-spec-vectors.yml?branch=master&event=schedule&label=spec%20vectors%2C%20newest%20release)](https://github.com/ethpandaops/dora/actions/workflows/test-spec-vectors.yml?query=branch%3Amaster+event%3Aschedule)
 [![newest spec release](https://img.shields.io/github/v/release/ethereum/consensus-specs?include_prereleases&label=newest%20spec%20release)](https://github.com/ethereum/consensus-specs/releases)
 
-The beacon chain state transition for Fulu, Gloas and Heze states, as the
+The beacon chain state transition for Fulu, Gloas, Heze and Izar states, as the
 [consensus specs](https://github.com/ethereum/consensus-specs) define it:
 `process_slots`, `process_epoch`, `process_block` and the `upgrade_to_*`
 fork upgrades, applied in place to a `all.BeaconState`.
@@ -15,7 +15,7 @@ the values Dora needs from them are read from the states the node serves.
 
 ## Spec version
 
-The package implements consensus-specs **v1.7.0-beta.6**. The release is
+The package implements consensus-specs **v1.7.0**. The release is
 recorded in `SpecVersion` (statetransition.go), which the spec vector workflow
 and `.github/scripts/fetch-spec-tests.sh pinned` read.
 
@@ -36,6 +36,10 @@ therefore skipped, not run.
 Pre-Fulu forks are not implemented, so neither are their upgrades: the only
 fork upgrades are `upgrade_to_gloas` and `upgrade_to_heze`.
 
+Izar is implemented for chains that start with it at genesis: `upgrade_to_izar`
+is missing, and the release ships no Izar vectors, so its rules are covered by
+unit tests only.
+
 ## Spec vectors
 
 `spectests_test.go` replays the reference vectors of a release through the
@@ -47,9 +51,9 @@ the suites that are not state transition tests.
 ```sh
 .github/scripts/fetch-spec-tests.sh                 # pinned release, minimal preset
 .github/scripts/fetch-spec-tests.sh latest mainnet  # newest release, mainnet preset
-.github/scripts/fetch-spec-tests.sh v1.7.0-beta.6 minimal mainnet
+.github/scripts/fetch-spec-tests.sh v1.7.0 minimal mainnet
 
-SPEC_TESTS_DIR=$PWD/.spec-tests/v1.7.0-beta.6 \
+SPEC_TESTS_DIR=$PWD/.spec-tests/v1.7.0 \
     go test ./indexer/beacon/statetransition/ -run TestSpecVectors -v
 ```
 

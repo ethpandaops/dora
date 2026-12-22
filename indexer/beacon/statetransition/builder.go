@@ -106,7 +106,7 @@ func processPtcWindow(s *stateAccessor) {
 
 // computePtc computes the PTC (Payload Timeliness Committee) for a given slot.
 // Concatenates all beacon committees for the slot, then uses balance-weighted
-// selection (without shuffling) to pick PTC_SIZE members (PTC_SIZE_PQ from pq on).
+// selection (without shuffling) to pick PTC_SIZE members (PTC_SIZE_IZAR from Izar on).
 // New in Gloas: https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-compute_ptc
 func computePtc(s *stateAccessor, slot phase0.Slot) []phase0.ValidatorIndex {
 	epoch := phase0.Epoch(uint64(slot) / s.specs.SlotsPerEpoch)
@@ -158,10 +158,7 @@ func computeBalanceWeightedSelection(s *stateAccessor, indices []phase0.Validato
 		return nil
 	}
 
-	maxEB := uint64(s.specs.MaxEffectiveBalanceElectra)
-	if maxEB == 0 {
-		maxEB = uint64(s.specs.MaxEffectiveBalance)
-	}
+	maxEB := s.maxSelectionBalance()
 
 	// Pre-compute effective balances for the candidate indices
 	effectiveBalances := make([]uint64, total)

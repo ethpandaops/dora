@@ -128,6 +128,8 @@ github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c h1:m8eOVv9VFtF
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c/go.mod h1:my+mlolmidi2VzoaGhchtcxDVbp1ZNVQJtnkk3oe6+M=
 github.com/ethpandaops/go-eth2-client v0.1.14 h1:ubOE+QyPXE5PfZHv4vNvLHVcUU3XxWFQZ1HwyVdKE2k=
 github.com/ethpandaops/go-eth2-client v0.1.14/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
+github.com/ethpandaops/go-eth2-client v0.1.15 h1:OfYnAhla7qlX0V/SrmX1uL1DrpqWIGWgy2WGHb2EqQU=
+github.com/ethpandaops/go-eth2-client v0.1.15/go.mod h1:dySpjP7mJmCPROZDh9YG3weyFioPBBjFtSxfLRa5A9M=
 github.com/ethpandaops/spamoor v1.2.6 h1:eTfQ6leJsKx6VhUJJRJFOoi5kBb+6ElxSZAZmuo6lqs=
 github.com/ethpandaops/spamoor v1.2.6/go.mod h1:DoQtclNZ2ooSx6MSQW3iG/X3NCMe4X98CaI3vwkXy74=
 github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8 h1:YfAXAt5fQcEnzPccCfByhXY2Vy9FlGrOp+NxGLx3QNY=

@@ -99,10 +99,7 @@ func computeProposerIndex(s *stateAccessor, activeIndices []phase0.ValidatorInde
 	seed := hash256(buf[:])
 
 	indexCount := uint64(len(activeIndices))
-	maxEB := uint64(s.specs.MaxEffectiveBalanceElectra)
-	if maxEB == 0 {
-		maxEB = uint64(s.specs.MaxEffectiveBalance)
-	}
+	maxEB := s.maxSelectionBalance()
 
 	// Electra: 16-bit random values (MAX_RANDOM_VALUE = 2^16 - 1)
 	const maxRandomValue = 65535

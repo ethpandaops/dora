@@ -146,6 +146,7 @@
           <div class="col-md-10 text-monospace text-break">
             0x{{ printf "%x" .PQData }}
             <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PQData }}"></i>
+            <div class="text-muted font-sans-serif">Registered in <a href="/slot/{{ .PQSlot }}">slot {{ .PQSlot }}</a></div>
           </div>
         </div>
         {{ end }}

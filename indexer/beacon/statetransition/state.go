@@ -8,9 +8,10 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 	"golang.org/x/crypto/sha3"
 )
@@ -222,7 +223,11 @@ func (s *stateAccessor) getTotalActiveBalance() phase0.Gwei {
 
 // getMaxEffectiveBalance returns the max effective balance for a validator (Electra+).
 // Modified in Electra: https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-get_max_effective_balance
+// Izar validators carry their own max effective balance (EIP-8148).
 func (s *stateAccessor) getMaxEffectiveBalance(v *all.Validator) phase0.Gwei {
+	if s.isIzar() {
+		return v.MaxEffectiveBalance
+	}
 	if hasCompoundingWithdrawalCredential(v) {
 		return phase0.Gwei(s.specs.MaxEffectiveBalanceElectra)
 	}
@@ -240,6 +245,42 @@ func hasExecutionWithdrawalCredential(v *all.Validator) bool {
 		return false
 	}
 	return v.WithdrawalCredentials[0] == 0x01 || v.WithdrawalCredentials[0] == 0x02
+}
+
+// hasExecutionAddress reports whether withdrawals of a validator have a destination.
+func (s *stateAccessor) hasExecutionAddress(v *all.Validator) bool {
+	if s.isIzar() {
+		return v.ExecutionAddress != (bellatrix.ExecutionAddress{})
+	}
+
+	return hasExecutionWithdrawalCredential(v)
+}
+
+// executionAddress returns the address withdrawals of a validator go to.
+func (s *stateAccessor) executionAddress(v *all.Validator) bellatrix.ExecutionAddress {
+	if s.isIzar() {
+		return v.ExecutionAddress
+	}
+
+	var addr bellatrix.ExecutionAddress
+	if len(v.WithdrawalCredentials) >= 32 {
+		copy(addr[:], v.WithdrawalCredentials[12:32])
+	}
+
+	return addr
+}
+
+// maxSelectionBalance returns the effective balance that is always selected in
+// compute_balance_weighted_selection.
+func (s *stateAccessor) maxSelectionBalance() uint64 {
+	if s.isIzar() {
+		return s.specs.MaxEffectiveBalanceIzar
+	}
+	if s.specs.MaxEffectiveBalanceElectra > 0 {
+		return s.specs.MaxEffectiveBalanceElectra
+	}
+
+	return s.specs.MaxEffectiveBalance
 }
 
 // isEligibleForActivationQueue checks if a validator is eligible to be added to activation queue.
@@ -298,6 +339,27 @@ var ParticipationFlagWeights = [ParticipationFlagCount]uint64{
 	TimelySourceWeight,
 	TimelyTargetWeight,
 	TimelyHeadWeight,
+}
+
+// Izar moves the sync reward weight to the source and head flags (EIP-8390).
+const (
+	TimelySourceWeightIzar = 15
+	TimelyHeadWeightIzar   = 15
+)
+
+var ParticipationFlagWeightsIzar = [ParticipationFlagCount]uint64{
+	TimelySourceWeightIzar,
+	TimelyTargetWeight,
+	TimelyHeadWeightIzar,
+}
+
+// participationFlagWeights returns the flag weights of the state's fork.
+func (s *stateAccessor) participationFlagWeights() *[ParticipationFlagCount]uint64 {
+	if s.isIzar() {
+		return &ParticipationFlagWeightsIzar
+	}
+
+	return &ParticipationFlagWeights
 }
 
 // hasFlag checks if a participation flags byte has the given flag set.
@@ -441,13 +503,13 @@ func (s *stateAccessor) getExitChurnLimit() phase0.Gwei {
 	return s.getGloasChurnLimit()
 }
 
-// isHeze reports whether the Heze rules apply. The pq fork builds on Heze.
+// isHeze reports whether the Heze rules apply. Izar builds on Heze.
 func isHeze(version spec.DataVersion) bool {
 	return version >= spec.DataVersionHeze
 }
 
-func (s *stateAccessor) isPQ() bool {
-	return s.Version == spec.DataVersionPQ
+func (s *stateAccessor) isIzar() bool {
+	return s.Version == spec.DataVersionIzar
 }
 
 // validatorKey returns a validator's public key as requests name it.
@@ -462,7 +524,7 @@ func builderKey(b *all.Builder) phase0.BLSPubKey {
 
 // stateKey converts a request public key into the form the state holds.
 func (s *stateAccessor) stateKey(pubkey phase0.BLSPubKey) all.PubKey {
-	if s.isPQ() {
+	if s.isIzar() {
 		return types.PubKey(pubkey).StateKey()
 	}
 
@@ -474,46 +536,52 @@ func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
 	return !types.PubKey(pubkey).IsXMSS()
 }
 
-// ComputeDepositPubkey implements compute_deposit_pubkey (pq), in the form requests name keys:
-// a legacy BLS key maps to the XMSS key derived from it.
-func ComputeDepositPubkey(pubkey phase0.BLSPubKey) phase0.BLSPubKey {
+// ComputeDepositPubkey implements compute_deposit_pubkey (Izar), in the form requests name
+// keys: a legacy BLS key maps to an XMSS key bound to the withdrawal credentials.
+func ComputeDepositPubkey(pubkey phase0.BLSPubKey, withdrawalCredentials []byte) phase0.BLSPubKey {
 	if !isLegacyPubkey(pubkey) {
 		return pubkey
 	}
 
-	return pq.XMSSPubKey(shake256(pubkey[:], []byte{legacyXMSSPubkeyDomain})).DepositPubKey()
+	return legacyKey(pubkey[:], withdrawalCredentials, []byte{legacyDepositPubkeyDomain}).DepositPubKey()
 }
 
-// ComputeDepositVRFRoot implements compute_deposit_vrf_root (pq).
-func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) pq.VRFRoot {
+// ComputeLegacyXMSSPubkey implements compute_legacy_xmss_pubkey.
+func ComputeLegacyXMSSPubkey(pubkey phase0.BLSPubKey) izar.XMSSPubKey {
+	return legacyKey(pubkey[:], []byte{legacyXMSSPubkeyDomain})
+}
+
+// ComputeDepositVRFRoot implements compute_deposit_vrf_root (Izar).
+func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) izar.VRFRoot {
 	if isLegacyPubkey(deposit.Pubkey) {
-		return pq.VRFRoot(shake256(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
+		return izar.VRFRoot(legacyKey(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
 	}
 
-	return pq.VRFRoot(deposit.Signature[:pq.VRFRootSize])
+	return izar.VRFRoot(deposit.Signature[:izar.VRFRootSize])
 }
 
-// shake256 implements shake256 (pq): the first 36 bytes of the SHAKE256 output.
-func shake256(data ...[]byte) [36]byte {
-	hasher := sha3.NewShake256()
+// legacyKey returns the keccak256 hash of data, padded with zero bytes to the XMSS key size.
+func legacyKey(data ...[]byte) izar.XMSSPubKey {
+	hasher := sha3.NewLegacyKeccak256()
 	for _, part := range data {
 		hasher.Write(part)
 	}
 
-	var out [36]byte
+	var key izar.XMSSPubKey
 
-	hasher.Read(out[:])
+	hasher.Sum(key[:0])
 
-	return out
+	return key
 }
 
-// LEGACY_XMSS_PUBKEY_DOMAIN and LEGACY_VRF_ROOT_DOMAIN.
+// LEGACY_XMSS_PUBKEY_DOMAIN, LEGACY_VRF_ROOT_DOMAIN and LEGACY_DEPOSIT_PUBKEY_DOMAIN.
 const (
-	legacyXMSSPubkeyDomain byte = 0x00
-	legacyVRFRootDomain    byte = 0x01
+	legacyXMSSPubkeyDomain    byte = 0x00
+	legacyVRFRootDomain       byte = 0x01
+	legacyDepositPubkeyDomain byte = 0x02
 )
 
 // xmssKey returns the XMSS key a request public key carries.
-func xmssKey(pubkey phase0.BLSPubKey) pq.XMSSPubKey {
-	return pq.XMSSPubKey(pubkey[pq.DepositPrefixSize:])
+func xmssKey(pubkey phase0.BLSPubKey) izar.XMSSPubKey {
+	return izar.XMSSPubKey(pubkey[izar.DepositPrefixSize:])
 }

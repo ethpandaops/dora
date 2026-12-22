@@ -1025,7 +1025,7 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 			Signature:             deposit.Signature[:],
 			BlockNumber:           blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1102,7 +1102,7 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 			Signature:             deposit.Signature[:],
 			Result:                result,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1192,7 +1192,7 @@ func (dbw *dbWriter) buildDbBuilderExits(block *Block, orphaned bool, overrideFo
 			PublicKey:     exit.Pubkey[:],
 			BlockNumber:   blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.BuilderExitPubkey(types.PubKey(exit.Pubkey))); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(exit.Pubkey)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbExit.BuilderIndex = &resolvedIdx
 		}

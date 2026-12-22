@@ -226,6 +226,10 @@ func ExecutionRequestsList(requests *all.ExecutionRequests) [][]byte {
 	add(0x04, len(requests.BuilderExits), func(i int) sszItem { return requests.BuilderExits[i] })
 	add(0x05, len(requests.ValidatorPQRegistrations), func(i int) sszItem { return requests.ValidatorPQRegistrations[i] })
 	add(0x06, len(requests.BuilderPQRegistrations), func(i int) sszItem { return requests.BuilderPQRegistrations[i] })
+	add(0x07, len(requests.ValidatorPreregistrations), func(i int) sszItem { return requests.ValidatorPreregistrations[i] })
+	add(0x08, len(requests.BuilderPreregistrations), func(i int) sszItem { return requests.BuilderPreregistrations[i] })
+	add(0x09, len(requests.VoluntaryExits), func(i int) sszItem { return requests.VoluntaryExits[i] })
+	add(0x0a, len(requests.SweepThresholds), func(i int) sszItem { return requests.SweepThresholds[i] })
 	return list
 }
 

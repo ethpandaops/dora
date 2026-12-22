@@ -14,8 +14,8 @@ import (
 	"github.com/ethpandaops/dora/types"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 
@@ -123,7 +123,7 @@ func buildSearchResolverResult(ctx context.Context, searchQuery string) (searchR
 
 	hashQuery := strings.Replace(searchQuery, "0x", "", -1)
 	hashQuery = strings.Replace(hashQuery, "0X", "", -1)
-	if len(hashQuery) == 96 || len(hashQuery) == 2*pq.XMSSPubKeySize {
+	if len(hashQuery) == 96 || len(hashQuery) == 2*izar.XMSSPubKeySize {
 		if keyBytes, err := hex.DecodeString(hashQuery); err == nil {
 			if pubkey, ok := types.PubKeyFromBytes(keyBytes); ok {
 				if validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey); found {
@@ -556,10 +556,10 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 				}
 			}
 		} else if len(search) >= 2 && len(search) <= 96 {
-			// Search by pubkey prefix. On a pq chain stored keys start with the deposit prefix of zero bytes.
+			// Search by pubkey prefix. On an Izar chain stored keys start with the deposit prefix of zero bytes.
 			pubkeyPattern := search
-			if chainState := services.GlobalBeaconService.GetChainState(); len(search) <= 2*pq.XMSSPubKeySize && chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
-				pubkeyPattern = strings.Repeat("0", 2*pq.DepositPrefixSize) + search
+			if chainState := services.GlobalBeaconService.GetChainState(); len(search) <= 2*izar.XMSSPubKeySize && chainState.GetSpecs().IsIzarActive(chainState.CurrentEpoch()) {
+				pubkeyPattern = strings.Repeat("0", 2*izar.DepositPrefixSize) + search
 			}
 
 			validators := &dbtypes.SearchAheadValidatorResult{}

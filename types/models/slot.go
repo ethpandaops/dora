@@ -58,13 +58,12 @@ const (
 	SlotStatusDataUnavailable SlotStatus = 3
 )
 
-// SlotPagePQData holds the block fields of the pq fork.
-type SlotPagePQData struct {
-	Signature            []byte `json:"signature"`
-	SignatureLeafIndex   uint64 `json:"signature_leaf_index"`
-	VRFLeaf              []byte `json:"vrf_leaf" ssz-size:"36"`
-	VRFProof             []byte `json:"vrf_proof"`
-	AttestationProofSize uint64 `json:"attestation_proof_size"`
+// SlotPageIzarData holds the block fields of the Izar fork.
+type SlotPageIzarData struct {
+	Signature          []byte `json:"signature"`
+	SignatureLeafIndex uint64 `json:"signature_leaf_index"`
+	VRFLeaf            []byte `json:"vrf_leaf" ssz-size:"40"`
+	VRFProof           []byte `json:"vrf_proof"`
 }
 
 type SlotPageBlockData struct {
@@ -105,7 +104,8 @@ type SlotPageBlockData struct {
 	BuilderPQRegistrationRequestsCount   uint64                  `json:"builder_pq_registration_requests_count"`
 	PreregistrationsCount                uint64                  `json:"preregistrations_count"`
 	VoluntaryExitRequestsCount           uint64                  `json:"voluntary_exit_requests_count"`
-	PQ                                   *SlotPagePQData         `json:"pq,omitempty" ssz-type:"optional"`
+	SweepThresholdRequestsCount          uint64                  `json:"sweep_threshold_requests_count"`
+	Izar                                 *SlotPageIzarData       `json:"izar,omitempty" ssz-type:"optional"`
 	RequestsFromParentPayload            bool                    `json:"requests_from_parent_payload"`
 	BidsCount                            uint64                  `json:"bids_count"`
 	PtcVotesCount                        uint64                  `json:"ptc_votes_count"`
@@ -135,8 +135,9 @@ type SlotPageBlockData struct {
 	BuilderExitRequests             []*SlotPageBuilderExitRequest             `json:"builder_exit_requests"`               // Builder exit requests processed by this block (Gloas)
 	ValidatorPQRegistrationRequests []*SlotPageValidatorPQRegistrationRequest `json:"validator_pq_registration_requests"`  // Validator PQ registration requests processed by this block (Heze)
 	BuilderPQRegistrationRequests   []*SlotPageBuilderPQRegistrationRequest   `json:"builder_pq_registration_requests"`    // Builder PQ registration requests processed by this block (Heze)
-	Preregistrations                []*SlotPagePreregistration                `json:"preregistrations"`                    // Validator and builder preregistration requests (pq)
-	VoluntaryExitRequests           []*SlotPageVoluntaryExitRequest           `json:"voluntary_exit_requests"`             // Voluntary exit requests (pq)
+	Preregistrations                []*SlotPagePreregistration                `json:"preregistrations"`                    // Validator and builder preregistration requests (Izar)
+	VoluntaryExitRequests           []*SlotPageVoluntaryExitRequest           `json:"voluntary_exit_requests"`             // Voluntary exit requests (Izar)
+	SweepThresholdRequests          []*SlotPageSweepThresholdRequest          `json:"sweep_threshold_requests"`            // Set sweep threshold requests (Izar)
 	Bids                            []*SlotPageBid                            `json:"bids"`                                // Execution payload bids for this block (ePBS)
 	HasGossipBids                   bool                                      `json:"has_gossip_bids"`                     // At least one bid came from an external builder (self-built bids are not gossiped)
 	PtcVotes                        *SlotPagePtcVotes                         `json:"ptc_votes" ssz-type:"optional"`       // PTC votes included in this block (for previous slot)
@@ -462,6 +463,16 @@ type SlotPageVoluntaryExitRequest struct {
 	ValidatorName  string `json:"validator_name"`
 }
 
+// SlotPageSweepThresholdRequest is an execution layer set sweep threshold request (EIP-8148).
+type SlotPageSweepThresholdRequest struct {
+	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
+	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
+	Threshold      uint64 `json:"threshold"`
+	Exists         bool   `json:"exists"`
+	ValidatorIndex uint64 `json:"validator_index"`
+	ValidatorName  string `json:"validator_name"`
+}
+
 type SlotPageBuilderExitRequest struct {
 	SourceAddress     []byte `json:"source_address" ssz-size:"20"`
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
@@ -473,16 +484,23 @@ type SlotPageBuilderExitRequest struct {
 type SlotPageValidatorPQRegistrationRequest struct {
 	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
 	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
-	PQData         []byte `json:"pq_data" ssz-size:"72"`
+	PQData         []byte `json:"pq_data" ssz-size:"80"`
+	SweepThreshold uint64 `json:"sweep_threshold"`
 	Exists         bool   `json:"exists"`
 	ValidatorIndex uint64 `json:"validator_index"`
 	ValidatorName  string `json:"validator_name"`
+	// A consolidation registration names the public key of its target instead of key material.
+	IsConsolidation bool   `json:"is_consolidation"`
+	TargetPublicKey []byte `json:"target_pubkey,omitempty"`
+	TargetExists    bool   `json:"target_exists"`
+	TargetIndex     uint64 `json:"target_index"`
+	TargetName      string `json:"target_name"`
 }
 
 type SlotPageBuilderPQRegistrationRequest struct {
 	SourceAddress     []byte `json:"source_address" ssz-size:"20"`
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
-	PQData            []byte `json:"pq_data" ssz-size:"36"`
+	PQData            []byte `json:"pq_data" ssz-size:"40"`
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	BuilderName       string `json:"builder_name"`

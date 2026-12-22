@@ -603,7 +603,7 @@ func (cache *executionProofCache) checkSignatures(entry *proofEntry, proofs []*b
 			continue
 		}
 
-		if validator.Version == spec.DataVersionPQ {
+		if validator.Version == spec.DataVersionIzar {
 			continue
 		}
 

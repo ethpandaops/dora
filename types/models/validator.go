@@ -42,7 +42,9 @@ type ValidatorPageData struct {
 	WithdrawCredentials      []byte                                `json:"withdraw_credentials" ssz-size:"32"`
 	ShowWithdrawAddress      bool                                  `json:"show_withdraw_address"`
 	WithdrawAddress          []byte                                `json:"withdraw_address" ssz-size:"20"`
-	PQData                   []byte                                `json:"pq_data,omitempty"`
+	IsIzar                   bool                                  `json:"is_izar"`
+	MaxEffectiveBalance      uint64                                `json:"max_effective_balance"`
+	PQRegistration           *ValidatorPagePQRegistration          `json:"pq_registration,omitempty" ssz-type:"optional"`
 	ExitReason               string                                `json:"exit_reason"`
 	ExitReasonSlot           uint64                                `json:"exit_reason_slot"`
 	ExitReasonSlashing       bool                                  `json:"exit_reason_slashing"`
@@ -217,4 +219,15 @@ type ValidatorPageDataBeaconWithdrawal struct {
 	Amount      uint64    `json:"amount"`
 	RefSlot     uint64    `json:"ref_slot"`
 	RefSlotRoot []byte    `json:"ref_slot_root" ssz-size:"32"`
+}
+
+// ValidatorPagePQRegistration is the PQ registration (EIP-8483) of a validator: its own
+// key material, or a consolidation into another registered validator.
+type ValidatorPagePQRegistration struct {
+	PQData          []byte `json:"pq_data,omitempty"`
+	IsConsolidation bool   `json:"is_consolidation"`
+	TargetIndex     uint64 `json:"target_index"`
+	TargetName      string `json:"target_name"`
+	SweepThreshold  uint64 `json:"sweep_threshold"`
+	Slot            uint64 `json:"slot"`
 }

@@ -171,7 +171,7 @@ func APIVoluntaryExitsV1(w http.ResponseWriter, r *http.Request) {
 		} else {
 			exitInfo.ValidatorBalance = uint64(validator.Balance)
 			exitInfo.PublicKey = types.ValidatorKey(validator.Validator).String()
-			exitInfo.WithdrawalCredentials = fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials)
+			exitInfo.WithdrawalCredentials = fmt.Sprintf("0x%x", types.ValidatorCredentials(validator.Validator))
 
 			if strings.HasPrefix(validator.Status.String(), "pending") {
 				exitInfo.ValidatorStatus = "Pending"

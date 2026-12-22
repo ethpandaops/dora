@@ -408,6 +408,7 @@ const (
 	// global errors
 	ConsolidationRequestResultTotalBalanceTooLow uint8 = 10
 	ConsolidationRequestResultQueueFull          uint8 = 11
+	ConsolidationRequestResultSameValidator      uint8 = 12
 
 	// source validator errors
 	ConsolidationRequestResultSrcNotFound             uint8 = 20
@@ -611,6 +612,7 @@ type Validator struct {
 	WithdrawableEpoch          int64  `db:"withdrawable_epoch"`
 	CredType                   uint8  `db:"cred_type"`
 	VrfRoot                    []byte `db:"vrf_root"`
+	MaxEffectiveBalance        *int64 `db:"max_effective_balance"`
 }
 
 // EL Explorer types

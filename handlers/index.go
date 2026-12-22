@@ -316,15 +316,15 @@ func buildIndexPageData(ctx context.Context) (*models.IndexPageData, time.Durati
 		})
 	}
 
-	if specs.PqForkEpoch != nil && *specs.PqForkEpoch < uint64(18446744073709551615) {
-		blobParams := chainState.GetBlobScheduleForEpoch(phase0.Epoch(*specs.PqForkEpoch))
-		forkDigest := chainState.GetForkDigest(specs.PqForkVersion, blobParams)
+	if specs.IzarForkEpoch != nil && *specs.IzarForkEpoch < uint64(18446744073709551615) {
+		blobParams := chainState.GetBlobScheduleForEpoch(phase0.Epoch(*specs.IzarForkEpoch))
+		forkDigest := chainState.GetForkDigest(specs.IzarForkVersion, blobParams)
 		pageData.NetworkForks = append(pageData.NetworkForks, &models.IndexPageDataForks{
-			Name:       "PQ",
-			Epoch:      *specs.PqForkEpoch,
-			Version:    specs.PqForkVersion[:],
-			Time:       uint64(chainState.EpochToTime(phase0.Epoch(*specs.PqForkEpoch)).Unix()),
-			Active:     uint64(currentEpoch) >= *specs.PqForkEpoch,
+			Name:       "Izar",
+			Epoch:      *specs.IzarForkEpoch,
+			Version:    specs.IzarForkVersion[:],
+			Time:       uint64(chainState.EpochToTime(phase0.Epoch(*specs.IzarForkEpoch)).Unix()),
+			Active:     uint64(currentEpoch) >= *specs.IzarForkEpoch,
 			Type:       "consensus",
 			ForkDigest: forkDigest[:],
 		})

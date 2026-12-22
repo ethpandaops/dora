@@ -21,8 +21,8 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
 
@@ -399,42 +399,29 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
 }
 
-// DepositPubkey returns the key a deposit naming pubkey is for: on a pq chain a legacy BLS
-// key maps to the XMSS key derived from it.
-func (indexer *Indexer) DepositPubkey(pubkey types.PubKey) types.PubKey {
+// DepositPubkey returns the key a deposit naming pubkey is for: on an Izar chain a legacy
+// BLS key maps to an XMSS key derived from it and the withdrawal credentials.
+func (indexer *Indexer) DepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) types.PubKey {
 	if pubkey.IsXMSS() {
 		return pubkey
 	}
 
 	chainState := indexer.consensusPool.GetChainState()
-	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+	if specs := chainState.GetSpecs(); specs == nil || !specs.IsIzarActive(chainState.CurrentEpoch()) {
 		return pubkey
 	}
 
-	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey)))
-}
-
-// BuilderExitPubkey returns the key a builder exit request naming pubkey is for: on a pq
-// chain only the XMSS key part is read.
-func (indexer *Indexer) BuilderExitPubkey(pubkey types.PubKey) types.PubKey {
-	chainState := indexer.consensusPool.GetChainState()
-	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
-		return pubkey
-	}
-
-	exitKey, _ := types.PubKeyFromBytes(pubkey[pq.DepositPrefixSize:])
-
-	return exitKey
+	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey), withdrawalCredentials))
 }
 
 // GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
-func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
-	return indexer.GetValidatorIndexByPubkey(indexer.DepositPubkey(pubkey))
+func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	return indexer.GetValidatorIndexByPubkey(indexer.DepositPubkey(pubkey, withdrawalCredentials))
 }
 
 // GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
-func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
-	return indexer.GetBuilderIndexByPubkey(indexer.DepositPubkey(pubkey))
+func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (gloas.BuilderIndex, bool) {
+	return indexer.GetBuilderIndexByPubkey(indexer.DepositPubkey(pubkey, withdrawalCredentials))
 }
 
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
@@ -526,22 +513,21 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 	return state.validatorBalances
 }
 
-// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
-// for a validator from the most recent loaded epoch state, if present.
-func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) ([72]byte, bool) {
+// GetValidatorPQRegistration returns the PQ registration (EIP-8483) of a validator
+// from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) (heze.ValidatorPQRegistration, bool) {
 	state := indexer.getRecentEpochState(overrideForkId)
 	if state == nil || len(state.validatorPQRegistrations) == 0 {
-		return [72]byte{}, false
+		return heze.ValidatorPQRegistration{}, false
 	}
 
-	pqData, ok := state.validatorPQRegistrations[validatorIndex]
-	return pqData, ok
+	registration, ok := state.validatorPQRegistrations[validatorIndex]
+	return registration, ok
 }
 
-// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
-// for a batch of validator indices from the most recent loaded epoch state,
-// resolving the epoch state once.
-func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex][72]byte {
+// GetValidatorPQRegistrations returns the PQ registrations (EIP-8483) of a batch of
+// validator indices from the most recent loaded epoch state, resolving the epoch state once.
+func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex]heze.ValidatorPQRegistration {
 	if len(indices) == 0 {
 		return nil
 	}
@@ -551,26 +537,26 @@ func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIn
 		return nil
 	}
 
-	result := make(map[phase0.ValidatorIndex][72]byte)
+	result := make(map[phase0.ValidatorIndex]heze.ValidatorPQRegistration, len(indices))
 	for _, idx := range indices {
-		if pqData, ok := state.validatorPQRegistrations[idx]; ok {
-			result[idx] = pqData
+		if registration, ok := state.validatorPQRegistrations[idx]; ok {
+			result[idx] = registration
 		}
 	}
 
 	return result
 }
 
-// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
-// for a builder pubkey from the most recent loaded epoch state, if present.
-func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) ([36]byte, bool) {
+// GetBuilderPQRegistration returns the PQ registration (EIP-8483) of a builder pubkey
+// from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) (heze.BuilderPQRegistration, bool) {
 	state := indexer.getRecentEpochState(overrideForkId)
 	if state == nil || len(state.builderPQRegistrations) == 0 {
-		return [36]byte{}, false
+		return heze.BuilderPQRegistration{}, false
 	}
 
-	pqData, ok := state.builderPQRegistrations[builderPubkey]
-	return pqData, ok
+	registration, ok := state.builderPQRegistrations[builderPubkey]
+	return registration, ok
 }
 
 // GetFullValidatorByIndex returns the full validator set entry for a given validator index, including balances and validator status.
@@ -850,7 +836,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

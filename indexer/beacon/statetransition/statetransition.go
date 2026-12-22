@@ -28,7 +28,7 @@ import (
 // vector workflow replays the vectors of this release on every change, and a
 // scheduled run replays the newest release to report when the specs move ahead.
 // Bump it after catching up with a release (see README.md).
-const SpecVersion = "v1.7.0-beta.6"
+const SpecVersion = "v1.7.0"
 
 // StateTransition holds the chain spec, dynamic SSZ encoder, and reusable caches
 // for applying multiple blocks and epoch transitions to the same state.
@@ -232,7 +232,7 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 	processRandaoMixesReset(s)
 	processHistoricalSummariesUpdate(s)
 	processParticipationFlagUpdates(s)
-	if !s.isPQ() {
+	if !s.isIzar() {
 		processSyncCommitteeUpdates(s)
 	}
 	processProposerLookahead(s)
@@ -242,8 +242,7 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 		processPtcWindow(s)
 	}
 
-	if s.isPQ() {
-		processAggregationCommitteeWindow(s)
+	if s.isIzar() {
 		processPreregistrationExpiry(s)
 	}
 

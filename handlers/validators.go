@@ -325,9 +325,9 @@ func buildValidatorsPageData(ctx context.Context, pageNumber uint64, pageSize ui
 			validatorData.ExitEpoch = uint64(validator.Validator.ExitEpoch)
 			validatorData.ExitTs = chainState.EpochToTime(validator.Validator.ExitEpoch)
 		}
-		if validator.Validator.WithdrawalCredentials[0] == 0x01 || validator.Validator.WithdrawalCredentials[0] == 0x02 {
+		if types.ValidatorCredType(validator.Validator) != types.CredTypeBLS {
 			validatorData.ShowWithdrawAddress = true
-			validatorData.WithdrawAddress = validator.Validator.WithdrawalCredentials[12:]
+			validatorData.WithdrawAddress = types.ValidatorCredentials(validator.Validator)[12:]
 		}
 
 		pageData.Validators = append(pageData.Validators, validatorData)

@@ -36,10 +36,10 @@ type depositPubkeyOwner struct {
 // Builders share the validator deposit contract's pubkey space - a builder-credential deposit
 // made before the Gloas fork onboards a builder rather than a validator - so a pubkey that is
 // no validator is looked up in the builder registry before giving up.
-func resolveDepositPubkeyOwner(pubkey types.PubKey) depositPubkeyOwner {
+func resolveDepositPubkeyOwner(pubkey types.PubKey, withdrawalCredentials []byte) depositPubkeyOwner {
 	owner := depositPubkeyOwner{}
 
-	if index, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(pubkey); found {
+	if index, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(pubkey, withdrawalCredentials); found {
 		if validator := services.GlobalBeaconService.GetValidatorByIndex(index, false); validator != nil {
 			owner.Validator = validator
 			owner.ValidatorIndex = index
@@ -49,7 +49,7 @@ func resolveDepositPubkeyOwner(pubkey types.PubKey) depositPubkeyOwner {
 		}
 	}
 
-	if index, found := services.GlobalBeaconService.GetBuilderIndexByDepositPubkey(pubkey); found {
+	if index, found := services.GlobalBeaconService.GetBuilderIndexByDepositPubkey(pubkey, withdrawalCredentials); found {
 		if builder := services.GlobalBeaconService.GetBuilderByIndex(index); builder != nil {
 			owner.Builder = builder
 			owner.BuilderIndex = index

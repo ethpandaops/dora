@@ -200,13 +200,13 @@ func testHezeState(version spec.DataVersion, slot phase0.Slot, specs *consensus.
 func TestUpgradeToHezeDropsEth1AndInitializesPQRegistrations(t *testing.T) {
 	specs := testHezeSpecs(2)
 	ds := dynssz.NewDynSsz(map[string]any{
-		"SLOTS_PER_EPOCH":              specs.SlotsPerEpoch,
-		"SLOTS_PER_HISTORICAL_ROOT":    specs.SlotsPerHistoricalRoot,
-		"EPOCHS_PER_HISTORICAL_VECTOR": specs.EpochsPerHistoricalVector,
-		"EPOCHS_PER_SLASHINGS_VECTOR":  specs.EpochsPerSlashingVector,
-		"MIN_SEED_LOOKAHEAD":           specs.MinSeedLookahead,
-		"PTC_SIZE":                     specs.PtcSize,
-		"SYNC_COMMITTEE_SIZE":          uint64(32),
+		"SLOTS_PER_EPOCH":                                    specs.SlotsPerEpoch,
+		"SLOTS_PER_HISTORICAL_ROOT":                          specs.SlotsPerHistoricalRoot,
+		"EPOCHS_PER_HISTORICAL_VECTOR":                       specs.EpochsPerHistoricalVector,
+		"EPOCHS_PER_SLASHINGS_VECTOR":                        specs.EpochsPerSlashingVector,
+		"MIN_SEED_LOOKAHEAD":                                 specs.MinSeedLookahead,
+		"PTC_SIZE":                                           specs.PtcSize,
+		"SYNC_COMMITTEE_SIZE":                                uint64(32),
 		"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": specs.MaxValidatorPQRegistrationRequestsPerPayload,
 		"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD":   specs.MaxBuilderPQRegistrationRequestsPerPayload,
 	})
@@ -281,18 +281,18 @@ func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
 		t.Fatalf("newAccessor: %v", err)
 	}
 
-	var pqDataA [72]byte
-	pqDataA[0], pqDataA[36] = 0x11, 0x01
-	var pqDataAUpdated [72]byte
-	pqDataAUpdated[0], pqDataAUpdated[36] = 0x11, 0x02 // same first 36 bytes, updated second half (PR-5956/5980)
-	var pqDataB [72]byte
-	pqDataB[0], pqDataB[36] = 0x22, 0x01
-	var pqDataC [72]byte
-	pqDataC[0], pqDataC[36] = 0x33, 0x01
+	var pqDataA [80]byte
+	pqDataA[0], pqDataA[40] = 0x11, 0x01
+	var pqDataAUpdated [80]byte
+	pqDataAUpdated[0], pqDataAUpdated[40] = 0x11, 0x02 // same first 40 bytes, updated second half (PR-5956/5980)
+	var pqDataB [80]byte
+	pqDataB[0], pqDataB[40] = 0x22, 0x01
+	var pqDataC [80]byte
+	pqDataC[0], pqDataC[40] = 0x33, 0x01
 
-	var bldPQA [36]byte
+	var bldPQA [40]byte
 	bldPQA[0] = 0x55
-	var bldPQANew [36]byte
+	var bldPQANew [40]byte
 	bldPQANew[0] = 0x66
 
 	// 1. Valid registration for active validator 0 (0x02) and pending validator 3 (0x02).
@@ -310,7 +310,7 @@ func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
 		t.Fatalf("got %d validator PQ registrations, want 2", len(state.ValidatorPQRegistrations))
 	}
 
-	// 2. Validator 0 updates the second half of its PQ data keeping the same first 36 bytes (PR-5956/5980).
+	// 2. Validator 0 updates the second half of its PQ data keeping the same first 40 bytes (PR-5956/5980).
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
 		ValidatorPubkey: phase0.BLSPubKey{0x01},
@@ -321,7 +321,7 @@ func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
 	}
 
 	// 3. Invalid requests must be ignored, while 0x01 execution credentials are accepted (PR-5975):
-	// - Validator 1 reusing validator 0's first 36 bytes -> rejected
+	// - Validator 1 reusing validator 0's first 40 bytes -> rejected
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   bellatrix.ExecutionAddress{0xbb},
 		ValidatorPubkey: phase0.BLSPubKey{0x02},
@@ -331,7 +331,7 @@ func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   bellatrix.ExecutionAddress{0xff},
 		ValidatorPubkey: phase0.BLSPubKey{0x02},
-		PQData:          [72]byte{0x44},
+		PQData:          [80]byte{0x44},
 	})
 	if len(state.ValidatorPQRegistrations) != 2 {
 		t.Fatalf("invalid validator PQ requests should be ignored, got %d registrations", len(state.ValidatorPQRegistrations))
@@ -417,9 +417,9 @@ func TestHezeApplyBlockProcessesParentPQRegistrations(t *testing.T) {
 	state.Fork.CurrentVersion = specs.HezeForkVersion
 	state.Fork.Epoch = 1
 
-	var valPQ [72]byte
+	var valPQ [80]byte
 	valPQ[0] = 0x77
-	var bldPQ [36]byte
+	var bldPQ [40]byte
 	bldPQ[0] = 0x88
 
 	block := &all.SignedBeaconBlock{
@@ -544,17 +544,17 @@ func TestHezePQRegistrationEdgeCases(t *testing.T) {
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   blsAddr,
 		ValidatorPubkey: phase0.BLSPubKey{0x05},
-		PQData:          [72]byte{0x51},
+		PQData:          [80]byte{0x51},
 	})
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   exitedAddr,
 		ValidatorPubkey: phase0.BLSPubKey{0x06},
-		PQData:          [72]byte{0x61},
+		PQData:          [80]byte{0x61},
 	})
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   exitedAddr,
 		ValidatorPubkey: phase0.BLSPubKey{0x07},
-		PQData:          [72]byte{0x71},
+		PQData:          [80]byte{0x71},
 	})
 	if len(state.ValidatorPQRegistrations) != 0 {
 		t.Fatalf("expected 0 validator PQ registrations for invalid/exited/slashed/0x00 validators, got %d", len(state.ValidatorPQRegistrations))
@@ -564,14 +564,14 @@ func TestHezePQRegistrationEdgeCases(t *testing.T) {
 	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
 		SourceAddress: bellatrix.ExecutionAddress{0xd3},
 		BuilderPubkey: phase0.BLSPubKey{0xb3},
-		PQData:        [36]byte{0x31},
+		PQData:        [40]byte{0x31},
 	})
 	if len(state.BuilderPQRegistrations) != 0 {
 		t.Fatalf("expected 0 builder PQ registrations for exited builder, got %d", len(state.BuilderPQRegistrations))
 	}
 
 	// Builder resubmitting identical PQData is a no-op (no self-skip in spec).
-	sameBldPQ := [36]byte{0x42}
+	sameBldPQ := [40]byte{0x42}
 	processBuilderPQRegistrationRequest(s, &heze.BuilderPQRegistrationRequest{
 		SourceAddress: bellatrix.ExecutionAddress{0xd1},
 		BuilderPubkey: phase0.BLSPubKey{0xb1},
@@ -586,9 +586,9 @@ func TestHezePQRegistrationEdgeCases(t *testing.T) {
 		t.Fatalf("unexpected builder PQ registrations after identical resubmit: %+v", state.BuilderPQRegistrations)
 	}
 
-	// Validator 0 registers key1, rotates to key2 (first 36 bytes changed), freeing key1 for validator 1.
-	key1 := [72]byte{0x91}
-	key2 := [72]byte{0x92}
+	// Validator 0 registers key1, rotates to key2 (first 40 bytes changed), freeing key1 for validator 1.
+	key1 := [80]byte{0x91}
+	key2 := [80]byte{0x92}
 	processValidatorPQRegistrationRequest(s, &heze.ValidatorPQRegistrationRequest{
 		SourceAddress:   bellatrix.ExecutionAddress{0xaa},
 		ValidatorPubkey: phase0.BLSPubKey{0x01},
@@ -639,7 +639,7 @@ func TestHezePQRegistrationEdgeCases(t *testing.T) {
 		BuilderPQRegistrations: []*heze.BuilderPQRegistrationRequest{{
 			SourceAddress: bellatrix.ExecutionAddress{0xd2},
 			BuilderPubkey: phase0.BLSPubKey{0xb2},
-			PQData:        [36]byte{0x43},
+			PQData:        [40]byte{0x43},
 		}},
 	})
 	initiateValidatorExit(gs, 0)
@@ -659,12 +659,12 @@ func TestHezeApplyExecutionRequestsBatchPQUpdatesAndConflicts(t *testing.T) {
 	state.Fork.CurrentVersion = specs.HezeForkVersion
 	state.Fork.Epoch = 1
 
-	var pqA1, pqA2, pqAConflict, pqB, pqC [72]byte
-	pqA1[0], pqA1[36] = 0x11, 0x01
-	pqA2[0], pqA2[36] = 0x11, 0x02 // same first 36 bytes as pqA1
-	pqAConflict[0], pqAConflict[36] = 0x11, 0x99
-	pqB[0], pqB[36] = 0x22, 0x01
-	pqC[0], pqC[36] = 0x33, 0x01
+	var pqA1, pqA2, pqAConflict, pqB, pqC [80]byte
+	pqA1[0], pqA1[40] = 0x11, 0x01
+	pqA2[0], pqA2[40] = 0x11, 0x02 // same first 40 bytes as pqA1
+	pqAConflict[0], pqAConflict[40] = 0x11, 0x99
+	pqB[0], pqB[40] = 0x22, 0x01
+	pqC[0], pqC[40] = 0x33, 0x01
 
 	s, err := st.newAccessor(state)
 	if err != nil {
@@ -697,7 +697,7 @@ func TestHezeApplyExecutionRequestsBatchPQUpdatesAndConflicts(t *testing.T) {
 	}
 	want := []struct {
 		idx  phase0.ValidatorIndex
-		data [72]byte
+		data [80]byte
 	}{
 		{0, pqB},
 		{1, pqAConflict},
@@ -754,13 +754,13 @@ func TestHezeForkCrossingBLSDepositBoundary(t *testing.T) {
 	specs := testHezeSpecs(forkEpoch)
 	specs.MaxPendingDepositsPerEpoch = 1
 	ds := dynssz.NewDynSsz(map[string]any{
-		"SLOTS_PER_EPOCH":              specs.SlotsPerEpoch,
-		"SLOTS_PER_HISTORICAL_ROOT":    specs.SlotsPerHistoricalRoot,
-		"EPOCHS_PER_HISTORICAL_VECTOR": specs.EpochsPerHistoricalVector,
-		"EPOCHS_PER_SLASHINGS_VECTOR":  specs.EpochsPerSlashingVector,
-		"MIN_SEED_LOOKAHEAD":           specs.MinSeedLookahead,
-		"PTC_SIZE":                     specs.PtcSize,
-		"SYNC_COMMITTEE_SIZE":          uint64(32),
+		"SLOTS_PER_EPOCH":                                    specs.SlotsPerEpoch,
+		"SLOTS_PER_HISTORICAL_ROOT":                          specs.SlotsPerHistoricalRoot,
+		"EPOCHS_PER_HISTORICAL_VECTOR":                       specs.EpochsPerHistoricalVector,
+		"EPOCHS_PER_SLASHINGS_VECTOR":                        specs.EpochsPerSlashingVector,
+		"MIN_SEED_LOOKAHEAD":                                 specs.MinSeedLookahead,
+		"PTC_SIZE":                                           specs.PtcSize,
+		"SYNC_COMMITTEE_SIZE":                                uint64(32),
 		"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD": specs.MaxValidatorPQRegistrationRequestsPerPayload,
 		"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD":   specs.MaxBuilderPQRegistrationRequestsPerPayload,
 	})
@@ -810,12 +810,12 @@ func TestHezePQRegistrationIndexedMatchesScan(t *testing.T) {
 	ds := dynssz.GetGlobalDynSsz()
 	st := NewStateTransition(specs, ds)
 
-	var pqA1, pqA2, pqAConflict, pqB, pqC [72]byte
-	pqA1[0], pqA1[36] = 0x11, 0x01
-	pqA2[0], pqA2[36] = 0x11, 0x02
-	pqAConflict[0], pqAConflict[36] = 0x11, 0x99
-	pqB[0], pqB[36] = 0x22, 0x01
-	pqC[0], pqC[36] = 0x33, 0x01
+	var pqA1, pqA2, pqAConflict, pqB, pqC [80]byte
+	pqA1[0], pqA1[40] = 0x11, 0x01
+	pqA2[0], pqA2[40] = 0x11, 0x02
+	pqAConflict[0], pqAConflict[40] = 0x11, 0x99
+	pqB[0], pqB[40] = 0x22, 0x01
+	pqC[0], pqC[40] = 0x33, 0x01
 
 	requests := []*heze.ValidatorPQRegistrationRequest{
 		{SourceAddress: bellatrix.ExecutionAddress{0xaa}, ValidatorPubkey: phase0.BLSPubKey{0x01}, PQData: pqA1},
@@ -890,7 +890,7 @@ func TestHezePQRegistrationIndexDemandDrivenAndPrefixReuse(t *testing.T) {
 			})
 			state.Balances = append(state.Balances, 32_000_000_000)
 
-			var pq [72]byte
+			var pq [80]byte
 			pq[0] = 0x70
 			pq[1] = byte(i + 1)
 			state.ValidatorPQRegistrations = append(state.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
@@ -900,8 +900,8 @@ func TestHezePQRegistrationIndexDemandDrivenAndPrefixReuse(t *testing.T) {
 		}
 
 		// Pre-existing registration for validator 0 (held prior to this block).
-		var preExisting0 [72]byte
-		preExisting0[0], preExisting0[36] = 0xa0, 0x01
+		var preExisting0 [80]byte
+		preExisting0[0], preExisting0[40] = 0xa0, 0x01
 		state.ValidatorPQRegistrations = append(state.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
 			ValidatorIndex: 0,
 			PQData:         preExisting0,
@@ -909,12 +909,12 @@ func TestHezePQRegistrationIndexDemandDrivenAndPrefixReuse(t *testing.T) {
 		return state
 	}
 
-	var preExisting0Claim, pqV0Step1, pqV0Step2, pqUnrelatedConflict, pqV3Fresh [72]byte
-	preExisting0Claim[0], preExisting0Claim[36] = 0xa0, 0x99 // same 36B prefix as validator 0's pre-existing registration
-	pqV0Step1[0], pqV0Step1[36] = 0xa1, 0x01
-	pqV0Step2[0], pqV0Step2[36] = 0xa2, 0x01
-	pqUnrelatedConflict[0], pqUnrelatedConflict[1], pqUnrelatedConflict[36] = 0x70, 0x05, 0xff // collides with unrelated validator's pre-existing prefix
-	pqV3Fresh[0], pqV3Fresh[36] = 0xa3, 0x01
+	var preExisting0Claim, pqV0Step1, pqV0Step2, pqUnrelatedConflict, pqV3Fresh [80]byte
+	preExisting0Claim[0], preExisting0Claim[40] = 0xa0, 0x99 // same 40B prefix as validator 0's pre-existing registration
+	pqV0Step1[0], pqV0Step1[40] = 0xa1, 0x01
+	pqV0Step2[0], pqV0Step2[40] = 0xa2, 0x01
+	pqUnrelatedConflict[0], pqUnrelatedConflict[1], pqUnrelatedConflict[40] = 0x70, 0x05, 0xff // collides with unrelated validator's pre-existing prefix
+	pqV3Fresh[0], pqV3Fresh[40] = 0xa3, 0x01
 
 	requests := []*heze.ValidatorPQRegistrationRequest{
 		// 1. Validator 1 conflicts with validator 0's pre-existing prefix 0xa0 -> rejected.

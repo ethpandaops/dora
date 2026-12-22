@@ -106,8 +106,8 @@ func getApiValidator(w http.ResponseWriter, r *http.Request) {
 	for _, validator := range relevantValidators {
 		isOnline := services.GlobalBeaconService.GetValidatorLiveness(validator.Index, 3) > 0
 		var pqDataHex string
-		if pqData, ok := pqRegistrations[validator.Index]; ok {
-			pqDataHex = fmt.Sprintf("0x%x", pqData[:])
+		if registration, ok := pqRegistrations[validator.Index]; ok {
+			pqDataHex = fmt.Sprintf("0x%x", registration.PQData[:])
 		}
 		data = append(data, &ApiValidatorResponseV1{
 			Activationeligibilityepoch: uint64(validator.Validator.ActivationEligibilityEpoch),
@@ -122,7 +122,7 @@ func getApiValidator(w http.ResponseWriter, r *http.Request) {
 			Status:                     validator.Status.String(),
 			Validatorindex:             uint64(validator.Index),
 			Withdrawableepoch:          uint64(validator.Validator.WithdrawableEpoch),
-			Withdrawalcredentials:      fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials),
+			Withdrawalcredentials:      fmt.Sprintf("0x%x", types.ValidatorCredentials(validator.Validator)),
 			PQData:                     pqDataHex,
 		})
 	}

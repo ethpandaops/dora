@@ -114,16 +114,15 @@ type APISlotData struct {
 	WithdrawalCount            uint64  `json:"withdrawalcount"`
 	BlobCount                  uint64  `json:"blob_count"`
 
-	PQ *APISlotPQData `json:"pq,omitempty"`
+	Izar *APISlotIzarData `json:"izar,omitempty"`
 }
 
-// APISlotPQData holds the block fields of the pq fork
-type APISlotPQData struct {
-	XMSSSignature        string `json:"xmss_signature"`
-	XMSSLeafIndex        uint64 `json:"xmss_leaf_index"`
-	VRFLeaf              string `json:"vrf_leaf"`
-	VRFProof             string `json:"vrf_proof"`
-	AttestationProofSize uint64 `json:"attestation_proof_size"`
+// APISlotIzarData holds the block fields of the Izar fork
+type APISlotIzarData struct {
+	XMSSSignature string `json:"xmss_signature"`
+	XMSSLeafIndex uint64 `json:"xmss_leaf_index"`
+	VRFLeaf       string `json:"vrf_leaf"`
+	VRFProof      string `json:"vrf_proof"`
 }
 
 // APISlotV1 returns information about a specific slot by slot number or block root
@@ -244,9 +243,9 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 	data.ExecGasUsed = dbSlot.EthGasUsed
 	data.ExecBaseFeePerGas = dbSlot.EthBaseFee
 
-	if chainState.GetSpecs().IsPqActive(chainState.EpochOfSlot(phase0.Slot(dbSlot.Slot))) {
+	if chainState.GetSpecs().IsIzarActive(chainState.EpochOfSlot(phase0.Slot(dbSlot.Slot))) {
 		blockData, err := services.GlobalBeaconService.GetSlotDetailsByBlockroot(r.Context(), phase0.Root(dbSlot.Root))
-		if err == nil && blockData != nil && blockData.Block != nil && blockData.Block.Version == spec.DataVersionPQ {
+		if err == nil && blockData != nil && blockData.Block != nil && blockData.Block.Version == spec.DataVersionIzar {
 			body := blockData.Block.Message.Body
 			vrfProof := make([]byte, 0, len(body.VRFReveal)*len(body.VRFReveal[0]))
 
@@ -255,12 +254,11 @@ func APISlotV1(w http.ResponseWriter, r *http.Request) {
 			}
 
 			signature := blockData.Block.Signature
-			data.PQ = &APISlotPQData{
-				XMSSSignature:        fmt.Sprintf("0x%x", signature[:]),
-				XMSSLeafIndex:        uint64(signature.LeafIndex()),
-				VRFLeaf:              fmt.Sprintf("0x%x", body.VRFReveal[0][:]),
-				VRFProof:             fmt.Sprintf("0x%x", vrfProof),
-				AttestationProofSize: uint64(len(body.Proof)),
+			data.Izar = &APISlotIzarData{
+				XMSSSignature: fmt.Sprintf("0x%x", signature[:]),
+				XMSSLeafIndex: uint64(signature.LeafIndex()),
+				VRFLeaf:       fmt.Sprintf("0x%x", body.VRFReveal[0][:]),
+				VRFProof:      fmt.Sprintf("0x%x", vrfProof),
 			}
 		}
 	}

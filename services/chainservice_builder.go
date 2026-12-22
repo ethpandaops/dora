@@ -10,6 +10,7 @@ import (
 
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 
 	"github.com/ethpandaops/dora/db"
@@ -223,8 +224,8 @@ func (bs *ChainService) GetBuilderIndexByPubkey(pubkey types.PubKey) (gloas.Buil
 }
 
 // GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
-func (bs *ChainService) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
-	return bs.beaconIndexer.GetBuilderIndexByDepositPubkey(pubkey)
+func (bs *ChainService) GetBuilderIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (gloas.BuilderIndex, bool) {
+	return bs.beaconIndexer.GetBuilderIndexByDepositPubkey(pubkey, withdrawalCredentials)
 }
 
 // GetActiveBuildersByIndexes batch-resolves the builder currently occupying each of the given
@@ -345,11 +346,11 @@ func (bs *ChainService) GetBuilderBalances() []phase0.Gwei {
 	return bs.beaconIndexer.GetRecentBuilderBalances(nil)
 }
 
-// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
-// for a builder pubkey from the most recent loaded epoch state, if present.
-func (bs *ChainService) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey) ([36]byte, bool) {
+// GetBuilderPQRegistration returns the PQ registration (EIP-8483) of a builder pubkey
+// from the most recent loaded epoch state, if present.
+func (bs *ChainService) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey) (heze.BuilderPQRegistration, bool) {
 	if bs.beaconIndexer == nil {
-		return [36]byte{}, false
+		return heze.BuilderPQRegistration{}, false
 	}
 	return bs.beaconIndexer.GetBuilderPQRegistration(builderPubkey, nil)
 }

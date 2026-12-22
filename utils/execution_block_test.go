@@ -100,7 +100,7 @@ func testPayload(t *testing.T, version spec.DataVersion) (*all.ExecutionPayload,
 			el = append(el, exit)
 		}
 		if version >= spec.DataVersionHeze {
-			var valPQ [72]byte
+			var valPQ [80]byte
 			valPQ[0], valPQ[71] = 0x11, 0x22
 			requests.ValidatorPQRegistrations = []*heze.ValidatorPQRegistrationRequest{{
 				SourceAddress:   bellatrix.ExecutionAddress{0x0e},
@@ -110,9 +110,10 @@ func testPayload(t *testing.T, version spec.DataVersion) (*all.ExecutionPayload,
 			valPQReq := append([]byte{0x05}, requests.ValidatorPQRegistrations[0].SourceAddress[:]...)
 			valPQReq = append(valPQReq, requests.ValidatorPQRegistrations[0].ValidatorPubkey[:]...)
 			valPQReq = append(valPQReq, valPQ[:]...)
+			valPQReq = append(valPQReq, 0, 0) // sweep threshold
 			el = append(el, valPQReq)
 
-			var bldPQ [36]byte
+			var bldPQ [40]byte
 			bldPQ[0], bldPQ[35] = 0x33, 0x44
 			requests.BuilderPQRegistrations = []*heze.BuilderPQRegistrationRequest{{
 				SourceAddress: bellatrix.ExecutionAddress{0x10},

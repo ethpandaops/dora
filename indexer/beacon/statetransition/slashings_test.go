@@ -6,9 +6,10 @@ import (
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 const gwei = phase0.Gwei(1_000_000_000)
@@ -247,24 +248,29 @@ func TestChurnLimits(t *testing.T) {
 	}
 }
 
-// newPQTestState builds a pq state whose validator i holds the XMSS key {i+1}.
-func newPQTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
+// newIzarTestState builds an Izar state whose validator i holds the XMSS key and execution
+// address {i+1}.
+func newIzarTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
 	specs := testSpecs()
 	specs.PreregistrationsLimit = 16
 	specs.PreregistrationExpiryEpochs = 4
+	specs.MaxEffectiveBalanceIzar = 8192 * uint64(gwei)
 
 	s := newTestState(specs, epoch, validatorCount)
-	s.Version = spec.DataVersionPQ
-	s.LatestExecutionPayloadBid = &all.ExecutionPayloadBid{Version: spec.DataVersionPQ}
+	s.Version = spec.DataVersionIzar
+	s.LatestExecutionPayloadBid = &all.ExecutionPayloadBid{Version: spec.DataVersionIzar}
 
 	for i, validator := range s.Validators {
-		validator.Version = spec.DataVersionPQ
+		validator.Version = spec.DataVersionIzar
 		validator.PublicKey = all.PubKey{byte(i + 1)}
+		validator.WithdrawalCredentials = nil
+		validator.ExecutionAddress = bellatrix.ExecutionAddress{byte(i + 1)}
+		validator.MaxEffectiveBalance = phase0.Gwei(specs.MaxEffectiveBalanceIzar)
 	}
 
 	return s
 }
 
-func xmssTestKey(id byte) pq.XMSSPubKey {
-	return pq.XMSSPubKey{id}
+func xmssTestKey(id byte) izar.XMSSPubKey {
+	return izar.XMSSPubKey{id}
 }

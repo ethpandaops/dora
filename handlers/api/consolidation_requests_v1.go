@@ -293,6 +293,8 @@ func getConsolidationResultMessage(result uint8) string {
 		return "Success"
 	case dbtypes.ConsolidationRequestResultTotalBalanceTooLow:
 		return "Error: Total active balance too low"
+	case dbtypes.ConsolidationRequestResultSameValidator:
+		return "Error: Source and target are the same validator"
 	case dbtypes.ConsolidationRequestResultQueueFull:
 		return "Error: Consolidation queue is full"
 	case dbtypes.ConsolidationRequestResultSrcNotFound:

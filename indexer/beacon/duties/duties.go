@@ -179,6 +179,7 @@ func GetProposerIndex(spec *consensus.ChainSpec, state *BeaconState, slot phase0
 	if spec.ElectraForkEpoch != nil && epoch >= phase0.Epoch(*spec.ElectraForkEpoch) {
 		// Electra fork
 		maxRandomValue := uint64(1<<16 - 1)
+		maxBalance := spec.MaxSelectionBalanceAt(epoch)
 
 		for i := uint64(0); ; i++ {
 			candidateIndex, err := ComputeShuffledIndex(spec, i%activeIndicesCount, activeIndicesCount, seed, true)
@@ -192,7 +193,7 @@ func GetProposerIndex(spec *consensus.ChainSpec, state *BeaconState, slot phase0
 
 			effectiveBal := uint64(state.GetEffectiveBalance(ActiveIndiceIndex(candidateIndex)))
 
-			if effectiveBal*maxRandomValue >= spec.MaxEffectiveBalanceElectra*uint64(randomValue) {
+			if effectiveBal*maxRandomValue >= maxBalance*uint64(randomValue) {
 				return ActiveIndiceIndex(candidateIndex), nil
 			}
 		}
@@ -222,7 +223,7 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	seed := GetSeed(spec, state, epoch, spec.DomainBeaconAttester)
 
 	validatorCount := state.GetActiveCount()
-	committeesPerSlot := spec.CommitteeCountPerSlot(epoch, validatorCount)
+	committeesPerSlot := SlotCommitteeCount(spec, validatorCount)
 	committeesCount := committeesPerSlot * spec.SlotsPerEpoch
 
 	// Save the shuffled indices in cache, this is only needed once per epoch or once per new committee index.
@@ -260,6 +261,19 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	}
 
 	return attesterDuties, nil
+}
+
+func SlotCommitteeCount(spec *consensus.ChainSpec, activeValidatorCount uint64) uint64 {
+	var committeesPerSlot = activeValidatorCount / spec.SlotsPerEpoch / spec.TargetCommitteeSize
+
+	if committeesPerSlot > spec.MaxCommitteesPerSlot {
+		return spec.MaxCommitteesPerSlot
+	}
+	if committeesPerSlot == 0 {
+		return 1
+	}
+
+	return committeesPerSlot
 }
 
 func ShuffleList(spec *consensus.ChainSpec, input []ActiveIndiceIndex, seed [32]byte) ([]ActiveIndiceIndex, error) {
@@ -381,6 +395,7 @@ func GetPtcDuties(
 	// Balance-weighted selection without shuffling (shuffle_indices=false)
 	// Uses same acceptance logic as GetProposerIndex (Electra-style 16-bit random values)
 	maxRandomValue := uint64(1<<16 - 1)
+	maxBalance := spec.MaxSelectionBalanceAt(epoch)
 	total := uint64(len(indices))
 	selected := make([]ActiveIndiceIndex, 0, ptcSize)
 
@@ -397,56 +412,10 @@ func GetPtcDuties(
 
 		effectiveBal := uint64(state.GetEffectiveBalance(candidateIndex))
 
-		if effectiveBal*maxRandomValue >= spec.MaxEffectiveBalanceElectra*randomValue {
+		if effectiveBal*maxRandomValue >= maxBalance*randomValue {
 			selected = append(selected, candidateIndex)
 		}
 	}
 
 	return selected, nil
-}
-
-// AggregatorsPerCommittee is AGGREGATORS_PER_COMMITTEE.
-const AggregatorsPerCommittee = 4
-
-// GetAggregatorDuties implements compute_aggregation_committee.
-func GetAggregatorDuties(
-	spec *consensus.ChainSpec,
-	state *BeaconState,
-	committee []ActiveIndiceIndex,
-	slot phase0.Slot,
-	committeeIndex uint64,
-) []ActiveIndiceIndex {
-	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
-	epochSeed := GetSeed(spec, state, epoch, spec.DomainSelectionProof)
-
-	seedData := append([]byte{}, epochSeed[:]...)
-	seedData = append(seedData, UintToBytes(uint64(slot))...)
-	seedData = append(seedData, UintToBytes(committeeIndex)...)
-	seed := Hash(seedData)
-
-	candidates := append([]ActiveIndiceIndex(nil), committee...)
-	aggregators := make([]ActiveIndiceIndex, 0, AggregatorsPerCommittee)
-	maxRandomValue := uint64(1<<16 - 1)
-
-	for len(aggregators) < AggregatorsPerCommittee && len(candidates) > 0 {
-		roundSeed := Hash(append(append([]byte{}, seed[:]...), UintToBytes(uint64(len(aggregators)))...))
-		total := uint64(len(candidates))
-		selected := -1
-
-		for i := uint64(0); selected < 0; i++ {
-			hash := Hash(append(append([]byte{}, roundSeed[:]...), UintToBytes(i/16)...))
-			offset := (i % 16) * 2
-			randomValue := BytesToUint(hash[offset : offset+2])
-			next := i % total
-
-			if uint64(state.GetEffectiveBalance(candidates[next]))*maxRandomValue >= spec.MaxEffectiveBalanceElectra*randomValue {
-				selected = int(next)
-			}
-		}
-
-		aggregators = append(aggregators, candidates[selected])
-		candidates = append(candidates[:selected], candidates[selected+1:]...)
-	}
-
-	return aggregators
 }

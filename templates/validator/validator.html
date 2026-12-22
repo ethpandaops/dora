@@ -168,6 +168,18 @@
           </div>
         </div>
         {{ end }}
+        {{ if .IsIzar }}
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Balance above this threshold is swept to the execution address; the effective balance is capped at it">Max Eff. Balance:</span></div>
+          <div class="col-md-10">{{ formatEthFromGwei .MaxEffectiveBalance }}</div>
+        </div>
+        {{ if not .ShowWithdrawAddress }}
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="The address withdrawals of this validator are sent to">W/Address:</span></div>
+          <div class="col-md-10 text-muted">none (balance is locked)</div>
+        </div>
+        {{ end }}
+        {{ else }}
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Represents the current withdrawal credentials for this validator">W/Credentials:</span></div>
           <div class="col-md-10 text-monospace">
@@ -175,6 +187,7 @@
             <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .WithdrawCredentials }}"></i>
           </div>
         </div>
+        {{ end }}
         {{ if .ShowWithdrawAddress }}
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Represents the current withdrawal credentials for this validator">W/Address:</span></div>
@@ -183,12 +196,20 @@
           </div>
         </div>
         {{ end }}
-        {{ if gt (len .PQData) 0 }}
+        {{ with .PQRegistration }}
         <div class="row border-bottom p-2 mx-0">
-          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Registered post-quantum key material for this validator (EIP-8483)">PQ Registration:</span></div>
-          <div class="col-md-10 text-monospace text-break">
-            0x{{ printf "%x" .PQData }}
-            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PQData }}"></i>
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Post-quantum registration of this validator (EIP-8483): its own key material, or a consolidation into another registered validator">PQ Registration:</span></div>
+          <div class="col-md-10">
+            {{ if .IsConsolidation }}
+              Consolidates into {{ formatValidatorWithIndex .TargetIndex .TargetName }}
+            {{ else }}
+              <span class="text-monospace text-break">0x{{ printf "%x" .PQData }}</span>
+              <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PQData }}"></i>
+              {{ if .SweepThreshold }}
+                <div class="text-muted">Sweep threshold: {{ .SweepThreshold }} ETH</div>
+              {{ end }}
+            {{ end }}
+            <div class="text-muted">Registered in <a href="/slot/{{ .Slot }}">slot {{ .Slot }}</a></div>
           </div>
         </div>
         {{ end }}

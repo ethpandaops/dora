@@ -8,7 +8,7 @@
           <th>Validator</th>
           <th>Amount</th>
           <th>Withdrawal Credentials</th>
-          <th>{{ if .Block.PQ }}VRF Root{{ else }}Signature{{ end }}</th>
+          <th>{{ if .Block.Izar }}VRF Root{{ else }}Signature{{ end }}</th>
         </tr>
       </thead>
       <tbody>
@@ -38,7 +38,7 @@
             <td>{{ formatFullEthFromGwei $deposit.Amount }}</td>
             <td>0x{{ printf "%x" $deposit.WithdrawalCreds }}</td>
             <td>
-              {{ if $.Block.PQ }}
+              {{ if $.Block.Izar }}
               0x{{ printf "%x" (slice $deposit.Signature 0 36) }}
               <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" (slice $deposit.Signature 0 36) }}"></i>
               {{ else }}

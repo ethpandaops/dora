@@ -329,6 +329,8 @@ func getConsolidationResultMessage(result uint8, chainState *consensus.ChainStat
 	case dbtypes.ConsolidationRequestResultTotalBalanceTooLow:
 		requiredBalance := getConsolidationRequiredBalance(chainState, epoch)
 		return fmt.Sprintf("Error: Total active balance too low (required: %v ETH)", requiredBalance/beacon.EtherGweiFactor)
+	case dbtypes.ConsolidationRequestResultSameValidator:
+		return "Error: Source and target are the same validator"
 	case dbtypes.ConsolidationRequestResultQueueFull:
 		return "Error: Consolidation queue is full"
 	case dbtypes.ConsolidationRequestResultSrcNotFound:

@@ -5,35 +5,35 @@ import (
 
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 )
 
 // PubKey is a validator or builder public key as execution layer requests carry it:
-// a BLS key, or 12 zero bytes followed by an XMSS key.
+// a BLS key, or 8 zero bytes followed by an XMSS key.
 type PubKey [48]byte
 
 // PubKeyFromState converts the public key of a beacon state validator or builder.
 func PubKeyFromState(version spec.DataVersion, key all.PubKey) PubKey {
-	if version != spec.DataVersionPQ {
+	if version != spec.DataVersionIzar {
 		return PubKey(key)
 	}
 
 	var pubkey PubKey
 
-	copy(pubkey[pq.DepositPrefixSize:], key[:pq.XMSSPubKeySize])
+	copy(pubkey[izar.DepositPrefixSize:], key[:izar.XMSSPubKeySize])
 
 	return pubkey
 }
 
-// PubKeyFromBytes parses a 48-byte key or a bare 36-byte XMSS key.
+// PubKeyFromBytes parses a 48-byte key or a bare 40-byte XMSS key.
 func PubKeyFromBytes(data []byte) (PubKey, bool) {
 	var pubkey PubKey
 
 	switch len(data) {
 	case len(pubkey):
 		copy(pubkey[:], data)
-	case pq.XMSSPubKeySize:
-		copy(pubkey[pq.DepositPrefixSize:], data)
+	case izar.XMSSPubKeySize:
+		copy(pubkey[izar.DepositPrefixSize:], data)
 	default:
 		return pubkey, false
 	}
@@ -43,7 +43,7 @@ func PubKeyFromBytes(data []byte) (PubKey, bool) {
 
 // IsXMSS reports whether the key is an XMSS key.
 func (k PubKey) IsXMSS() bool {
-	for _, b := range k[:pq.DepositPrefixSize] {
+	for _, b := range k[:izar.DepositPrefixSize] {
 		if b != 0 {
 			return false
 		}
@@ -60,7 +60,7 @@ func (k PubKey) StateKey() all.PubKey {
 
 	var key all.PubKey
 
-	copy(key[:], k[pq.DepositPrefixSize:])
+	copy(key[:], k[izar.DepositPrefixSize:])
 
 	return key
 }
@@ -70,10 +70,10 @@ func (k PubKey) Bytes() []byte {
 	return k[:]
 }
 
-// Native returns the key in its own length: 36 bytes for XMSS, 48 for BLS.
+// Native returns the key in its own length: 40 bytes for XMSS, 48 for BLS.
 func (k PubKey) Native() []byte {
 	if k.IsXMSS() {
-		return k[pq.DepositPrefixSize:]
+		return k[izar.DepositPrefixSize:]
 	}
 
 	return k[:]

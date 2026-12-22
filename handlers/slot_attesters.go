@@ -101,7 +101,7 @@ type attesterGroups struct {
 	groups           map[string]*attesterGroup
 	slotMs           uint32
 	attestationDueMs uint32
-	lateMs           uint32
+	aggregateDueMs   uint32
 }
 
 func (g *attesterGroups) group(index phase0.ValidatorIndex, slot phase0.Slot) (*attesterGroup, *attesterNode) {
@@ -193,7 +193,7 @@ func (g *attesterGroups) addArrival(index phase0.ValidatorIndex, slot phase0.Slo
 		}
 	}
 
-	if seenMs >= g.lateMs {
+	if seenMs >= g.aggregateDueMs {
 		group.client.AfterDue++
 
 		if node != nil {
@@ -469,12 +469,10 @@ func buildSlotAttestersData(ctx context.Context, slot phase0.Slot, blockRoot str
 		BucketMs:         attesterBucketMs,
 		AttestationDueMs: attestationDeadlineMs(chainState, slot),
 		AggregateDueMs:   aggregateDeadlineMs(chainState, slot),
-		LateMs:           lateAttestationMs(chainState, slot),
 		Seen:             uint64(len(arrivals)),
 		BeaconNodes:      fromBeaconNodes,
 		OtherRoots:       otherRoots,
 	}
-	response.AggregateSendMs, response.CutoffMs = aggregatorSchedule(chainState, slot)
 
 	cacheTimeout := attesterCacheTimeout(chainState, settled, slotTime)
 
@@ -499,7 +497,7 @@ func buildSlotAttestersData(ctx context.Context, slot phase0.Slot, blockRoot str
 		groups:           map[string]*attesterGroup{},
 		slotMs:           slotMs,
 		attestationDueMs: response.AttestationDueMs,
-		lateMs:           response.LateMs,
+		aggregateDueMs:   response.AggregateDueMs,
 	}
 
 	response.Expected = groups.addExpected(queryCtx, slot, slot+1)

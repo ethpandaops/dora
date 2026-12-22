@@ -123,7 +123,7 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 	processOperations(s, block, parentSlot)
 
 	// process_sync_aggregate
-	if !s.isPQ() {
+	if !s.isIzar() {
 		processSyncAggregate(s, block)
 	}
 
@@ -194,8 +194,8 @@ func processRandao(s *stateAccessor, block *all.SignedBeaconBlock) {
 	epoch := s.currentEpoch()
 	idx := uint64(epoch) % s.specs.EpochsPerHistoricalVector
 
-	// pq: the revealed VRF leaf is mixed in
-	if s.isPQ() {
+	// Izar: the revealed VRF leaf is mixed in
+	if s.isIzar() {
 		leaf := block.Message.Body.VRFReveal[0]
 
 		data := make([]byte, 0, 32+len(leaf)+len(s.specs.DomainRandao))

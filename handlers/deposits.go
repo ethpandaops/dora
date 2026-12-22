@@ -177,7 +177,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 				IsBuilder:             isBuilder,
 			}
 
-			owner := resolveDepositPubkeyOwner(types.PubKey(depositTx.PublicKey))
+			owner := resolveDepositPubkeyOwner(types.PubKey(depositTx.PublicKey), depositTx.WithdrawalCredentials)
 			switch {
 			case owner.Validator != nil:
 				depositTxData.ValidatorExists = true
@@ -260,7 +260,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 				}
 			}
 
-			owner := resolveDepositPubkeyOwner(types.PubKey(deposit.PublicKey()))
+			owner := resolveDepositPubkeyOwner(types.PubKey(deposit.PublicKey()), deposit.WithdrawalCredentials())
 			switch {
 			case owner.Validator != nil:
 				depositData.ValidatorExists = true
@@ -331,7 +331,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 					Postponed:             queueEntry.Postponed,
 				}
 
-				owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey))
+				owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey), depositData.Withdrawalcredentials)
 				switch {
 				case owner.Validator != nil:
 					depositData.ValidatorExists = true

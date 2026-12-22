@@ -147,13 +147,15 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 		Balance:             uint64(validator.Balance),
 		EffectiveBalance:    uint64(validator.Validator.EffectiveBalance),
 		BeaconState:         validator.Status.String(),
-		WithdrawCredentials: validator.Validator.WithdrawalCredentials,
+		WithdrawCredentials: types.ValidatorCredentials(validator.Validator),
 		TabView:             tabView,
 		ElectraIsActive:     specs.ElectraForkEpoch != nil && uint64(chainState.CurrentEpoch()) >= *specs.ElectraForkEpoch,
 	}
 
-	if validator.Validator.Version == spec.DataVersionPQ {
+	if validator.Validator.Version == spec.DataVersionIzar {
 		pageData.VRFRoot = validator.Validator.VRFRoot[:]
+		pageData.IsIzar = true
+		pageData.MaxEffectiveBalance = uint64(validator.Validator.MaxEffectiveBalance)
 	}
 
 	// The actual balance is only available while a recent epoch state is loaded; right
@@ -220,12 +222,23 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 		pageData.ExitEpoch = uint64(validator.Validator.ExitEpoch)
 		pageData.ExitTs = chainState.EpochToTime(validator.Validator.ExitEpoch)
 	}
-	if validator.Validator.WithdrawalCredentials[0] == 0x01 || validator.Validator.WithdrawalCredentials[0] == 0x02 {
+	if types.ValidatorCredType(validator.Validator) != types.CredTypeBLS {
 		pageData.ShowWithdrawAddress = true
-		pageData.WithdrawAddress = validator.Validator.WithdrawalCredentials[12:]
+		pageData.WithdrawAddress = types.ValidatorCredentials(validator.Validator)[12:]
 	}
-	if pqData, ok := services.GlobalBeaconService.GetValidatorPQRegistration(validator.Index); ok {
-		pageData.PQData = pqData[:]
+	if registration, ok := services.GlobalBeaconService.GetValidatorPQRegistration(validator.Index); ok {
+		pageData.PQRegistration = &models.ValidatorPagePQRegistration{
+			Slot:           uint64(registration.Slot),
+			SweepThreshold: uint64(registration.SweepThreshold),
+		}
+
+		if registration.TargetIndex == validator.Index {
+			pageData.PQRegistration.PQData = registration.PQData[:]
+		} else {
+			pageData.PQRegistration.IsConsolidation = true
+			pageData.PQRegistration.TargetIndex = uint64(registration.TargetIndex)
+			pageData.PQRegistration.TargetName = services.GlobalBeaconService.GetValidatorName(uint64(registration.TargetIndex))
+		}
 	}
 
 	// Build the lifecycle timeline (Deposited -> Pending -> Active -> Exited). Post-Electra
@@ -501,7 +514,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			}
 
 			// Add validator status
-			if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey())); !found {
+			if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey()), deposit.WithdrawalCredentials()); !found {
 				depositData.ValidatorStatus = "Deposited"
 				depositData.ValidatorExists = false
 			} else {

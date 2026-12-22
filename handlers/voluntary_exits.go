@@ -178,7 +178,7 @@ func buildFilteredVoluntaryExitsPageData(ctx context.Context, pageIdx uint64, pa
 			voluntaryExitData.ValidatorStatus = "Unknown"
 		} else {
 			voluntaryExitData.PublicKey = types.ValidatorKey(validator.Validator).Bytes()
-			voluntaryExitData.WithdrawalCreds = validator.Validator.WithdrawalCredentials
+			voluntaryExitData.WithdrawalCreds = types.ValidatorCredentials(validator.Validator)
 
 			if strings.HasPrefix(validator.Status.String(), "pending") {
 				voluntaryExitData.ValidatorStatus = "Pending"

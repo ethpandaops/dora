@@ -202,7 +202,7 @@ func buildExitsPageData(ctx context.Context, firstEpoch uint64, pageSize uint64,
 					exitData.ValidatorStatus = "Unknown"
 				} else {
 					exitData.PublicKey = types.ValidatorKey(validator.Validator).Bytes()
-					exitData.WithdrawalCreds = validator.Validator.WithdrawalCredentials
+					exitData.WithdrawalCreds = types.ValidatorCredentials(validator.Validator)
 
 					if strings.HasPrefix(validator.Status.String(), "pending") {
 						exitData.ValidatorStatus = "Pending"
@@ -307,7 +307,7 @@ func buildExitsPageData(ctx context.Context, firstEpoch uint64, pageSize uint64,
 				ValidatorIndex:   uint64(validator.Index),
 				ValidatorName:    services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
 				PublicKey:        types.ValidatorKey(validator.Validator).Bytes(),
-				WithdrawalCreds:  validator.Validator.WithdrawalCredentials,
+				WithdrawalCreds:  types.ValidatorCredentials(validator.Validator),
 				EffectiveBalance: uint64(validator.Validator.EffectiveBalance),
 				ExitEpoch:        uint64(validator.Validator.ExitEpoch),
 			}

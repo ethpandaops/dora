@@ -6,20 +6,20 @@ import (
 
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 )
 
 func TestPubKeyForms(t *testing.T) {
-	xmss := pq.XMSSPubKey{0xff, 0x01, 0x02}
+	xmss := izar.XMSSPubKey{0xff, 0x01, 0x02}
 	xmss[35] = 0x7a
 
 	var stateKey all.PubKey
 
 	copy(stateKey[:], xmss[:])
 
-	key := PubKeyFromState(spec.DataVersionPQ, stateKey)
+	key := PubKeyFromState(spec.DataVersionIzar, stateKey)
 	if !key.IsXMSS() || key != PubKey(xmss.DepositPubKey()) {
-		t.Fatalf("pq state key = %x, want the deposit form", key[:])
+		t.Fatalf("izar state key = %x, want the deposit form", key[:])
 	}
 
 	if key.StateKey() != stateKey || !bytes.Equal(key.Native(), xmss[:]) {

@@ -213,8 +213,9 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 		GloasIsActive:    specs.GloasForkEpoch != nil && uint64(currentEpoch) >= *specs.GloasForkEpoch,
 	}
 
-	if pqData, ok := services.GlobalBeaconService.GetBuilderPQRegistration(phase0.BLSPubKey(builder.PublicKey)); ok {
-		pageData.PQData = pqData[:]
+	if registration, ok := services.GlobalBeaconService.GetBuilderPQRegistration(phase0.BLSPubKey(builder.PublicKey)); ok {
+		pageData.PQData = registration.PQData[:]
+		pageData.PQSlot = uint64(registration.Slot)
 	}
 
 	// Index-keyed names and buildoor links belong to the current occupant of the index, so a

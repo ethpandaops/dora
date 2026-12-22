@@ -18,8 +18,9 @@ import (
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 )
 
 func (bs *ChainService) GetValidatorByIndex(index phase0.ValidatorIndex, withBalance bool) *v1all.Validator {
@@ -32,8 +33,8 @@ func (bs *ChainService) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 }
 
 // GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
-func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
-	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey)
+func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey, withdrawalCredentials)
 }
 
 // IsProjectedValidatorIndex reports whether the given index currently resolves to a
@@ -378,15 +379,15 @@ type ValidatorWithIndex struct {
 	Validator *all.Validator
 }
 
-// pubkeyFilterPrefix returns a pubkey filter as a prefix of the stored key form: on a pq
+// pubkeyFilterPrefix returns a pubkey filter as a prefix of the stored key form: on an Izar
 // chain an XMSS key prefix is preceded by the zero bytes the stored form starts with.
 func (bs *ChainService) pubkeyFilterPrefix(prefix []byte) []byte {
 	chainState := bs.consensusPool.GetChainState()
-	if len(prefix) > pq.XMSSPubKeySize || !chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+	if len(prefix) > izar.XMSSPubKeySize || !chainState.GetSpecs().IsIzarActive(chainState.CurrentEpoch()) {
 		return prefix
 	}
 
-	return append(make([]byte, pq.DepositPrefixSize, pq.DepositPrefixSize+len(prefix)), prefix...)
+	return append(make([]byte, izar.DepositPrefixSize, izar.DepositPrefixSize+len(prefix)), prefix...)
 }
 
 // balanceAt returns the balance at the given validator index, or 0 if the index is
@@ -409,18 +410,18 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 	return orderBy == dbtypes.ValidatorOrderBalanceAsc || orderBy == dbtypes.ValidatorOrderBalanceDesc
 }
 
-// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
-// for a validator from the most recent loaded epoch state, if present.
-func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([72]byte, bool) {
+// GetValidatorPQRegistration returns the PQ registration (EIP-8483) of a validator
+// from the most recent loaded epoch state, if present.
+func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) (heze.ValidatorPQRegistration, bool) {
 	if bs.beaconIndexer == nil {
-		return [72]byte{}, false
+		return heze.ValidatorPQRegistration{}, false
 	}
 	return bs.beaconIndexer.GetValidatorPQRegistration(validatorIndex, nil)
 }
 
-// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
-// for a batch of validator indices from the most recent loaded epoch state.
-func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][72]byte {
+// GetValidatorPQRegistrations returns the PQ registrations (EIP-8483) of a batch of
+// validator indices from the most recent loaded epoch state.
+func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex]heze.ValidatorPQRegistration {
 	if bs.beaconIndexer == nil {
 		return nil
 	}
@@ -498,20 +499,16 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 			}
 		}
 		if filter.WithdrawalAddress != nil {
-			if validator.WithdrawalCredentials[0] != 0x01 && validator.WithdrawalCredentials[0] != 0x02 {
-				return nil
-			}
-			if !bytes.Equal(validator.WithdrawalCredentials[12:], filter.WithdrawalAddress[:]) {
+			address, hasAddress := types.ValidatorWithdrawalAddress(validator)
+			if !hasAddress || !bytes.Equal(address, filter.WithdrawalAddress[:]) {
 				return nil
 			}
 		}
-		if filter.WithdrawalCreds != nil && !bytes.Equal(validator.WithdrawalCredentials, filter.WithdrawalCreds) {
+		if filter.WithdrawalCreds != nil && !bytes.Equal(types.ValidatorCredentials(validator), filter.WithdrawalCreds) {
 			return nil
 		}
-		if len(filter.WithdrawalCredTypes) > 0 {
-			if len(validator.WithdrawalCredentials) == 0 || !slices.Contains(filter.WithdrawalCredTypes, validator.WithdrawalCredentials[0]) {
-				return nil
-			}
+		if len(filter.WithdrawalCredTypes) > 0 && !slices.Contains(filter.WithdrawalCredTypes, types.ValidatorCredType(validator)) {
+			return nil
 		}
 		if filter.ValidatorName != "" {
 			vname := bs.validatorNames.GetValidatorName(uint64(index))

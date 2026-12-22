@@ -155,7 +155,7 @@ func buildValidatorsWithdrawalDashboardPageData(query string) (*models.Validator
 			EffectiveBalance:  uint64(validator.Validator.EffectiveBalance),
 			State:             validatorWithdrawalDashboardState(validator.Status),
 			LivenessMax:       uint8(livenessEpochs),
-			WithdrawalAddress: utils.WithdrawalCredentialsAddress(validator.Validator.WithdrawalCredentials),
+			WithdrawalAddress: utils.WithdrawalCredentialsAddress(types.ValidatorCredentials(validator.Validator)),
 		}
 
 		pageData.TotalBalance += validatorData.Balance
@@ -250,7 +250,7 @@ func getWithdrawalDashboardQueuedDepositCount(withdrawalAddress []byte, withdraw
 			continue
 		}
 
-		if _, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.Pubkey)); found {
+		if _, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials); found {
 			continue
 		}
 		newValidators[string(deposit.Pubkey[:])] = true
