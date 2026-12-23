@@ -15,6 +15,7 @@ import (
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -134,8 +135,8 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 		MinIndex:  minIndex,
 		MaxIndex:  maxIndex,
 		PublicKey: common.FromHex(publickey),
-		MinAmount: minAmount,
-		MaxAmount: maxAmount,
+		MinAmount: utils.EthToGwei(minAmount),
+		MaxAmount: utils.EthToGwei(maxAmount),
 	})
 
 	// Calculate total pages

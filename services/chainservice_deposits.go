@@ -1007,8 +1007,8 @@ type QueuedDepositFilter struct {
 	PublicKey         []byte
 	WithdrawalAddress []byte
 	WithdrawalCreds   []byte
-	MinAmount         uint64
-	MaxAmount         uint64
+	MinAmount         uint64 // in gwei
+	MaxAmount         uint64 // in gwei
 }
 
 func (bs *ChainService) GetFilteredQueuedDeposits(ctx context.Context, filter *QueuedDepositFilter) []*IndexedDepositQueueEntry {
@@ -1022,9 +1022,13 @@ func (bs *ChainService) GetFilteredQueuedDeposits(ctx context.Context, filter *Q
 		return nil
 	}
 
-	// Filter queue entries based on criteria
+	return filterQueuedDeposits(queue.Queue, filter)
+}
+
+// filterQueuedDeposits returns the queue entries that match the filter criteria.
+func filterQueuedDeposits(queue []*IndexedDepositQueueEntry, filter *QueuedDepositFilter) []*IndexedDepositQueueEntry {
 	filteredQueue := make([]*IndexedDepositQueueEntry, 0)
-	for _, entry := range queue.Queue {
+	for _, entry := range queue {
 		if filter.MinIndex > 0 && (entry.DepositIndex == nil || *entry.DepositIndex < filter.MinIndex) {
 			continue
 		}

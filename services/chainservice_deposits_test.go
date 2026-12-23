@@ -1,6 +1,7 @@
 package services
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/ethpandaops/dora/dbtypes"
@@ -459,5 +460,38 @@ func TestAssignDepositIndexesBySlotSkipsUnflagged(t *testing.T) {
 	}
 	if got[2] != nil {
 		t.Errorf("index[2] = %d, want nil (no matching deposit)", *got[2])
+	}
+}
+
+// TestFilterQueuedDepositsAmount checks that the queue amount filters are inclusive gwei amounts.
+func TestFilterQueuedDepositsAmount(t *testing.T) {
+	const oneEth, fullDeposit = phase0.Gwei(1_000_000_000), phase0.Gwei(32_000_000_000)
+	queue := []*IndexedDepositQueueEntry{
+		{PendingDeposit: queueEntryAt(100, 1, oneEth)},
+		{PendingDeposit: queueEntryAt(100, 2, fullDeposit)},
+	}
+
+	tests := []struct {
+		name   string
+		filter QueuedDepositFilter
+		want   []phase0.Gwei
+	}{
+		{"unfiltered", QueuedDepositFilter{}, []phase0.Gwei{oneEth, fullDeposit}},
+		{"min 32 ETH", QueuedDepositFilter{MinAmount: 32_000_000_000}, []phase0.Gwei{fullDeposit}},
+		{"min above 32 ETH", QueuedDepositFilter{MinAmount: 32_000_000_001}, []phase0.Gwei{}},
+		{"max 1 ETH", QueuedDepositFilter{MaxAmount: 1_000_000_000}, []phase0.Gwei{oneEth}},
+		{"max below 1 ETH", QueuedDepositFilter{MaxAmount: 999_999_999}, []phase0.Gwei{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := []phase0.Gwei{}
+			for _, entry := range filterQueuedDeposits(queue, &tt.filter) {
+				got = append(got, entry.PendingDeposit.Amount)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("amounts = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }
