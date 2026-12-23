@@ -399,29 +399,55 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
 }
 
-// DepositPubkey returns the key a deposit naming pubkey is for: on an Izar chain a legacy
-// BLS key maps to an XMSS key derived from it and the withdrawal credentials.
-func (indexer *Indexer) DepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) types.PubKey {
+// DepositPubkey returns the key a deposit processed in the given epoch is for: from Izar on a
+// legacy BLS key maps to an XMSS key derived from it and the withdrawal credentials.
+func (indexer *Indexer) DepositPubkey(epoch phase0.Epoch, pubkey types.PubKey, withdrawalCredentials []byte) types.PubKey {
 	if pubkey.IsXMSS() {
 		return pubkey
 	}
 
-	chainState := indexer.consensusPool.GetChainState()
-	if specs := chainState.GetSpecs(); specs == nil || !specs.IsIzarActive(chainState.CurrentEpoch()) {
+	if specs := indexer.consensusPool.GetChainState().GetSpecs(); specs == nil || !specs.IsIzarActive(epoch) {
 		return pubkey
 	}
 
 	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey), withdrawalCredentials))
 }
 
+// DepositPubkeys returns the keys a deposit naming pubkey can be for, in the order they apply.
+// On an Izar chain a legacy BLS key names the validator or builder that held it before the
+// fork, by that key or by the XMSS key the fork derived from it, and otherwise the key bound
+// to the withdrawal credentials.
+func (indexer *Indexer) DepositPubkeys(pubkey types.PubKey, withdrawalCredentials []byte) []types.PubKey {
+	depositPubkey := indexer.DepositPubkey(indexer.consensusPool.GetChainState().CurrentEpoch(), pubkey, withdrawalCredentials)
+	if depositPubkey == pubkey {
+		return []types.PubKey{pubkey}
+	}
+
+	legacyPubkey := types.PubKey(statetransition.ComputeLegacyXMSSPubkey(phase0.BLSPubKey(pubkey)).DepositPubKey())
+
+	return []types.PubKey{pubkey, legacyPubkey, depositPubkey}
+}
+
 // GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
 func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
-	return indexer.GetValidatorIndexByPubkey(indexer.DepositPubkey(pubkey, withdrawalCredentials))
+	for _, key := range indexer.DepositPubkeys(pubkey, withdrawalCredentials) {
+		if index, found := indexer.GetValidatorIndexByPubkey(key); found {
+			return index, true
+		}
+	}
+
+	return 0, false
 }
 
 // GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
 func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (gloas.BuilderIndex, bool) {
-	return indexer.GetBuilderIndexByPubkey(indexer.DepositPubkey(pubkey, withdrawalCredentials))
+	for _, key := range indexer.DepositPubkeys(pubkey, withdrawalCredentials) {
+		if index, found := indexer.GetBuilderIndexByPubkey(key); found {
+			return index, true
+		}
+	}
+
+	return 0, false
 }
 
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
@@ -815,6 +841,8 @@ func (indexer *Indexer) GetRecentBuilderBalances(overrideForkId *ForkKey) []phas
 // applyBuilderBalanceChanges extracts withdrawals and deposit requests from a
 // cached block body and applies the corresponding builder balance changes.
 func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phase0.Gwei, isEip7732 bool) {
+	epoch := indexer.consensusPool.GetChainState().EpochOfSlot(block.Slot)
+
 	// Apply withdrawals (decrease builder balances).
 	if isEip7732 {
 		payload := block.GetExecutionPayload(indexer.ctx)
@@ -836,7 +864,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(epoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

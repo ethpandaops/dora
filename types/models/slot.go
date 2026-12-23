@@ -60,10 +60,18 @@ const (
 
 // SlotPageIzarData holds the block fields of the Izar fork.
 type SlotPageIzarData struct {
-	Signature          []byte `json:"signature"`
-	SignatureLeafIndex uint64 `json:"signature_leaf_index"`
-	VRFLeaf            []byte `json:"vrf_leaf" ssz-size:"40"`
-	VRFProof           []byte `json:"vrf_proof"`
+	Signature             []byte `json:"signature"`
+	SignatureLeafIndex    uint64 `json:"signature_leaf_index"`
+	VRFLeaf               []byte `json:"vrf_leaf" ssz-size:"40"`
+	VRFProof              []byte `json:"vrf_proof"`
+	AttestationSignatures uint64 `json:"attestation_signatures"`
+}
+
+// SlotPageXMSSSignature identifies the XMSS signature of one attester of an Izar attestation: its
+// leaf index and the first bytes of the signature after it.
+type SlotPageXMSSSignature struct {
+	LeafIndex uint32 `json:"leaf_index"`
+	Prefix    []byte `json:"prefix" ssz-size:"8"`
 }
 
 type SlotPageBlockData struct {
@@ -102,7 +110,6 @@ type SlotPageBlockData struct {
 	BuilderExitRequestsCount             uint64                  `json:"builder_exit_requests_count"`
 	ValidatorPQRegistrationRequestsCount uint64                  `json:"validator_pq_registration_requests_count"`
 	BuilderPQRegistrationRequestsCount   uint64                  `json:"builder_pq_registration_requests_count"`
-	PreregistrationsCount                uint64                  `json:"preregistrations_count"`
 	VoluntaryExitRequestsCount           uint64                  `json:"voluntary_exit_requests_count"`
 	SweepThresholdRequestsCount          uint64                  `json:"sweep_threshold_requests_count"`
 	Izar                                 *SlotPageIzarData       `json:"izar,omitempty" ssz-type:"optional"`
@@ -135,7 +142,6 @@ type SlotPageBlockData struct {
 	BuilderExitRequests             []*SlotPageBuilderExitRequest             `json:"builder_exit_requests"`               // Builder exit requests processed by this block (Gloas)
 	ValidatorPQRegistrationRequests []*SlotPageValidatorPQRegistrationRequest `json:"validator_pq_registration_requests"`  // Validator PQ registration requests processed by this block (Heze)
 	BuilderPQRegistrationRequests   []*SlotPageBuilderPQRegistrationRequest   `json:"builder_pq_registration_requests"`    // Builder PQ registration requests processed by this block (Heze)
-	Preregistrations                []*SlotPagePreregistration                `json:"preregistrations"`                    // Validator and builder preregistration requests (Izar)
 	VoluntaryExitRequests           []*SlotPageVoluntaryExitRequest           `json:"voluntary_exit_requests"`             // Voluntary exit requests (Izar)
 	SweepThresholdRequests          []*SlotPageSweepThresholdRequest          `json:"sweep_threshold_requests"`            // Set sweep threshold requests (Izar)
 	Bids                            []*SlotPageBid                            `json:"bids"`                                // Execution payload bids for this block (ePBS)
@@ -272,7 +278,8 @@ type SlotPageAttestation struct {
 
 	PayloadStatus *uint64 `json:"payload_status,omitempty" ssz-type:"optional"`
 
-	Signature []byte `json:"signature" ssz-size:"96"`
+	Signature      []byte                   `json:"signature" ssz-size:"96"`
+	XMSSSignatures []*SlotPageXMSSSignature `json:"xmss_signatures" ssz-max:"131072"`
 
 	BeaconBlockRoot []byte `json:"beaconblockroot" ssz-size:"32"`
 	BeaconBlockSlot uint64 `json:"beaconblockslot"`
@@ -445,14 +452,6 @@ type SlotPageBuilderDepositRequest struct {
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	IsInactiveBuilder bool   `json:"is_inactive_builder"` // pubkey is a known builder but its index was reused
-}
-
-// SlotPagePreregistration is a validator or builder preregistration request.
-type SlotPagePreregistration struct {
-	IsBuilder       bool   `json:"is_builder"`
-	PublicKey       []byte `json:"pubkey" ssz-size:"48"`
-	WithdrawalCreds []byte `json:"withdrawal_creds" ssz-size:"32"`
-	VRFRoot         []byte `json:"vrf_root"`
 }
 
 // SlotPageVoluntaryExitRequest is an execution layer voluntary exit request.

@@ -301,25 +301,3 @@ func processPendingConsolidations(s *stateAccessor) {
 
 	s.PendingConsolidations = s.PendingConsolidations[nextPendingConsolidation:]
 }
-
-// processPreregistrationExpiry implements process_preregistration_expiry.
-func processPreregistrationExpiry(s *stateAccessor) {
-	latestPayloadEpoch := phase0.Epoch(uint64(s.LatestExecutionPayloadBid.Slot) / s.specs.SlotsPerEpoch)
-
-	validators := s.ValidatorPreregistrations[:0:0]
-	for _, preregistration := range s.ValidatorPreregistrations {
-		if latestPayloadEpoch < preregistration.ExpiryEpoch {
-			validators = append(validators, preregistration)
-		}
-	}
-
-	builders := s.BuilderPreregistrations[:0:0]
-	for _, preregistration := range s.BuilderPreregistrations {
-		if latestPayloadEpoch < preregistration.ExpiryEpoch {
-			builders = append(builders, preregistration)
-		}
-	}
-
-	s.ValidatorPreregistrations = validators
-	s.BuilderPreregistrations = builders
-}

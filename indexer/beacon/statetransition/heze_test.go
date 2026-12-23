@@ -268,7 +268,7 @@ func TestUpgradeToHezeDropsEth1AndInitializesPQRegistrations(t *testing.T) {
 	}
 }
 
-func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
+func TestHezePQRegistrationRequests(t *testing.T) {
 	specs := testHezeSpecs(1)
 	ds := dynssz.GetGlobalDynSsz()
 	st := NewStateTransition(specs, ds)
@@ -377,34 +377,17 @@ func TestHezePQRegistrationRequestsAndRemovals(t *testing.T) {
 		t.Fatalf("builder 0 PQ registration not updated: %+v", state.BuilderPQRegistrations[0])
 	}
 
-	// 5. Removing validator PQ registration on consolidation and exit uses swap-and-pop (PR-5978),
-	// and builder exit removes builder PQ registration.
-	// List is currently [val 0, val 3, val 2]. Consolidating validator 0 swaps val 2 into index 0 -> [val 2, val 3].
+	// 5. Exits and consolidations keep the registrations.
 	processConsolidationRequest(s, &electra.ConsolidationRequest{
 		SourceAddress: bellatrix.ExecutionAddress{0xaa},
 		SourcePubkey:  phase0.BLSPubKey{0x01},
 		TargetPubkey:  phase0.BLSPubKey{0x02},
 	})
-	if len(state.ValidatorPQRegistrations) != 2 ||
-		state.ValidatorPQRegistrations[0].ValidatorIndex != 2 ||
-		state.ValidatorPQRegistrations[1].ValidatorIndex != 3 {
-		t.Fatalf("consolidation did not swap-and-pop source validator PQ registration: %+v", state.ValidatorPQRegistrations)
-	}
-
-	// Exit validator 2 swaps val 3 into index 0 -> [val 3], then exit validator 3 -> [].
 	initiateValidatorExit(s, 2)
-	if len(state.ValidatorPQRegistrations) != 1 || state.ValidatorPQRegistrations[0].ValidatorIndex != 3 {
-		t.Fatalf("initiateValidatorExit(2) did not swap-and-pop validator PQ registration: %+v", state.ValidatorPQRegistrations)
-	}
-	initiateValidatorExit(s, 3)
-	if len(state.ValidatorPQRegistrations) != 0 {
-		t.Fatalf("initiateValidatorExit(3) did not remove validator PQ registration: %+v", state.ValidatorPQRegistrations)
-	}
-
-	// Exit builder 0 removes its PQ registration.
 	initiateBuilderExit(s, 0)
-	if len(state.BuilderPQRegistrations) != 0 {
-		t.Fatalf("initiateBuilderExit did not remove builder PQ registration: %+v", state.BuilderPQRegistrations)
+
+	if len(state.ValidatorPQRegistrations) != 3 || len(state.BuilderPQRegistrations) != 1 {
+		t.Fatalf("exits removed PQ registrations: %+v, %+v", state.ValidatorPQRegistrations, state.BuilderPQRegistrations)
 	}
 }
 

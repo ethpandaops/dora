@@ -111,12 +111,6 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 	}
 
 	if s.isIzar() {
-		for _, preregistration := range requests.ValidatorPreregistrations {
-			processValidatorPreregistrationRequest(s, preregistration)
-		}
-		for _, preregistration := range requests.BuilderPreregistrations {
-			processBuilderPreregistrationRequest(s, preregistration)
-		}
 		for _, exit := range requests.VoluntaryExits {
 			processVoluntaryExitRequest(s, exit)
 		}
@@ -201,24 +195,9 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 		s.DepositRequestsStartIndex = deposit.Index
 	}
 
-	if s.isIzar() {
-		// deposits naming a BLS key are ignored
-		if isLegacyPubkey(deposit.Pubkey) {
-			return
-		}
-
-		// a preregistered key only accepts the deposit it was bound to
-		if i := validatorPreregistrationIndex(s, xmssKey(deposit.Pubkey)); i >= 0 {
-			preregistration := s.ValidatorPreregistrations[i]
-			if !bytes.Equal(deposit.WithdrawalCredentials, preregistration.WithdrawalCredentials) {
-				return
-			}
-			if !bytes.Equal(deposit.Signature[:izar.VRFRootSize], preregistration.VRFRoot[:]) {
-				return
-			}
-
-			s.ValidatorPreregistrations = append(s.ValidatorPreregistrations[:i:i], s.ValidatorPreregistrations[i+1:]...)
-		}
+	// Izar: deposits naming a BLS key are ignored
+	if s.isIzar() && isLegacyPubkey(deposit.Pubkey) {
+		return
 	}
 
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
@@ -261,15 +240,6 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 
 	if s.isIzar() {
 		pubkey = ComputeDepositPubkey(request.Pubkey, request.WithdrawalCredentials)
-
-		// a preregistered key only accepts the deposit it was bound to
-		if i := builderPreregistrationIndex(s, xmssKey(pubkey)); i >= 0 {
-			if !bytes.Equal(request.WithdrawalCredentials, s.BuilderPreregistrations[i].WithdrawalCredentials) {
-				return
-			}
-
-			s.BuilderPreregistrations = append(s.BuilderPreregistrations[:i:i], s.BuilderPreregistrations[i+1:]...)
-		}
 	}
 
 	if builderIndex, isBuilder := findBuilderByPubkey(s, pubkey); isBuilder {
@@ -384,48 +354,11 @@ func getPendingBalanceToWithdrawForBuilder(s *stateAccessor, builderIndex uint64
 
 // initiateBuilderExit implements initiate_builder_exit (Gloas): the builder
 // becomes withdrawable after MIN_BUILDER_WITHDRAWABILITY_DELAY epochs.
-// Modified in Heze (EIP-8483): removes the builder's PQ registration.
 //
-// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#modified-initiate_builder_exit
+// https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-initiate_builder_exit
 func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 	builder := s.Builders[builderIndex]
 	builder.WithdrawableEpoch = s.currentEpoch() + phase0.Epoch(s.specs.MinBuilderWithdrawabilityDelay)
-
-	if s.Version >= spec.DataVersionHeze {
-		removeBuilderPQRegistration(s, phase0.BLSPubKey(builder.PublicKey))
-	}
-}
-
-// removeValidatorPQRegistration implements remove_validator_pq_registration (Heze/EIP-8483).
-// Uses swap-and-pop removal per consensus-specs#5978.
-// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_validator_pq_registration
-func removeValidatorPQRegistration(s *stateAccessor, validatorIndex phase0.ValidatorIndex) {
-	regs := s.ValidatorPQRegistrations
-	for i, reg := range regs {
-		if reg != nil && reg.ValidatorIndex == validatorIndex {
-			last := len(regs) - 1
-			regs[i] = regs[last]
-			regs[last] = nil
-			s.ValidatorPQRegistrations = regs[:last]
-			return
-		}
-	}
-}
-
-// removeBuilderPQRegistration implements remove_builder_pq_registration (Heze/EIP-8483).
-// Uses swap-and-pop removal per consensus-specs#5978.
-// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_builder_pq_registration
-func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKey) {
-	regs := s.BuilderPQRegistrations
-	for i, reg := range regs {
-		if reg != nil && reg.BuilderPubkey == builderPubkey {
-			last := len(regs) - 1
-			regs[i] = regs[last]
-			regs[last] = nil
-			s.BuilderPQRegistrations = regs[:last]
-			return
-		}
-	}
 }
 
 // pqKeySize is the size of the PQ public key that leads the PQ data of a registration.
@@ -561,7 +494,7 @@ func (idx *validatorPQRegistrationIndex) isPrefixTaken(s *stateAccessor, validat
 }
 
 // processValidatorPQRegistrationRequest implements process_validator_pq_registration_request
-// (Heze/EIP-8483, consensus-specs v1.7.0).
+// (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
 func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
 	processValidatorPQRegistrationRequestWithIndex(s, request, nil)
@@ -619,8 +552,9 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		if request.SweepThreshold != 0 {
 			return
 		}
-		// Verify the target is active.
-		if !isActiveValidator(s.Validators[targetIndex], s.currentEpoch()) {
+		// Verify the target is active and has not initiated an exit.
+		targetValidator := s.Validators[targetIndex]
+		if !isActiveValidator(targetValidator, s.currentEpoch()) || targetValidator.ExitEpoch != FarFutureEpoch {
 			return
 		}
 		// Verify the target has registered for itself.
@@ -670,7 +604,7 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 }
 
 // processBuilderPQRegistrationRequest implements process_builder_pq_registration_request
-// (Heze/EIP-8483, consensus-specs v1.7.0).
+// (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_builder_pq_registration_request
 func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.BuilderPQRegistrationRequest) {
 	if request == nil {
@@ -909,6 +843,7 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 	// attestations.
 	proposerRewardNumerator := uint64(0)
 	flagWeights := s.participationFlagWeights()
+	attesterBaseReward := s.attesterBaseRewardFunc(data.Target.Epoch)
 	for _, index := range attestingIndices {
 		if int(index) >= len(participation) {
 			continue
@@ -922,7 +857,7 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 			}
 			if !hasFlag(participation[index], fi) {
 				participation[index] |= altair.ParticipationFlags(1 << fi)
-				proposerRewardNumerator += uint64(s.getBaseReward(index)) * flagWeights[fi]
+				proposerRewardNumerator += uint64(attesterBaseReward(index)) * flagWeights[fi]
 				willSetNewFlag = true
 			}
 		}
@@ -1212,11 +1147,6 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 		SourceIndex: *sourceIndex,
 		TargetIndex: *targetIndex,
 	})
-
-	// [New in Heze:EIP8483]
-	if s.Version >= spec.DataVersionHeze {
-		removeValidatorPQRegistration(s, *sourceIndex)
-	}
 }
 
 // processConsolidationRequestIzar implements process_consolidation_request (Izar).
@@ -1551,86 +1481,6 @@ var (
 	_ = (*electra.ConsolidationRequest)(nil)
 	_ = slices.Contains[[]int]
 )
-
-// validatorPreregistrationIndex implements get_validator_preregistration.
-func validatorPreregistrationIndex(s *stateAccessor, pubkey izar.XMSSPubKey) int {
-	for i, preregistration := range s.ValidatorPreregistrations {
-		if preregistration.PublicKey == pubkey {
-			return i
-		}
-	}
-
-	return -1
-}
-
-// builderPreregistrationIndex implements get_builder_preregistration.
-func builderPreregistrationIndex(s *stateAccessor, pubkey izar.XMSSPubKey) int {
-	for i, preregistration := range s.BuilderPreregistrations {
-		if preregistration.PublicKey == pubkey {
-			return i
-		}
-	}
-
-	return -1
-}
-
-// isPendingValidator implements is_pending_validator (Izar).
-func isPendingValidator(s *stateAccessor, pubkey izar.XMSSPubKey) bool {
-	for _, deposit := range s.PendingDeposits {
-		if xmssKey(ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)) == pubkey {
-			return true
-		}
-	}
-
-	return false
-}
-
-// processValidatorPreregistrationRequest implements process_validator_preregistration_request.
-func processValidatorPreregistrationRequest(s *stateAccessor, request *izar.ValidatorPreregistrationRequest) {
-	if uint64(len(s.ValidatorPreregistrations)) >= s.specs.PreregistrationsLimit {
-		return
-	}
-
-	if validatorPreregistrationIndex(s, request.PublicKey) >= 0 {
-		return
-	}
-
-	if findValidatorByPubkeyInRegistry(s, request.PublicKey.DepositPubKey()) != nil {
-		return
-	}
-
-	if isPendingValidator(s, request.PublicKey) {
-		return
-	}
-
-	s.ValidatorPreregistrations = append(s.ValidatorPreregistrations, &izar.ValidatorPreregistration{
-		PublicKey:             request.PublicKey,
-		WithdrawalCredentials: append([]byte(nil), request.WithdrawalCredentials...),
-		VRFRoot:               request.VRFRoot,
-		ExpiryEpoch:           s.currentEpoch() + phase0.Epoch(s.specs.PreregistrationExpiryEpochs),
-	})
-}
-
-// processBuilderPreregistrationRequest implements process_builder_preregistration_request.
-func processBuilderPreregistrationRequest(s *stateAccessor, request *izar.BuilderPreregistrationRequest) {
-	if uint64(len(s.BuilderPreregistrations)) >= s.specs.PreregistrationsLimit {
-		return
-	}
-
-	if builderPreregistrationIndex(s, request.PublicKey) >= 0 {
-		return
-	}
-
-	if _, isBuilder := findBuilderByPubkey(s, request.PublicKey.DepositPubKey()); isBuilder {
-		return
-	}
-
-	s.BuilderPreregistrations = append(s.BuilderPreregistrations, &izar.BuilderPreregistration{
-		PublicKey:             request.PublicKey,
-		WithdrawalCredentials: append([]byte(nil), request.WithdrawalCredentials...),
-		ExpiryEpoch:           s.currentEpoch() + phase0.Epoch(s.specs.PreregistrationExpiryEpochs),
-	})
-}
 
 // processVoluntaryExitRequest implements process_voluntary_exit_request.
 func processVoluntaryExitRequest(s *stateAccessor, request *izar.VoluntaryExitRequest) {

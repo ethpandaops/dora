@@ -56,21 +56,14 @@ func getBeaconProposerIndices(s *stateAccessor, epoch phase0.Epoch) []phase0.Val
 
 // getProposerCandidates returns the validators eligible to be selected as proposer
 // for the given epoch. Since Gloas (EIP-8045) slashed validators are excluded from
-// the candidate pool.
+// the candidate pool. From Izar on (EIP-8558) they are all attesting candidates, not
+// only the attesting set, which is the same selection over the registry.
 func (s *stateAccessor) getProposerCandidates(epoch phase0.Epoch) []phase0.ValidatorIndex {
-	activeIndices := s.getActiveValidatorIndices(epoch)
 	if s.Version < spec.DataVersionGloas {
-		return activeIndices
+		return s.getActiveValidatorIndices(epoch)
 	}
 
-	candidates := make([]phase0.ValidatorIndex, 0, len(activeIndices))
-	for _, index := range activeIndices {
-		if !s.Validators[index].Slashed {
-			candidates = append(candidates, index)
-		}
-	}
-
-	return candidates
+	return s.getAttestingCandidates(epoch)
 }
 
 // computeProposerIndex selects the proposer for a specific slot using the
@@ -130,9 +123,5 @@ func computeProposerIndex(s *stateAccessor, activeIndices []phase0.ValidatorInde
 			return candidateIndex
 		}
 		i++
-
-		if i > indexCount*100 {
-			return activeIndices[0]
-		}
 	}
 }

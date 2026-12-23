@@ -5110,6 +5110,9 @@ const docTemplate = `{
         "api.APISlotIzarData": {
             "type": "object",
             "properties": {
+                "attestation_signatures": {
+                    "type": "integer"
+                },
                 "vrf_leaf": {
                     "type": "string"
                 },

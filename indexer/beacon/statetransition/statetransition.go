@@ -28,7 +28,7 @@ import (
 // vector workflow replays the vectors of this release on every change, and a
 // scheduled run replays the newest release to report when the specs move ahead.
 // Bump it after catching up with a release (see README.md).
-const SpecVersion = "v1.7.0"
+const SpecVersion = "v1.7.2"
 
 // StateTransition holds the chain spec, dynamic SSZ encoder, and reusable caches
 // for applying multiple blocks and epoch transitions to the same state.
@@ -146,6 +146,7 @@ func (st *StateTransition) processSlots(state *all.BeaconState, targetSlot phase
 		// preceding epoch transition has run, mirroring the spec's irregular state change).
 		maybeUpgradeToGloas(s, info)
 		maybeUpgradeToHeze(s)
+		maybeUpgradeToIzar(s)
 	}
 
 	return nil
@@ -237,13 +238,14 @@ func processEpochInternal(s *stateAccessor, info *TransitionInfo) error {
 	}
 	processProposerLookahead(s)
 
+	// Izar: fix the attesting set of the epoch after next, which the PTC window reads
+	if s.isIzar() {
+		processAttestingSetUpdate(s)
+	}
+
 	// Gloas-only: process PTC window
 	if s.Version >= spec.DataVersionGloas {
 		processPtcWindow(s)
-	}
-
-	if s.isIzar() {
-		processPreregistrationExpiry(s)
 	}
 
 	return nil

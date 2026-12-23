@@ -46,22 +46,6 @@ func TestIzarPendingDepositCreatesValidatorWithoutSignature(t *testing.T) {
 	}
 }
 
-func TestIzarPreregistrationExpiry(t *testing.T) {
-	s := newIzarTestState(10, 1)
-	s.ValidatorPreregistrations = []*izar.ValidatorPreregistration{
-		{PublicKey: xmssTestKey(7), ExpiryEpoch: 10},
-		{PublicKey: xmssTestKey(8), ExpiryEpoch: 11},
-	}
-	s.BuilderPreregistrations = []*izar.BuilderPreregistration{{PublicKey: xmssTestKey(9), ExpiryEpoch: 9}}
-	s.LatestExecutionPayloadBid.Slot = phase0.Slot(10 * s.specs.SlotsPerEpoch)
-
-	processPreregistrationExpiry(s)
-
-	if len(s.ValidatorPreregistrations) != 1 || s.ValidatorPreregistrations[0].PublicKey != xmssTestKey(8) || len(s.BuilderPreregistrations) != 0 {
-		t.Errorf("after expiry: %+v, %+v", s.ValidatorPreregistrations, s.BuilderPreregistrations)
-	}
-}
-
 func TestIzarLegacyDepositCreatesExitedValidator(t *testing.T) {
 	s := newIzarTestState(10, 1)
 	s.specs.MaxPendingDepositsPerEpoch = 16

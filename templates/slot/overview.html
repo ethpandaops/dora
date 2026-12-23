@@ -165,6 +165,10 @@
             <div class="collapse text-monospace text-break small mt-1" id="izarVrfProofFull">0x{{ $hex }}</div>
           </div>
         </div>
+        <div class="row border-bottom p-2 mx-0">
+          <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="The leanXMSS signatures the attestations of this block carry, one for each attester">Attestation Signatures:</span></div>
+          <div class="col-md-10">{{ formatAddCommas .Block.Izar.AttestationSignatures }}</div>
+        </div>
         {{ else }}
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="The BLS signature obtained by using the BeaconState, BeaconBlock and private key">Signature:</span></div>

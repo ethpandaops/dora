@@ -47,6 +47,7 @@ type stateTransitionCaches struct {
 	pubkeyCache            map[phase0.BLSPubKey]phase0.ValidatorIndex
 	activeIndicesEpoch     phase0.Epoch
 	activeIndices          []phase0.ValidatorIndex
+	attestingIndices       map[phase0.Epoch][]phase0.ValidatorIndex
 	totalActiveBalEpoch    phase0.Epoch
 	totalActiveBalCache    *phase0.Gwei
 	baseRewardPerIncrEpoch phase0.Epoch
@@ -66,6 +67,7 @@ func (c *stateTransitionCaches) invalidateBalanceCaches() {
 	c.totalActiveBalCache = nil
 	c.baseRewardPerIncrCache = nil
 	c.activeIndices = nil
+	c.attestingIndices = nil
 	c.committeeCache = newCommitteeCache()
 	// pubkeyCache filters validators by activeness against the epoch in which
 	// it was first built. Once that epoch is past, newly activated validators
@@ -182,7 +184,18 @@ func isSlashableValidator(v *all.Validator, epoch phase0.Epoch) bool {
 
 // getActiveValidatorIndices returns all active validator indices for the given epoch.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#get_active_validator_indices
+// Modified in Izar (EIP-8558): the attesting set (core and orbit) of the epoch.
 func (s *stateAccessor) getActiveValidatorIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
+	if s.isIzar() {
+		return s.getAttestingSetIndices(epoch)
+	}
+
+	return s.getRegistryActiveIndices(epoch)
+}
+
+// getRegistryActiveIndices returns the validators that are active at the given epoch by
+// their activation and exit epochs.
+func (s *stateAccessor) getRegistryActiveIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
 	if s.caches.activeIndices != nil && s.caches.activeIndicesEpoch == epoch {
 		return s.caches.activeIndices
 	}
@@ -207,17 +220,21 @@ func (s *stateAccessor) getTotalActiveBalance() phase0.Gwei {
 	if s.caches.totalActiveBalCache != nil && s.caches.totalActiveBalEpoch == epoch {
 		return *s.caches.totalActiveBalCache
 	}
+	total := s.getTotalBalance(s.getActiveValidatorIndices(epoch))
+	s.caches.totalActiveBalCache = &total
+	s.caches.totalActiveBalEpoch = epoch
+	return total
+}
+
+// getTotalBalance implements get_total_balance.
+func (s *stateAccessor) getTotalBalance(indices []phase0.ValidatorIndex) phase0.Gwei {
 	total := phase0.Gwei(0)
-	for _, v := range s.Validators {
-		if isActiveValidator(v, epoch) {
-			total += v.EffectiveBalance
-		}
+	for _, index := range indices {
+		total += s.Validators[index].EffectiveBalance
 	}
 	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
 		total = phase0.Gwei(s.specs.EffectiveBalanceIncrement)
 	}
-	s.caches.totalActiveBalCache = &total
-	s.caches.totalActiveBalEpoch = epoch
 	return total
 }
 
@@ -375,6 +392,10 @@ func (s *stateAccessor) getBaseRewardPerIncrement() phase0.Gwei {
 		return *s.caches.baseRewardPerIncrCache
 	}
 	totalBalance := s.getTotalActiveBalance()
+	// Izar (EIP-8558): computed from the stake of all active validators
+	if s.isIzar() {
+		totalBalance = s.getTotalActiveStake()
+	}
 	result := phase0.Gwei(s.specs.EffectiveBalanceIncrement) * phase0.Gwei(s.specs.BaseRewardFactor) / phase0.Gwei(intSqrt(uint64(totalBalance)))
 	s.caches.baseRewardPerIncrCache = &result
 	s.caches.baseRewardPerIncrEpoch = epoch
@@ -400,9 +421,9 @@ func (s *stateAccessor) getUnslashedParticipatingIndices(flagIndex int, epoch ph
 	}
 
 	indices := make([]phase0.ValidatorIndex, 0)
-	for i, v := range s.Validators {
-		if isActiveValidator(v, epoch) && !v.Slashed && int(i) < len(participation) && hasFlag(participation[i], flagIndex) {
-			indices = append(indices, phase0.ValidatorIndex(i))
+	for _, i := range s.getActiveValidatorIndices(epoch) {
+		if !s.Validators[i].Slashed && int(i) < len(participation) && hasFlag(participation[i], flagIndex) {
+			indices = append(indices, i)
 		}
 	}
 	return indices
@@ -411,15 +432,7 @@ func (s *stateAccessor) getUnslashedParticipatingIndices(flagIndex int, epoch ph
 // getUnslashedParticipatingBalance returns the total effective balance of
 // unslashed validators that participated with the given flag.
 func (s *stateAccessor) getUnslashedParticipatingBalance(flagIndex int, epoch phase0.Epoch) phase0.Gwei {
-	total := phase0.Gwei(0)
-	indices := s.getUnslashedParticipatingIndices(flagIndex, epoch)
-	for _, idx := range indices {
-		total += s.Validators[idx].EffectiveBalance
-	}
-	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
-		return phase0.Gwei(s.specs.EffectiveBalanceIncrement)
-	}
-	return total
+	return s.getTotalBalance(s.getUnslashedParticipatingIndices(flagIndex, epoch))
 }
 
 // increaseBalance adds delta to a validator's balance.

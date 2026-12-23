@@ -311,14 +311,14 @@ func (dbw *dbWriter) resolveBuilderPaymentBase(epoch phase0.Epoch, epochStats *E
 
 	totalActive := phase0.Gwei(0)
 	for _, nextStats := range dbw.indexer.epochCache.getEpochStatsByEpoch(epoch + 1) {
-		if values := nextStats.GetValues(false); values != nil && values.EffectiveBalance > 0 {
-			totalActive = values.EffectiveBalance
+		if values := nextStats.GetValues(false); values != nil && values.VotingBalance() > 0 {
+			totalActive = values.VotingBalance()
 			break
 		}
 	}
 	if totalActive == 0 && epochStats != nil {
 		if values := epochStats.GetValues(true); values != nil {
-			totalActive = values.EffectiveBalance
+			totalActive = values.VotingBalance()
 		}
 	}
 	if totalActive == 0 {
@@ -637,7 +637,7 @@ func (dbw *dbWriter) buildDbEpoch(epoch phase0.Epoch, blocks []*Block, epochStat
 	if epochStatsValues != nil {
 		dbEpoch.ValidatorCount = epochStatsValues.ActiveValidators
 		dbEpoch.ValidatorBalance = clampInt64(uint64(epochStatsValues.ActiveBalance))
-		dbEpoch.Eligible = clampInt64(uint64(epochStatsValues.EffectiveBalance))
+		dbEpoch.Eligible = clampInt64(uint64(epochStatsValues.VotingBalance()))
 		depositIndexField := epochStatsValues.FirstDepositIndex
 		depositIndex = &depositIndexField
 	}
@@ -1011,6 +1011,8 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 		blockResults = sim.replayBlockResults(block)
 	}
 
+	blockEpoch := dbw.indexer.consensusPool.GetChainState().EpochOfSlot(block.Slot)
+
 	dbDeposits := make([]*dbtypes.BuilderDeposit, len(requests.BuilderDeposits))
 	for idx, deposit := range requests.BuilderDeposits {
 		dbDeposit := &dbtypes.BuilderDeposit{
@@ -1025,7 +1027,7 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 			Signature:             deposit.Signature[:],
 			BlockNumber:           blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(blockEpoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1102,7 +1104,7 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 			Signature:             deposit.Signature[:],
 			Result:                result,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(epoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}

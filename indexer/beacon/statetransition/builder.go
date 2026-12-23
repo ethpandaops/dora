@@ -110,7 +110,10 @@ func processPtcWindow(s *stateAccessor) {
 // New in Gloas: https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-compute_ptc
 func computePtc(s *stateAccessor, slot phase0.Slot) []phase0.ValidatorIndex {
 	epoch := phase0.Epoch(uint64(slot) / s.specs.SlotsPerEpoch)
-	ptcSize := s.specs.PtcSizeAt(epoch)
+	ptcSize := s.specs.PtcSize
+	if s.isIzar() {
+		ptcSize = s.specs.PtcSizeIzar
+	}
 	if ptcSize == 0 {
 		return nil
 	}

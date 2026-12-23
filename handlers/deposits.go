@@ -116,7 +116,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 	var totalEligibleEther uint64
 	if recentEpochStatsValues != nil {
 		activeValidatorCount = recentEpochStatsValues.ActiveValidators
-		totalEligibleEther = uint64(recentEpochStatsValues.EffectiveBalance)
+		totalEligibleEther = uint64(recentEpochStatsValues.VotingBalance())
 	}
 
 	activationQueueLength, _ := services.GlobalBeaconService.GetBeaconIndexer().GetActivationExitQueueLengths(currentEpoch, nil)

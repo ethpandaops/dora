@@ -576,13 +576,16 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 	// this follows the spec logic:
 	// https://github.com/ethereum/consensus-specs/blob/dev/specs/electra/beacon-chain.md#new-process_consolidation_request
 
+	// Izar: requests naming a BLS key are ignored
+	ignoreLegacy := chainSpec.IsIzarActive(sim.epochStats.epoch)
+
 	sourceIndice, sourceFound := sim.indexer.pubkeyCache.Get(types.PubKey(consolidation.SourcePubkey))
-	if !sourceFound {
+	if !sourceFound || (ignoreLegacy && !types.PubKey(consolidation.SourcePubkey).IsXMSS()) {
 		return dbtypes.ConsolidationRequestResultSrcNotFound
 	}
 
 	targetIndice, targetFound := sim.indexer.pubkeyCache.Get(types.PubKey(consolidation.TargetPubkey))
-	if !targetFound {
+	if !targetFound || (ignoreLegacy && !types.PubKey(consolidation.TargetPubkey).IsXMSS()) {
 		return dbtypes.ConsolidationRequestResultTgtNotFound
 	}
 
@@ -636,7 +639,7 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 	}
 
 	// get_consolidation_churn_limit
-	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.EffectiveBalance))
+	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.VotingBalance()))
 
 	// check consolidationChurnLimit
 	if consolidationChurnLimit <= chainSpec.MinActivationBalance {
@@ -684,8 +687,11 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultQueueFull
 	}
 
+	// Izar: requests naming a BLS key are ignored
+	ignoreLegacy := chainSpec.IsIzarActive(sim.epochStats.epoch)
+
 	validatorIndice, validatorFound := sim.indexer.pubkeyCache.Get(types.PubKey(withdrawal.ValidatorPubkey))
-	if !validatorFound {
+	if !validatorFound || (ignoreLegacy && !types.PubKey(withdrawal.ValidatorPubkey).IsXMSS()) {
 		return dbtypes.WithdrawalRequestResultValidatorNotFound
 	}
 

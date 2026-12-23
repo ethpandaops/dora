@@ -252,8 +252,9 @@ func TestChurnLimits(t *testing.T) {
 // address {i+1}.
 func newIzarTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
 	specs := testSpecs()
-	specs.PreregistrationsLimit = 16
-	specs.PreregistrationExpiryEpochs = 4
+	specs.AttestingSetEpochs = 3
+	specs.CoreSize = 7168
+	specs.OrbitSize = 1024
 	specs.MaxEffectiveBalanceIzar = 8192 * uint64(gwei)
 
 	s := newTestState(specs, epoch, validatorCount)
@@ -266,6 +267,21 @@ func newIzarTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
 		validator.WithdrawalCredentials = nil
 		validator.ExecutionAddress = bellatrix.ExecutionAddress{byte(i + 1)}
 		validator.MaxEffectiveBalance = phase0.Gwei(specs.MaxEffectiveBalanceIzar)
+	}
+
+	// every validator is in the core of the previous, current and next epoch
+	core := make([]phase0.ValidatorIndex, validatorCount)
+	for i := range core {
+		core[i] = phase0.ValidatorIndex(i)
+	}
+
+	s.AttestingSets = make([]*izar.AttestingSet, specs.AttestingSetEpochs)
+	for _, setEpoch := range []phase0.Epoch{epoch - 1, epoch, epoch + 1} {
+		s.AttestingSets[uint64(setEpoch)%specs.AttestingSetEpochs] = &izar.AttestingSet{
+			Epoch: setEpoch,
+			Core:  core,
+			Orbit: []phase0.ValidatorIndex{},
+		}
 	}
 
 	return s

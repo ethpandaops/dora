@@ -8,44 +8,6 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
-func TestIzarDepositRequestHonoursPreregistration(t *testing.T) {
-	s := newIzarTestState(10, 2)
-	key := xmssTestKey(9)
-	credentials := append([]byte{0x01}, make([]byte, 31)...)
-	vrfRoot := izar.VRFRoot{0x11}
-
-	processValidatorPreregistrationRequest(s, &izar.ValidatorPreregistrationRequest{
-		PublicKey: key, WithdrawalCredentials: credentials, VRFRoot: vrfRoot,
-	})
-
-	if len(s.ValidatorPreregistrations) != 1 || s.ValidatorPreregistrations[0].ExpiryEpoch != 14 {
-		t.Fatalf("preregistrations = %+v", s.ValidatorPreregistrations)
-	}
-
-	// a key that is already a validator cannot preregister
-	processValidatorPreregistrationRequest(s, &izar.ValidatorPreregistrationRequest{PublicKey: xmssTestKey(1)})
-
-	if len(s.ValidatorPreregistrations) != 1 {
-		t.Fatalf("an existing validator preregistered")
-	}
-
-	request := &electra.DepositRequest{Pubkey: key.DepositPubKey(), WithdrawalCredentials: credentials, Amount: 32 * gwei}
-
-	// wrong VRF root: discarded, binding stays
-	processDepositRequest(s, request)
-
-	if len(s.PendingDeposits) != 0 || len(s.ValidatorPreregistrations) != 1 {
-		t.Fatalf("a deposit that does not match the binding was queued")
-	}
-
-	copy(request.Signature[:], vrfRoot[:])
-	processDepositRequest(s, request)
-
-	if len(s.PendingDeposits) != 1 || len(s.ValidatorPreregistrations) != 0 {
-		t.Fatalf("matching deposit: %d queued, %d preregistrations", len(s.PendingDeposits), len(s.ValidatorPreregistrations))
-	}
-}
-
 func TestIzarVoluntaryExitRequest(t *testing.T) {
 	s := newIzarTestState(10, 2)
 	s.specs.ShardCommitteePeriod = 256

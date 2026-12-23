@@ -143,6 +143,11 @@ type ChainSpecConfig struct {
 	BuilderPaymentThresholdDenominator   uint64 `yaml:"BUILDER_PAYMENT_THRESHOLD_DENOMINATOR"      check-if-fork:"GloasForkEpoch"`
 	PayloadDueBps                        uint64 `yaml:"PAYLOAD_DUE_BPS"                            check-if-fork:"GloasForkEpoch"`
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
+
+	// Izar
+	CoreSize                                  uint64 `yaml:"CORE_SIZE"                                    check-if-fork:"IzarForkEpoch"`
+	OrbitSize                                 uint64 `yaml:"ORBIT_SIZE"                                   check-if-fork:"IzarForkEpoch"`
+	UnregisteredValidatorWithdrawabilityDelay uint64 `yaml:"UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY" check-if-fork:"IzarForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -246,10 +251,9 @@ type ChainSpecPreset struct {
 	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch" check-severity:"warning"`
 
 	// Izar
-	PtcSizeIzar                 uint64 `yaml:"PTC_SIZE_IZAR"                 check-if-fork:"IzarForkEpoch"`
-	MaxEffectiveBalanceIzar     uint64 `yaml:"MAX_EFFECTIVE_BALANCE_IZAR"    check-if-fork:"IzarForkEpoch"`
-	PreregistrationExpiryEpochs uint64 `yaml:"PREREGISTRATION_EXPIRY_EPOCHS" check-if-fork:"IzarForkEpoch"`
-	PreregistrationsLimit       uint64 `yaml:"PREREGISTRATIONS_LIMIT"        check-if-fork:"IzarForkEpoch"`
+	PtcSizeIzar             uint64 `yaml:"PTC_SIZE_IZAR"              check-if-fork:"IzarForkEpoch"`
+	MaxEffectiveBalanceIzar uint64 `yaml:"MAX_EFFECTIVE_BALANCE_IZAR" check-if-fork:"IzarForkEpoch"`
+	AttestingSetEpochs      uint64 `yaml:"ATTESTING_SET_EPOCHS"       check-if-fork:"IzarForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {

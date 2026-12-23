@@ -74,6 +74,7 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 		// so a block that is the first of a fork is processed against an upgraded state.
 		maybeUpgradeToGloas(s, nil)
 		maybeUpgradeToHeze(s)
+		maybeUpgradeToIzar(s)
 	}
 
 	proposerIndex := block.Message.ProposerIndex

@@ -1557,6 +1557,8 @@ definitions:
     type: object
   api.APISlotIzarData:
     properties:
+      attestation_signatures:
+        type: integer
       vrf_leaf:
         type: string
       vrf_proof:
