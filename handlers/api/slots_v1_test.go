@@ -99,7 +99,9 @@ func TestAPISlotsV1Pagination(t *testing.T) {
 	}
 }
 
-func setupSlotsPaginationService(t *testing.T) {
+// setupSlotsPaginationService starts the service on the fixed dataset. Seed functions
+// add rows before the indexer restores its block cache from the DB.
+func setupSlotsPaginationService(t *testing.T, seeds ...func(tx *sqlx.Tx) error) {
 	t.Helper()
 	previousConfig, previousService := utils.Config, services.GlobalBeaconService
 	cfg := &types.Config{}
@@ -164,6 +166,11 @@ func setupSlotsPaginationService(t *testing.T) {
 						return err
 					}
 				}
+			}
+		}
+		for _, seed := range seeds {
+			if err := seed(tx); err != nil {
+				return err
 			}
 		}
 		return nil
