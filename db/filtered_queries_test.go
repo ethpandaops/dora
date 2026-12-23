@@ -296,7 +296,6 @@ func TestGetDepositsFilteredPaging(t *testing.T) {
 		}
 		return ranks
 	}
-	ethAmount := func(d *dbtypes.Deposit) uint64 { return d.Amount / 1000000000 }
 
 	cases := []struct {
 		name     string
@@ -313,8 +312,8 @@ func TestGetDepositsFilteredPaging(t *testing.T) {
 		{"pubkey", &dbtypes.DepositFilter{WithOrphaned: 1, PublicKey: testPubkey(1)}, nil, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
 			return *d.Index%3 == 1
 		}},
-		{"amount range", &dbtypes.DepositFilter{WithOrphaned: 1, MinAmount: 10, MaxAmount: 20}, nil, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
-			return ethAmount(d) >= 10 && ethAmount(d) <= 20
+		{"amount range", &dbtypes.DepositFilter{WithOrphaned: 1, MinAmount: 10000000000, MaxAmount: 20000000000}, nil, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
+			return d.Amount >= 10000000000 && d.Amount <= 20000000000
 		}},
 		{"validator name", &dbtypes.DepositFilter{WithOrphaned: 1, ValidatorName: "beta"}, nil, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
 			return *d.Index%3 == 1
@@ -340,8 +339,8 @@ func TestGetDepositsFilteredPaging(t *testing.T) {
 		{"target", &dbtypes.DepositFilter{WithOrphaned: 1}, &dbtypes.DepositTxFilter{WithValid: 1, TargetAddress: testAddress(3)}, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
 			return tx != nil
 		}},
-		{"combined", &dbtypes.DepositFilter{WithOrphaned: 0, MinAmount: 3}, &dbtypes.DepositTxFilter{WithValid: 0, Address: testAddress(2)}, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
-			return d.ForkId == 1 && ethAmount(d) >= 3 && tx != nil && tx.ValidSignature != 0 && tx.Index%2 == 1
+		{"combined", &dbtypes.DepositFilter{WithOrphaned: 0, MinAmount: 3000000000}, &dbtypes.DepositTxFilter{WithValid: 0, Address: testAddress(2)}, func(d *dbtypes.Deposit, tx *dbtypes.DepositTx) bool {
+			return d.ForkId == 1 && d.Amount >= 3000000000 && tx != nil && tx.ValidSignature != 0 && tx.Index%2 == 1
 		}},
 	}
 
@@ -375,7 +374,6 @@ func TestGetDepositTxsFilteredPaging(t *testing.T) {
 		}
 		return ranks
 	}
-	ethAmount := func(tx *dbtypes.DepositTx) uint64 { return tx.Amount / 1000000000 }
 
 	cases := []struct {
 		name   string
@@ -399,8 +397,8 @@ func TestGetDepositTxsFilteredPaging(t *testing.T) {
 		{"withdrawal address", &dbtypes.DepositTxFilter{WithOrphaned: 1, WithValid: 1, WithdrawalAddress: testAddress(0)}, func(tx *dbtypes.DepositTx) bool {
 			return tx.WithdrawalCredentials[0] == 1 || tx.WithdrawalCredentials[0] == 2
 		}},
-		{"amount range", &dbtypes.DepositTxFilter{WithOrphaned: 1, WithValid: 1, MinAmount: 10, MaxAmount: 20}, func(tx *dbtypes.DepositTx) bool {
-			return ethAmount(tx) >= 10 && ethAmount(tx) <= 20
+		{"amount range", &dbtypes.DepositTxFilter{WithOrphaned: 1, WithValid: 1, MinAmount: 10000000000, MaxAmount: 20000000000}, func(tx *dbtypes.DepositTx) bool {
+			return tx.Amount >= 10000000000 && tx.Amount <= 20000000000
 		}},
 		{"combined", &dbtypes.DepositTxFilter{WithOrphaned: 0, WithValid: 0, Address: testAddress(1), MinIndex: 2}, func(tx *dbtypes.DepositTx) bool {
 			return tx.ForkId == 1 && tx.ValidSignature != 0 && tx.Index%2 == 0 && tx.Index >= 2

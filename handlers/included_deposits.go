@@ -14,6 +14,7 @@ import (
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -201,8 +202,8 @@ func buildFilteredIncludedDepositsPageData(ctx context.Context, pageIdx uint64, 
 			MaxIndex:            maxIndex,
 			PublicKey:           common.FromHex(publickey),
 			ValidatorName:       vname,
-			MinAmount:           minAmount,
-			MaxAmount:           maxAmount,
+			MinAmount:           utils.EthToGwei(minAmount),
+			MaxAmount:           utils.EthToGwei(maxAmount),
 			WithOrphaned:        withOrphaned,
 			Address:             common.FromHex(address),
 			WithValid:           withValid,
