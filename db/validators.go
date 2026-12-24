@@ -21,6 +21,7 @@ func InsertValidator(ctx context.Context, tx *sqlx.Tx, validator *dbtypes.Valida
 				exit_epoch, withdrawable_epoch, cred_type, vrf_root, max_effective_balance
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			ON CONFLICT (validator_index) DO UPDATE SET
+				pubkey = excluded.pubkey,
 				withdrawal_credentials = excluded.withdrawal_credentials,
 				effective_balance = excluded.effective_balance,
 				slashed = excluded.slashed,
@@ -95,6 +96,7 @@ func InsertValidatorBatch(ctx context.Context, tx *sqlx.Tx, validators []*dbtype
 				exit_epoch, withdrawable_epoch, cred_type, vrf_root, max_effective_balance
 			) VALUES %s
 			ON CONFLICT (validator_index) DO UPDATE SET
+				pubkey = excluded.pubkey,
 				withdrawal_credentials = excluded.withdrawal_credentials,
 				effective_balance = excluded.effective_balance,
 				slashed = excluded.slashed,

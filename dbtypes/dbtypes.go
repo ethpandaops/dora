@@ -423,6 +423,7 @@ const (
 	ConsolidationRequestResultTgtInvalidCredentials uint8 = 31
 	ConsolidationRequestResultTgtNotCompounding     uint8 = 33
 	ConsolidationRequestResultTgtNotActive          uint8 = 34
+	ConsolidationRequestResultTgtBalanceTooHigh     uint8 = 35
 )
 
 type ConsolidationRequest struct {

@@ -353,6 +353,8 @@ func getConsolidationResultMessage(result uint8, chainState *consensus.ChainStat
 		return "Error: Target validator is not compounding"
 	case dbtypes.ConsolidationRequestResultTgtNotActive:
 		return "Error: Target validator is not active"
+	case dbtypes.ConsolidationRequestResultTgtBalanceTooHigh:
+		return "Error: Consolidated balance exceeds the target's maximum effective balance"
 	default:
 		return fmt.Sprintf("Unknown error code: %d", result)
 	}

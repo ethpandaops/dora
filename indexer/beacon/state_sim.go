@@ -645,6 +645,16 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 		return dbtypes.ConsolidationRequestResultTotalBalanceTooLow
 	}
 
+	// Izar: the target may end up at most one increment above its maximum effective balance (epoch start balances)
+	if dependentState := sim.epochStats.dependentState; isIzar && dependentState != nil {
+		balances := dependentState.validatorBalances
+		if int(sourceIndice) < len(balances) && int(targetIndice) < len(balances) {
+			if balances[sourceIndice]+balances[targetIndice] > tgtValidator.MaxEffectiveBalance+phase0.Gwei(chainSpec.EffectiveBalanceIncrement) {
+				return dbtypes.ConsolidationRequestResultTgtBalanceTooHigh
+			}
+		}
+	}
+
 	if srcValidator.ActivationEpoch == FarFutureEpoch || srcValidator.ActivationEpoch > sim.epochStats.epoch || srcValidator.ExitEpoch < FarFutureEpoch {
 		return dbtypes.ConsolidationRequestResultSrcNotActive
 	}

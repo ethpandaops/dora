@@ -317,6 +317,8 @@ func getConsolidationResultMessage(result uint8) string {
 		return "Error: Target validator is not compounding"
 	case dbtypes.ConsolidationRequestResultTgtNotActive:
 		return "Error: Target validator is not active"
+	case dbtypes.ConsolidationRequestResultTgtBalanceTooHigh:
+		return "Error: Consolidated balance exceeds the target's maximum effective balance"
 	default:
 		return fmt.Sprintf("Unknown result: %d", result)
 	}
