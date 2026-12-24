@@ -31,6 +31,7 @@ import (
 // dataset. Cached blocks are restored through the normal unfinalized DB path.
 func TestAPISlotsV1Pagination(t *testing.T) {
 	setupSlotsPaginationService(t)
+	t.Run("epoch list summary", testAPIEpochsV1Summary)
 	cases := []struct {
 		name, query string
 		count       int
