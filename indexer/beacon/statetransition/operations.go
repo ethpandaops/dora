@@ -13,7 +13,6 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
-	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -110,14 +109,6 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 		}
 	}
 
-	if s.isIzar() {
-		for _, exit := range requests.VoluntaryExits {
-			processVoluntaryExitRequest(s, exit)
-		}
-		for _, request := range requests.SweepThresholds {
-			processSetSweepThresholdRequest(s, request)
-		}
-	}
 }
 
 // processDeposit implements process_deposit: the Eth1 bridge deposit path, which
@@ -1218,44 +1209,6 @@ func processConsolidationRequestIzar(s *stateAccessor, request *electra.Consolid
 	})
 }
 
-// processSetSweepThresholdRequest implements process_set_sweep_threshold_request (EIP-8148).
-func processSetSweepThresholdRequest(s *stateAccessor, request *izar.SetSweepThresholdRequest) {
-	if request == nil {
-		return
-	}
-
-	index := findValidatorByPubkeyInRegistry(s, request.ValidatorPubkey.DepositPubKey())
-	if index == nil {
-		return
-	}
-
-	validator := s.Validators[*index]
-
-	if validator.ExecutionAddress != request.SourceAddress {
-		return
-	}
-	if validator.ExitEpoch != FarFutureEpoch {
-		return
-	}
-	if validator.MaxEffectiveBalance == request.Threshold {
-		return
-	}
-	if request.Threshold < s.Balances[*index] {
-		return
-	}
-	if uint64(request.Threshold)%s.specs.EffectiveBalanceIncrement != 0 {
-		return
-	}
-	if request.Threshold < phase0.Gwei(s.specs.MinActivationBalance) {
-		return
-	}
-	if request.Threshold > phase0.Gwei(s.specs.MaxEffectiveBalanceIzar) {
-		return
-	}
-
-	validator.MaxEffectiveBalance = request.Threshold
-}
-
 // processExecutionPayloadBid records the builder's bid in builder_pending_payments.
 // Returns the parent block's slot, read from the previous bid in the state before
 // it is overwritten. It is later passed to processAttestation to look up the
@@ -1481,32 +1434,3 @@ var (
 	_ = (*electra.ConsolidationRequest)(nil)
 	_ = slices.Contains[[]int]
 )
-
-// processVoluntaryExitRequest implements process_voluntary_exit_request.
-func processVoluntaryExitRequest(s *stateAccessor, request *izar.VoluntaryExitRequest) {
-	index := findValidatorByPubkeyInRegistry(s, request.PublicKey.DepositPubKey())
-	if index == nil {
-		return
-	}
-
-	validator := s.Validators[*index]
-	currentEpoch := s.currentEpoch()
-
-	if !isActiveValidator(validator, currentEpoch) {
-		return
-	}
-
-	if validator.ExitEpoch != FarFutureEpoch {
-		return
-	}
-
-	if currentEpoch < validator.ActivationEpoch+phase0.Epoch(s.specs.ShardCommitteePeriod) {
-		return
-	}
-
-	if getPendingBalanceToWithdraw(s, *index) != 0 {
-		return
-	}
-
-	initiateValidatorExit(s, *index)
-}

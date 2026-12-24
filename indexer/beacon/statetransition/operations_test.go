@@ -4,70 +4,8 @@ import (
 	"testing"
 
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
-	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
-
-func TestIzarVoluntaryExitRequest(t *testing.T) {
-	s := newIzarTestState(10, 2)
-	s.specs.ShardCommitteePeriod = 256
-
-	// too young to exit
-	processVoluntaryExitRequest(s, &izar.VoluntaryExitRequest{PublicKey: xmssTestKey(1)})
-
-	if s.Validators[0].ExitEpoch != FarFutureEpoch {
-		t.Fatal("a validator exited before the shard committee period")
-	}
-
-	s.specs.ShardCommitteePeriod = 0
-
-	processVoluntaryExitRequest(s, &izar.VoluntaryExitRequest{PublicKey: xmssTestKey(5)})
-	processVoluntaryExitRequest(s, &izar.VoluntaryExitRequest{PublicKey: xmssTestKey(1)})
-
-	if s.Validators[0].ExitEpoch == FarFutureEpoch || s.Validators[1].ExitEpoch != FarFutureEpoch {
-		t.Errorf("exit epochs = %d, %d", s.Validators[0].ExitEpoch, s.Validators[1].ExitEpoch)
-	}
-}
-
-func TestIzarSetSweepThresholdRequest(t *testing.T) {
-	s := newIzarTestState(10, 2)
-	s.Balances[0] = 40 * gwei
-
-	request := func(threshold phase0.Gwei) *izar.SetSweepThresholdRequest {
-		return &izar.SetSweepThresholdRequest{
-			SourceAddress:   s.Validators[0].ExecutionAddress,
-			ValidatorPubkey: xmssTestKey(1),
-			Threshold:       threshold,
-		}
-	}
-
-	for _, tc := range []struct {
-		name      string
-		threshold phase0.Gwei
-		accepted  bool
-	}{
-		{"below the balance", 39 * gwei, false},
-		{"not a whole increment", 64*gwei + 1, false},
-		{"above the maximum", 8193 * gwei, false},
-		{"valid", 64 * gwei, true},
-		{"unchanged", 64 * gwei, true},
-	} {
-		processSetSweepThresholdRequest(s, request(tc.threshold))
-
-		if got := s.Validators[0].MaxEffectiveBalance == tc.threshold; got != tc.accepted {
-			t.Errorf("%s: max effective balance = %d", tc.name, s.Validators[0].MaxEffectiveBalance)
-		}
-	}
-
-	// a request from another address is ignored
-	foreign := request(128 * gwei)
-	foreign.SourceAddress = s.Validators[1].ExecutionAddress
-	processSetSweepThresholdRequest(s, foreign)
-
-	if s.Validators[0].MaxEffectiveBalance != 64*gwei {
-		t.Errorf("foreign request changed the threshold to %d", s.Validators[0].MaxEffectiveBalance)
-	}
-}
 
 func TestIzarConsolidationRequest(t *testing.T) {
 	s := newIzarTestState(10, 3)

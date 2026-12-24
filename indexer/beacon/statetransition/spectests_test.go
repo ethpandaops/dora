@@ -20,7 +20,6 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
-	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/golang/snappy"
 	dynssz "github.com/pk910/dynamic-ssz"
@@ -378,11 +377,6 @@ func (tc *specTestCase) runOperation(t *testing.T, handler string) error {
 		request := &gloas.BuilderExitRequest{}
 		tc.readSSZ(t, "builder_exit_request", request)
 		processBuilderExitRequest(s, request)
-
-	case "voluntary_exit_request":
-		request := &izar.VoluntaryExitRequest{}
-		tc.readSSZ(t, "voluntary_exit_request", request)
-		processVoluntaryExitRequest(s, request)
 
 	case "randao":
 		body := &all.BeaconBlockBody{Version: tc.version}

@@ -110,8 +110,6 @@ type SlotPageBlockData struct {
 	BuilderExitRequestsCount             uint64                  `json:"builder_exit_requests_count"`
 	ValidatorPQRegistrationRequestsCount uint64                  `json:"validator_pq_registration_requests_count"`
 	BuilderPQRegistrationRequestsCount   uint64                  `json:"builder_pq_registration_requests_count"`
-	VoluntaryExitRequestsCount           uint64                  `json:"voluntary_exit_requests_count"`
-	SweepThresholdRequestsCount          uint64                  `json:"sweep_threshold_requests_count"`
 	Izar                                 *SlotPageIzarData       `json:"izar,omitempty" ssz-type:"optional"`
 	RequestsFromParentPayload            bool                    `json:"requests_from_parent_payload"`
 	BidsCount                            uint64                  `json:"bids_count"`
@@ -142,8 +140,6 @@ type SlotPageBlockData struct {
 	BuilderExitRequests             []*SlotPageBuilderExitRequest             `json:"builder_exit_requests"`               // Builder exit requests processed by this block (Gloas)
 	ValidatorPQRegistrationRequests []*SlotPageValidatorPQRegistrationRequest `json:"validator_pq_registration_requests"`  // Validator PQ registration requests processed by this block (Heze)
 	BuilderPQRegistrationRequests   []*SlotPageBuilderPQRegistrationRequest   `json:"builder_pq_registration_requests"`    // Builder PQ registration requests processed by this block (Heze)
-	VoluntaryExitRequests           []*SlotPageVoluntaryExitRequest           `json:"voluntary_exit_requests"`             // Voluntary exit requests (Izar)
-	SweepThresholdRequests          []*SlotPageSweepThresholdRequest          `json:"sweep_threshold_requests"`            // Set sweep threshold requests (Izar)
 	Bids                            []*SlotPageBid                            `json:"bids"`                                // Execution payload bids for this block (ePBS)
 	HasGossipBids                   bool                                      `json:"has_gossip_bids"`                     // At least one bid came from an external builder (self-built bids are not gossiped)
 	PtcVotes                        *SlotPagePtcVotes                         `json:"ptc_votes" ssz-type:"optional"`       // PTC votes included in this block (for previous slot)
@@ -452,24 +448,6 @@ type SlotPageBuilderDepositRequest struct {
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	IsInactiveBuilder bool   `json:"is_inactive_builder"` // pubkey is a known builder but its index was reused
-}
-
-// SlotPageVoluntaryExitRequest is an execution layer voluntary exit request.
-type SlotPageVoluntaryExitRequest struct {
-	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
-	Exists         bool   `json:"exists"`
-	ValidatorIndex uint64 `json:"validator_index"`
-	ValidatorName  string `json:"validator_name"`
-}
-
-// SlotPageSweepThresholdRequest is an execution layer set sweep threshold request (EIP-8148).
-type SlotPageSweepThresholdRequest struct {
-	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
-	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
-	Threshold      uint64 `json:"threshold"`
-	Exists         bool   `json:"exists"`
-	ValidatorIndex uint64 `json:"validator_index"`
-	ValidatorName  string `json:"validator_name"`
 }
 
 type SlotPageBuilderExitRequest struct {
