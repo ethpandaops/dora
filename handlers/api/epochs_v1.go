@@ -130,6 +130,10 @@ func APIEpochsV1(w http.ResponseWriter, r *http.Request) {
 
 	epochs := []*APIEpochInfo{}
 
+	// Epoch summaries, from the same source as /v1/epoch/{epoch} and the epoch pages.
+	// Entry i belongs to epoch firstEpoch-i.
+	dbEpochs := services.GlobalBeaconService.GetDbEpochs(r.Context(), firstEpoch, uint32(limit))
+
 	// Fetch epochs data
 	for epoch := firstEpoch; epoch >= lastEpoch && epoch <= firstEpoch; epoch-- {
 		epochInfo := &APIEpochInfo{
@@ -139,15 +143,17 @@ func APIEpochsV1(w http.ResponseWriter, r *http.Request) {
 		// Check if finalized
 		epochInfo.Finalized = int64(finalizedEpoch) >= int64(epoch)
 
-		// Get epoch stats from beacon indexer
-		epochStats := services.GlobalBeaconService.GetBeaconIndexer().GetEpochStats(phase0.Epoch(epoch), nil)
-		if epochStats != nil {
-			epochStatsValues := epochStats.GetValues(false)
-			if epochStatsValues != nil {
-				epochInfo.Validators = epochStatsValues.ActiveValidators
-				epochInfo.ValidatorBalance = uint64(epochStatsValues.ActiveBalance)
-				epochInfo.EligibleEther = uint64(epochStatsValues.EffectiveBalance)
+		if dbEpoch := dbEpochs[firstEpoch-epoch]; dbEpoch != nil {
+			epochInfo.Validators = dbEpoch.ValidatorCount
+			epochInfo.ValidatorBalance = dbEpoch.ValidatorBalance
+			epochInfo.EligibleEther = dbEpoch.Eligible
+			epochInfo.TargetVoted = dbEpoch.VotedTarget
+			epochInfo.HeadVoted = dbEpoch.VotedHead
+			epochInfo.TotalVoted = dbEpoch.VotedTotal
+			if dbEpoch.Eligible > 0 {
+				epochInfo.VoteParticipation = float64(dbEpoch.VotedTotal) * 100 / float64(dbEpoch.Eligible)
 			}
+			epochInfo.SyncParticipation = float64(dbEpoch.SyncParticipation) * 100
 		}
 
 		// Get deposits, slashings, exits, etc. from blocks in epoch
@@ -169,7 +175,10 @@ func APIEpochsV1(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if slot.Status == dbtypes.Missing {
-				epochInfo.MissedBlocks++
+				// the current and later slots are still open, so they are not missed
+				if slot.Slot < uint64(currentSlot) {
+					epochInfo.MissedBlocks++
+				}
 				continue
 			} else if slot.Status == dbtypes.Orphaned {
 				epochInfo.OrphanedBlocks++
@@ -192,7 +201,6 @@ func APIEpochsV1(w http.ResponseWriter, r *http.Request) {
 			epochInfo.BLSChanges += slot.BLSChangeCount
 			epochInfo.WithdrawalsCount += slot.WithdrawCount
 			epochInfo.WithdrawalsAmount += slot.WithdrawAmount
-			epochInfo.SyncParticipation += float64(slot.SyncParticipation)
 		}
 
 		epochs = append(epochs, epochInfo)
