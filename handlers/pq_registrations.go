@@ -125,13 +125,17 @@ func (args *pqRegistrationsPageArgs) filterValues(minKey string, maxKey string, 
 	return filterArgs
 }
 
-func (args *pqRegistrationsPageArgs) cacheKey(page string) string {
-	owner := ""
-	if args.owner != nil {
-		owner = strconv.FormatUint(*args.owner, 10)
+// ownerString returns the exact owner index filter as text, empty if unset.
+func (args *pqRegistrationsPageArgs) ownerString() string {
+	if args.owner == nil {
+		return ""
 	}
 
-	return fmt.Sprintf("%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v", page, args.builder, args.pageIdx, args.pageSize, args.minRange, args.maxRange, args.minIndex, args.maxIndex, args.name, args.pubkey, args.sourceAddr, args.target, args.status, args.withOrphaned, owner)
+	return strconv.FormatUint(*args.owner, 10)
+}
+
+func (args *pqRegistrationsPageArgs) cacheKey(page string) string {
+	return fmt.Sprintf("%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v", page, args.builder, args.pageIdx, args.pageSize, args.minRange, args.maxRange, args.minIndex, args.maxIndex, args.name, args.pubkey, args.sourceAddr, args.target, args.status, args.withOrphaned, args.ownerString())
 }
 
 // targetFilter returns the consolidation target filter: a validator index, or the PQ data naming a public key.
@@ -363,6 +367,7 @@ func buildPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPage
 		FilterPubKey:     args.pubkey,
 		FilterSourceAddr: args.sourceAddr,
 		FilterTarget:     args.target,
+		FilterOwner:      args.ownerString(),
 		FilterStatus:     args.status,
 		FilterOrphaned:   args.withOrphaned,
 		PageSize:         args.pageSize,
@@ -566,6 +571,7 @@ func buildElPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPa
 		FilterPubKey:     args.pubkey,
 		FilterSourceAddr: args.sourceAddr,
 		FilterTarget:     args.target,
+		FilterOwner:      args.ownerString(),
 		FilterOrphaned:   args.withOrphaned,
 		PageSize:         args.pageSize,
 		CurrentPageIndex: args.pageIdx,

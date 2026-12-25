@@ -89,6 +89,12 @@
                   </div>
                 </div>
                 <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">{{ if .IsBuilder }}Builder{{ else }}Validator{{ end }} Index</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.owner" type="number" min="0" class="form-control" value="{{ .FilterOwner }}">
+                  </div>
+                </div>
+                <div class="row mt-1">
                   <div class="col-sm-12 col-md-6 col-lg-4">Source Address</div>
                   <div class="col-sm-12 col-md-6 col-lg-8">
                     <input name="f.source" type="text" class="form-control" placeholder="0x..." value="{{ .FilterSourceAddr }}">

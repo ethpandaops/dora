@@ -76,6 +76,26 @@ func TestPQRegistrationsRoundTrip(t *testing.T) {
 		t.Fatalf("registration txs: got %d/%d rows, want 1 with fee", len(txs), total)
 	}
 
+	// a replay without the registration state keeps the precise result and the tx hash
+	registrations[0].Result = dbtypes.PQRegistrationResultAccepted
+	registrations[1].Result = dbtypes.PQRegistrationResultInvalidTarget
+	if err := RunDBTransaction(func(tx *sqlx.Tx) error {
+		return InsertPQRegistrations(ctx, tx, registrations[:2])
+	}); err != nil {
+		t.Fatalf("reinsert pq registrations: %v", err)
+	}
+
+	rows, _, _ = GetPQRegistrationsFiltered(ctx, 0, 10, []uint64{0}, &dbtypes.PQRegistrationFilter{WithOrphaned: 1})
+	for _, row := range rows {
+		want := dbtypes.PQRegistrationResultRegistered
+		if row.SlotIndex == 1 {
+			want = dbtypes.PQRegistrationResultInvalidTarget
+		}
+		if row.Result != want || (row.SlotIndex == 0 && string(row.TxHash) != string(txHash)) {
+			t.Fatalf("reinserted registration %d: result %d, tx hash %x", row.SlotIndex, row.Result, row.TxHash)
+		}
+	}
+
 	if matched := GetPQRegistrationsByTxHashes(ctx, [][]byte{txHash}); len(matched) != 1 {
 		t.Fatalf("registrations by tx hash: got %d, want 1", len(matched))
 	}

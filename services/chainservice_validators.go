@@ -78,23 +78,16 @@ func (bs *ChainService) GetValidatorInclusionDistance(validatorIndex phase0.Vali
 }
 
 func (bs *ChainService) GetValidatorLiveness(validatorIndex phase0.ValidatorIndex, lookbackEpochs phase0.Epoch) uint64 {
-	validatorActivity, _ := bs.beaconIndexer.GetValidatorActivityCount(validatorIndex, bs.livenessStartEpoch(lookbackEpochs))
+	startEpoch := bs.livenessStartEpoch(lookbackEpochs)
+	validatorActivity, _ := bs.beaconIndexer.GetValidatorActivityCount(validatorIndex, startEpoch)
 
-	// validators outside the attesting sets of the window had no duty to miss
-	if validatorActivity == 0 {
-		if attestingSets := bs.attestingSetsSince(bs.livenessStartEpoch(lookbackEpochs)); attestingSets != nil {
-			hadDuty := false
-			for _, values := range attestingSets {
-				if values.IsAttesting(validatorIndex) {
-					hadDuty = true
-					break
-				}
-			}
-			if !hadDuty {
-				return uint64(lookbackEpochs)
-			}
+	// epochs outside the attesting set had no duty to miss
+	for _, values := range bs.attestingSetsSince(startEpoch) {
+		if !values.IsAttesting(validatorIndex) {
+			validatorActivity++
 		}
 	}
+
 	if validatorActivity > uint64(lookbackEpochs) {
 		validatorActivity = uint64(lookbackEpochs)
 	}
@@ -107,60 +100,65 @@ func (bs *ChainService) GetValidatorLiveness(validatorIndex phase0.ValidatorInde
 // index. It walks the activity cache once and is meant for callers that iterate the
 // whole validator set; read it with ValidatorLivenessAt.
 func (bs *ChainService) GetValidatorLivenessCounts(lookbackEpochs phase0.Epoch) []uint8 {
-	counts := bs.beaconIndexer.GetValidatorActivityCounts(bs.livenessStartEpoch(lookbackEpochs))
+	startEpoch := bs.livenessStartEpoch(lookbackEpochs)
+	counts := bs.beaconIndexer.GetValidatorActivityCounts(startEpoch)
+
+	// epochs outside the attesting set had no duty to miss
+	if attestingSets := bs.attestingSetsSince(startEpoch); len(attestingSets) > 0 {
+		dutyCounts := make([]uint8, len(counts))
+		for _, values := range attestingSets {
+			for _, position := range values.AttestingIndices {
+				if index := values.ActiveIndices[position]; uint64(index) < uint64(len(dutyCounts)) {
+					dutyCounts[index]++
+				}
+			}
+		}
+		for i, count := range counts {
+			counts[i] = uint8(min(uint64(lookbackEpochs), uint64(count)+uint64(len(attestingSets))-uint64(dutyCounts[i])))
+		}
+	}
+
 	for i, count := range counts {
 		if uint64(count) > uint64(lookbackEpochs) {
 			counts[i] = uint8(lookbackEpochs)
 		}
 	}
 
-	// validators outside the attesting sets of the window had no duty to miss
-	if attestingSets := bs.attestingSetsSince(bs.livenessStartEpoch(lookbackEpochs)); attestingSets != nil {
-		hadDuty := make([]bool, len(counts))
-		for _, values := range attestingSets {
-			for _, position := range values.AttestingIndices {
-				if index := values.ActiveIndices[position]; uint64(index) < uint64(len(hadDuty)) {
-					hadDuty[index] = true
-				}
-			}
-		}
-		for i, count := range counts {
-			if count == 0 && !hadDuty[i] {
-				counts[i] = uint8(lookbackEpochs)
-			}
-		}
-	}
-
 	return counts
 }
 
-// attestingSetsSince returns the attesting sets of the completed epochs since startEpoch, nil unless all of them have one.
+// attestingSetsSince returns the loaded attesting sets of the completed Izar epochs since startEpoch.
 func (bs *ChainService) attestingSetsSince(startEpoch phase0.Epoch) []*beacon.EpochStatsValues {
 	chainState := bs.consensusPool.GetChainState()
-	if !chainState.GetSpecs().IsIzarActive(startEpoch) {
+	currentEpoch := chainState.CurrentEpoch()
+	if !chainState.GetSpecs().IsIzarActive(currentEpoch) {
 		return nil
 	}
 
-	currentEpoch := chainState.CurrentEpoch()
-	if startEpoch >= currentEpoch {
-		return nil
+	bs.attestingSetsMutex.Lock()
+	defer bs.attestingSetsMutex.Unlock()
+
+	if bs.attestingSetsComplete && bs.attestingSetsEpoch == currentEpoch && bs.attestingSetsStart == startEpoch {
+		return bs.attestingSets
 	}
 
 	// duties of the current epoch are still open
-	attestingSets := make([]*beacon.EpochStatsValues, 0, currentEpoch-startEpoch)
+	attestingSets := make([]*beacon.EpochStatsValues, 0, 4)
+	complete := true
 	for epoch := startEpoch; epoch < currentEpoch; epoch++ {
-		epochStats := bs.beaconIndexer.GetEpochStats(epoch, nil)
-		if epochStats == nil {
-			return nil
+		var values *beacon.EpochStatsValues
+		if epochStats := bs.beaconIndexer.GetEpochStats(epoch, nil); epochStats != nil {
+			values = epochStats.GetValues(false)
 		}
 
-		values := epochStats.GetValues(false)
-		if values == nil || values.AttestingIndices == nil {
-			return nil
+		if values != nil && values.AttestingIndices != nil {
+			attestingSets = append(attestingSets, values)
+		} else if chainState.GetSpecs().IsIzarActive(epoch) {
+			complete = false
 		}
-
-		attestingSets = append(attestingSets, values)
 	}
+
+	bs.attestingSets, bs.attestingSetsEpoch, bs.attestingSetsStart, bs.attestingSetsComplete = attestingSets, currentEpoch, startEpoch, complete
 
 	return attestingSets
 }

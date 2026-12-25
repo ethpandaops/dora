@@ -15,6 +15,7 @@ type PQRegistrationsPageData struct {
 	FilterPubKey     string `json:"filter_pubkey"`
 	FilterSourceAddr string `json:"filter_source"`
 	FilterTarget     string `json:"filter_target"`
+	FilterOwner      string `json:"filter_owner"`
 	FilterStatus     string `json:"filter_status"`
 	FilterOrphaned   uint8  `json:"filter_orphaned"`
 	RegisteredCount  uint64 `json:"registered_count"`
@@ -90,6 +91,7 @@ type ElPQRegistrationsPageData struct {
 	FilterPubKey     string `json:"filter_pubkey"`
 	FilterSourceAddr string `json:"filter_source"`
 	FilterTarget     string `json:"filter_target"`
+	FilterOwner      string `json:"filter_owner"`
 	FilterOrphaned   uint8  `json:"filter_orphaned"`
 
 	Requests     []*ElPQRegistrationsPageDataRequest `json:"requests"`

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -34,8 +35,14 @@ import (
 )
 
 type ChainService struct {
-	ctx                   context.Context
-	logger                logrus.FieldLogger
+	ctx    context.Context
+	logger logrus.FieldLogger
+
+	attestingSetsMutex    sync.Mutex
+	attestingSets         []*beacon.EpochStatsValues
+	attestingSetsEpoch    phase0.Epoch
+	attestingSetsStart    phase0.Epoch
+	attestingSetsComplete bool
 	consensusPool         *consensus.Pool
 	executionPool         *execution.Pool
 	beaconIndexer         *beacon.Indexer

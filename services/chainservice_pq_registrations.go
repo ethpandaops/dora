@@ -227,45 +227,65 @@ func (bs *ChainService) GetPQRegistrationTxsByFilter(ctx context.Context, filter
 		txHashes = append(txHashes, tx.TxHash)
 	}
 
-	for _, registration := range db.GetPQRegistrationsByTxHashes(ctx, txHashes) {
-		isCanonical := bs.isCanonicalForkId(registration.ForkId, canonicalForkIds)
-		for _, result := range results {
-			if registration.Builder != filter.Builder || !bytes.Equal(result.Transaction.TxHash, registration.TxHash) {
+	// a request tx is paired by its position among the txs dequeued in the block of the request
+	dequeuedTxs := map[[2]uint64][]*dbtypes.PQRegistrationTx{}
+	isPair := func(tx *dbtypes.PQRegistrationTx, registration *dbtypes.PQRegistration) bool {
+		if tx.DequeueBlock == 0 {
+			return len(registration.TxHash) > 0 && bytes.Equal(tx.TxHash, registration.TxHash)
+		}
+		if registration.BlockNumber != tx.DequeueBlock {
+			return false
+		}
+
+		key := [2]uint64{tx.DequeueBlock, registration.ForkId}
+		requestTxs, loaded := dequeuedTxs[key]
+		if !loaded {
+			requestTxs = bs.dequeuedPQRegistrationTxs(ctx, filter.Builder, tx.DequeueBlock, registration.ForkId)
+			dequeuedTxs[key] = requestTxs
+		}
+		if int(registration.SlotIndex) >= len(requestTxs) {
+			return false
+		}
+
+		requestTx := requestTxs[registration.SlotIndex]
+
+		return requestTx.BlockIndex == tx.BlockIndex && bytes.Equal(requestTx.BlockRoot, tx.BlockRoot)
+	}
+	pair := func(registrations []*dbtypes.PQRegistration) {
+		for _, registration := range registrations {
+			if registration.Builder != filter.Builder {
 				continue
 			}
-			if result.Request == nil || (isCanonical && result.RequestOrphaned) {
-				result.Request = registration
-				result.RequestOrphaned = !isCanonical
+
+			isCanonical := bs.isCanonicalForkId(registration.ForkId, canonicalForkIds)
+			for _, result := range results {
+				if result.Request != nil && (!isCanonical || !result.RequestOrphaned) {
+					continue
+				}
+				if isPair(result.Transaction, registration) {
+					result.Request = registration
+					result.RequestOrphaned = !isCanonical
+				}
 			}
 		}
 	}
 
+	pair(db.GetPQRegistrationsByTxHashes(ctx, txHashes))
+
+	// requests the matcher has not linked yet are found by their block
 	highestBlock := bs.GetHighestElBlockNumber(ctx, nil)
-	var cachedByBlock map[uint64][]*dbtypes.PQRegistration
+	unpairedBlocks := []uint64{}
 	for _, result := range results {
 		tx := result.Transaction
-		if result.Request != nil || tx.DequeueBlock == 0 || tx.DequeueBlock > highestBlock {
-			continue
+		if result.Request == nil && tx.DequeueBlock > 0 && tx.DequeueBlock <= highestBlock && !slices.Contains(unpairedBlocks, tx.DequeueBlock) {
+			unpairedBlocks = append(unpairedBlocks, tx.DequeueBlock)
 		}
+	}
 
-		if cachedByBlock == nil {
-			cachedByBlock = map[uint64][]*dbtypes.PQRegistration{}
-			for _, registration := range bs.getCachedPQRegistrations(&dbtypes.PQRegistrationFilter{Builder: filter.Builder, WithOrphaned: 1}, canonicalForkIds) {
-				cachedByBlock[registration.BlockNumber] = append(cachedByBlock[registration.BlockNumber], registration)
-			}
-		}
-
-		for _, registration := range cachedByBlock[tx.DequeueBlock] {
-			isCanonical := bs.isCanonicalForkId(registration.ForkId, canonicalForkIds)
-			if result.Request != nil && (!isCanonical || !result.RequestOrphaned) {
-				continue
-			}
-
-			requestTxs := bs.dequeuedPQRegistrationTxs(ctx, filter.Builder, tx.DequeueBlock, registration.ForkId)
-			if int(registration.SlotIndex) < len(requestTxs) && bytes.Equal(requestTxs[registration.SlotIndex].TxHash, tx.TxHash) {
-				result.Request = registration
-				result.RequestOrphaned = !isCanonical
-			}
+	if len(unpairedBlocks) > 0 {
+		pair(bs.getCachedPQRegistrations(&dbtypes.PQRegistrationFilter{Builder: filter.Builder, WithOrphaned: 1}, canonicalForkIds))
+		for _, blockNumber := range unpairedBlocks {
+			pair(db.GetPQRegistrationsByElBlockRange(ctx, filter.Builder, blockNumber, blockNumber))
 		}
 	}
 

@@ -191,7 +191,7 @@ func (pi *PQRegistrationIndexer) buildRequestTx(log *types.Log, tx *txtypes.Tran
 	requestTx.DequeueBlock = dequeueBlock
 
 	if txTo == log.Address {
-		if value := tx.Value(); value != nil && value.IsUint64() {
+		if value := tx.Value(); value != nil && value.IsUint64() && value.Uint64() <= math.MaxInt64 {
 			fee := value.Uint64()
 			requestTx.Fee = &fee
 		}

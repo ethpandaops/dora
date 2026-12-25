@@ -17,10 +17,7 @@ func InsertPQRegistrations(ctx context.Context, tx *sqlx.Tx, registrations []*db
 	return insertChunks(registrations, fieldCount, func(chunk []*dbtypes.PQRegistration) error {
 		var sql strings.Builder
 		fmt.Fprint(&sql,
-			EngineQuery(map[dbtypes.DBEngineType]string{
-				dbtypes.DBEnginePgsql:  "INSERT INTO pq_registrations ",
-				dbtypes.DBEngineSqlite: "INSERT OR REPLACE INTO pq_registrations ",
-			}),
+			"INSERT INTO pq_registrations ",
 			"(", pqRegistrationFields, ")",
 			" VALUES ",
 		)
@@ -52,10 +49,14 @@ func InsertPQRegistrations(ctx context.Context, tx *sqlx.Tx, registrations []*db
 				registration.TargetIndex,
 			)
 		}
-		fmt.Fprint(&sql, EngineQuery(map[dbtypes.DBEngineType]string{
-			dbtypes.DBEnginePgsql:  " ON CONFLICT (slot_root, builder, slot_index) DO UPDATE SET orphaned = excluded.orphaned, fork_id = excluded.fork_id, owner_index = excluded.owner_index, result = excluded.result",
-			dbtypes.DBEngineSqlite: "",
-		}))
+		// a replay without the registration state must not replace a precise result
+		fmt.Fprintf(&sql, ` ON CONFLICT (slot_root, builder, slot_index) DO UPDATE SET
+			orphaned = excluded.orphaned,
+			fork_id = excluded.fork_id,
+			owner_index = excluded.owner_index,
+			target_index = COALESCE(excluded.target_index, pq_registrations.target_index),
+			result = CASE WHEN excluded.result = %[1]d AND pq_registrations.result NOT IN (%[2]d, %[1]d) THEN pq_registrations.result ELSE excluded.result END`,
+			dbtypes.PQRegistrationResultAccepted, dbtypes.PQRegistrationResultUnknown)
 
 		_, err := tx.ExecContext(ctx, sql.String(), args...)
 		return err

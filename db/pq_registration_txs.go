@@ -55,7 +55,7 @@ func InsertPQRegistrationTxs(ctx context.Context, tx *sqlx.Tx, registrationTxs [
 			)
 		}
 		fmt.Fprint(&sql, EngineQuery(map[dbtypes.DBEngineType]string{
-			dbtypes.DBEnginePgsql:  " ON CONFLICT (block_root, block_index) DO UPDATE SET owner_index = excluded.owner_index, dequeue_block = excluded.dequeue_block, fork_id = excluded.fork_id",
+			dbtypes.DBEnginePgsql:  " ON CONFLICT (block_root, block_index) DO UPDATE SET owner_index = excluded.owner_index, target_index = COALESCE(excluded.target_index, pq_registration_txs.target_index), dequeue_block = excluded.dequeue_block, fork_id = excluded.fork_id",
 			dbtypes.DBEngineSqlite: "",
 		}))
 
