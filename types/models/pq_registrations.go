@@ -14,6 +14,7 @@ type PQRegistrationsPageData struct {
 	FilterName       string `json:"filter_name"`
 	FilterPubKey     string `json:"filter_pubkey"`
 	FilterSourceAddr string `json:"filter_source"`
+	FilterTarget     string `json:"filter_target"`
 	FilterStatus     string `json:"filter_status"`
 	FilterOrphaned   uint8  `json:"filter_orphaned"`
 	RegisteredCount  uint64 `json:"registered_count"`
@@ -52,6 +53,12 @@ type PQRegistrationsPageDataRegistration struct {
 	OwnerIndex          uint64                   `json:"owner_index"`
 	OwnerName           string                   `json:"owner_name"`
 	PQData              []byte                   `json:"pq_data" ssz-max:"128"`
+	SweepThreshold      uint64                   `json:"sweep_threshold"`
+	IsConsolidation     bool                     `json:"is_consolidation"`
+	TargetPublicKey     []byte                   `json:"target_pubkey" ssz-max:"48"`
+	HasTarget           bool                     `json:"has_target"`
+	TargetIndex         uint64                   `json:"target_index"`
+	TargetName          string                   `json:"target_name"`
 	Result              uint8                    `json:"result"`
 	ResultMessage       string                   `json:"result_message"`
 	IsApplied           bool                     `json:"is_applied"`
@@ -82,6 +89,7 @@ type ElPQRegistrationsPageData struct {
 	FilterName       string `json:"filter_name"`
 	FilterPubKey     string `json:"filter_pubkey"`
 	FilterSourceAddr string `json:"filter_source"`
+	FilterTarget     string `json:"filter_target"`
 	FilterOrphaned   uint8  `json:"filter_orphaned"`
 
 	Requests     []*ElPQRegistrationsPageDataRequest `json:"requests"`
@@ -120,6 +128,12 @@ type ElPQRegistrationsPageDataRequest struct {
 	OwnerIndex          uint64                   `json:"owner_index"`
 	OwnerName           string                   `json:"owner_name"`
 	PQData              []byte                   `json:"pq_data" ssz-max:"128"`
+	SweepThreshold      uint64                   `json:"sweep_threshold"`
+	IsConsolidation     bool                     `json:"is_consolidation"`
+	TargetPublicKey     []byte                   `json:"target_pubkey" ssz-max:"48"`
+	HasTarget           bool                     `json:"has_target"`
+	TargetIndex         uint64                   `json:"target_index"`
+	TargetName          string                   `json:"target_name"`
 	HasFee              bool                     `json:"has_fee"`
 	Fee                 uint64                   `json:"fee"`
 	IsIncluded          bool                     `json:"is_included"`

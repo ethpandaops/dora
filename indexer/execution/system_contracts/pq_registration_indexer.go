@@ -1,6 +1,7 @@
 package system_contracts
 
 import (
+	"encoding/binary"
 	"fmt"
 	"math"
 	"time"
@@ -162,6 +163,17 @@ func (pi *PQRegistrationIndexer) buildRequestTx(log *types.Log, tx *txtypes.Tran
 		return nil, fmt.Errorf("invalid pq registration log")
 	}
 
+	beaconIndexer := pi.indexerCtx.BeaconIndexer
+	if pi.builder {
+		if index, found := beaconIndexer.GetBuilderIndexByPubkey(dtypes.PubKey(requestTx.PublicKey)); found {
+			ownerIndex := uint64(index)
+			requestTx.OwnerIndex = &ownerIndex
+		}
+	} else if index, found := beaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(requestTx.PublicKey)); found {
+		ownerIndex := uint64(index)
+		requestTx.OwnerIndex = &ownerIndex
+	}
+
 	txTo := txRecipient(tx, log)
 
 	requestTx.BlockTime = header.Time
@@ -201,7 +213,12 @@ func (pi *PQRegistrationIndexer) processRecentTx(log *types.Log, tx *txtypes.Tra
 
 func (pi *PQRegistrationIndexer) parseRequestLog(log *types.Log) *dbtypes.PQRegistrationTx {
 	recordSize := 20 + 48 + pi.pqDataSize
-	if len(log.Data) < recordSize {
+	logSize := recordSize
+	if !pi.builder {
+		// validator records end with a little-endian uint16 sweep threshold
+		logSize += 2
+	}
+	if len(log.Data) < logSize {
 		pi.logger.Warnf("invalid pq registration log data length: %v", len(log.Data))
 		return nil
 	}
@@ -218,16 +235,8 @@ func (pi *PQRegistrationIndexer) parseRequestLog(log *types.Log) *dbtypes.PQRegi
 		PQData:        log.Data[68:recordSize],
 		TxHash:        log.TxHash[:],
 	}
-
-	beaconIndexer := pi.indexerCtx.BeaconIndexer
-	if pi.builder {
-		if index, found := beaconIndexer.GetBuilderIndexByPubkey(dtypes.PubKey(pubkey)); found {
-			ownerIndex := uint64(index)
-			requestTx.OwnerIndex = &ownerIndex
-		}
-	} else if index, found := beaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(pubkey)); found {
-		ownerIndex := uint64(index)
-		requestTx.OwnerIndex = &ownerIndex
+	if !pi.builder {
+		requestTx.SweepThreshold = binary.LittleEndian.Uint16(log.Data[recordSize:logSize])
 	}
 
 	return requestTx

@@ -1,0 +1,84 @@
+{{ define "pqRegistrations" }}
+
+  <div class="card">
+    <div class="card-body px-0 py-0">
+      <div class="table-responsive px-0 py-0">
+        <table class="table table-nobr" id="pqRegistrationRequests">
+          <thead>
+            <tr>
+              <th>Slot</th>
+              <th>Time</th>
+              <th>PQ Public Key</th>
+              <th>Status</th>
+              <th>Transaction</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ if gt .PQRegistrationCount 0 }}
+              {{ range $i, $reg := .PQRegistrations }}
+                <tr>
+                  {{ if $reg.Orphaned }}
+                    <td><a href="/slot/0x{{ printf "%x" $reg.SlotRoot }}">{{ formatAddCommas $reg.SlotNumber }}</a></td>
+                  {{ else }}
+                    <td><a href="/slot/{{ $reg.SlotNumber }}">{{ formatAddCommas $reg.SlotNumber }}</a></td>
+                  {{ end }}
+                  <td data-timer="{{ $reg.Time.Unix }}"><span data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="{{ $reg.Time }}">{{ formatRecentTimeShort $reg.Time }}</span></td>
+                  <td>
+                    <div class="d-flex">
+                      <span class="flex-grow-1 text-truncate" style="max-width: 150px;">0x{{ printf "%x" $reg.PQData }}</span>
+                      <div>
+                        <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $reg.PQData }}"></i>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    {{ if $reg.Orphaned }}
+                      <span class="badge rounded-pill text-bg-info">Orphaned</span>
+                    {{ else if $reg.IsApplied }}
+                      <span class="badge rounded-pill text-bg-success" data-bs-toggle="tooltip" data-bs-title="{{ $reg.ResultMessage }}">Applied</span>
+                    {{ else if $reg.IsRejected }}
+                      <span class="badge rounded-pill text-bg-danger" data-bs-toggle="tooltip" data-bs-title="{{ $reg.ResultMessage }}">Rejected</span>
+                    {{ else }}
+                      <span class="badge rounded-pill text-bg-secondary" data-bs-toggle="tooltip" data-bs-title="{{ $reg.ResultMessage }}">Unknown</span>
+                    {{ end }}
+                  </td>
+                  <td>
+                    {{- if $reg.HasTransaction }}
+                    <div class="d-flex">
+                      <span class="flex-grow-1 text-truncate" style="max-width: 150px;">{{ ethTransactionLink $reg.TransactionHash 0 }}</span>
+                      <div>
+                        <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $reg.TransactionHash }}"></i>
+                      </div>
+                      <div>
+                        <i class="fa fa-info-circle text-muted ml-2 p-1 nojs-hide tx-details-btn" role="button" data-txdetails="{{ includeJSON $reg.TransactionDetails true }}"></i>
+                      </div>
+                    </div>
+                    {{- else }}
+                    <span data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Corresponding PQ registration transaction has not been indexed yet.">?</span>
+                    {{- end }}
+                  </td>
+                </tr>
+              {{ end }}
+              <tr>
+                <td colspan="5" class="text-center">
+                  {{ if gt .AdditionalPQRegistrationCount 0 }}
+                    <a class="text-white" href="/builders/pq_registrations?f&f.pubkey=0x{{ printf "%x" .PublicKey }}">View {{ .AdditionalPQRegistrationCount }} more PQ registrations</a>
+                  {{ end }}
+                </td>
+              </tr>
+            {{ else }}
+              <tr style="height: 430px;">
+                <td style="vertical-align: middle;" colspan="5">
+                  <div class="img-fluid mx-auto p-3 d-flex align-items-center" style="max-height: 400px; max-width: 400px; overflow: hidden;">
+                    {{ template "timeline_svg" }}
+                  </div>
+                </td>
+              </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+
+    </div>
+  </div>
+{{ end }}

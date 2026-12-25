@@ -201,6 +201,7 @@ type PQRegistrationFilter struct {
 	MinIndex      uint64
 	MaxIndex      uint64
 	OwnerName     string
+	PQData        []byte
 	Results       []uint8
 	WithOrphaned  uint8
 }
@@ -214,6 +215,7 @@ type PQRegistrationTxFilter struct {
 	MinIndex      uint64
 	MaxIndex      uint64
 	OwnerName     string
+	PQData        []byte
 	WithOrphaned  uint8
 }
 

@@ -1252,15 +1252,16 @@ func (dbw *dbWriter) buildDbPQRegistrations(block *Block, orphaned bool, overrid
 	dbRegistrations := make([]*dbtypes.PQRegistration, 0, len(requests.ValidatorPQRegistrations)+len(requests.BuilderPQRegistrations))
 	for idx, registration := range requests.ValidatorPQRegistrations {
 		dbRegistration := &dbtypes.PQRegistration{
-			SlotNumber:    uint64(block.Slot),
-			SlotRoot:      block.Root[:],
-			SlotIndex:     uint64(idx),
-			Orphaned:      orphaned,
-			ForkId:        forkId,
-			SourceAddress: registration.SourceAddress[:],
-			PublicKey:     registration.ValidatorPubkey[:],
-			PQData:        registration.PQData[:],
-			BlockNumber:   blockNumber,
+			SlotNumber:     uint64(block.Slot),
+			SlotRoot:       block.Root[:],
+			SlotIndex:      uint64(idx),
+			Orphaned:       orphaned,
+			ForkId:         forkId,
+			SourceAddress:  registration.SourceAddress[:],
+			PublicKey:      registration.ValidatorPubkey[:],
+			PQData:         registration.PQData[:],
+			BlockNumber:    blockNumber,
+			SweepThreshold: registration.SweepThreshold,
 		}
 		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(registration.ValidatorPubkey)); found {
 			ownerIdx := uint64(validatorIdx)

@@ -168,6 +168,18 @@ func (v *EpochStatsValues) loadAttestingSet(specs *consensus.ChainSpec, epoch ph
 	return nil
 }
 
+// IsAttesting reports whether the validator is in the attesting set of an Izar epoch.
+func (v *EpochStatsValues) IsAttesting(index phase0.ValidatorIndex) bool {
+	position, found := slices.BinarySearch(v.ActiveIndices, index)
+	if !found {
+		return false
+	}
+
+	_, found = slices.BinarySearch(v.AttestingIndices, duties.ActiveIndiceIndex(position))
+
+	return found
+}
+
 // HasCoreAndOrbit reports whether the values hold the attesting set split of a pq epoch.
 func (v *EpochStatsValues) HasCoreAndOrbit() bool {
 	return v != nil && v.AttestingIndices != nil && v.AttestingCore != nil

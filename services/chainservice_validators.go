@@ -79,6 +79,22 @@ func (bs *ChainService) GetValidatorInclusionDistance(validatorIndex phase0.Vali
 
 func (bs *ChainService) GetValidatorLiveness(validatorIndex phase0.ValidatorIndex, lookbackEpochs phase0.Epoch) uint64 {
 	validatorActivity, _ := bs.beaconIndexer.GetValidatorActivityCount(validatorIndex, bs.livenessStartEpoch(lookbackEpochs))
+
+	// validators outside the attesting sets of the window had no duty to miss
+	if validatorActivity == 0 {
+		if attestingSets := bs.attestingSetsSince(bs.livenessStartEpoch(lookbackEpochs)); attestingSets != nil {
+			hadDuty := false
+			for _, values := range attestingSets {
+				if values.IsAttesting(validatorIndex) {
+					hadDuty = true
+					break
+				}
+			}
+			if !hadDuty {
+				return uint64(lookbackEpochs)
+			}
+		}
+	}
 	if validatorActivity > uint64(lookbackEpochs) {
 		validatorActivity = uint64(lookbackEpochs)
 	}
@@ -98,7 +114,50 @@ func (bs *ChainService) GetValidatorLivenessCounts(lookbackEpochs phase0.Epoch) 
 		}
 	}
 
+	// validators outside the attesting sets of the window had no duty to miss
+	if attestingSets := bs.attestingSetsSince(bs.livenessStartEpoch(lookbackEpochs)); attestingSets != nil {
+		hadDuty := make([]bool, len(counts))
+		for _, values := range attestingSets {
+			for _, position := range values.AttestingIndices {
+				if index := values.ActiveIndices[position]; uint64(index) < uint64(len(hadDuty)) {
+					hadDuty[index] = true
+				}
+			}
+		}
+		for i, count := range counts {
+			if count == 0 && !hadDuty[i] {
+				counts[i] = uint8(lookbackEpochs)
+			}
+		}
+	}
+
 	return counts
+}
+
+// attestingSetsSince returns the attesting sets of the epochs since startEpoch, nil unless all of them have one.
+func (bs *ChainService) attestingSetsSince(startEpoch phase0.Epoch) []*beacon.EpochStatsValues {
+	chainState := bs.consensusPool.GetChainState()
+	if !chainState.GetSpecs().IsIzarActive(startEpoch) {
+		return nil
+	}
+
+	currentEpoch := chainState.CurrentEpoch()
+	attestingSets := make([]*beacon.EpochStatsValues, 0, currentEpoch-startEpoch+1)
+	for epoch := startEpoch; epoch <= currentEpoch; epoch++ {
+		epochStats := bs.beaconIndexer.GetEpochStats(epoch, nil)
+		if epochStats == nil {
+			return nil
+		}
+
+		values := epochStats.GetValues(false)
+		if values == nil || values.AttestingIndices == nil {
+			return nil
+		}
+
+		attestingSets = append(attestingSets, values)
+	}
+
+	return attestingSets
 }
 
 // ValidatorLivenessAt reads a validator's liveness from a GetValidatorLivenessCounts

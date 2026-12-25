@@ -94,6 +94,14 @@
                     <input name="f.source" type="text" class="form-control" placeholder="0x..." value="{{ .FilterSourceAddr }}">
                   </div>
                 </div>
+                {{ if not .IsBuilder }}
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4"><span data-bs-toggle="tooltip" data-bs-title="Consolidation registrations into this validator (index or public key)">Consolidation Target</span></div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.target" type="text" class="form-control" placeholder="index or 0x..." value="{{ .FilterTarget }}">
+                  </div>
+                </div>
+                {{ end }}
                 <div class="row mt-1">
                   <div class="col-sm-12 col-md-6 col-lg-4">Orphaned</div>
                   <div class="col-sm-12 col-md-6 col-lg-8">
@@ -178,10 +186,20 @@
                     </td>
                     <td class="d-none d-md-table-cell">{{ ethAddressLink $reg.SourceAddress }}</td>
                     <td class="d-none d-lg-table-cell">
+                      {{ if $reg.IsConsolidation }}
+                        <span class="badge rounded-pill text-bg-secondary" data-bs-toggle="tooltip" data-bs-title="Consolidation registration: the validator is consolidated into the target at the Izar fork">Consolidate</span>
+                        {{ if $reg.HasTarget }}
+                          {{ formatValidatorWithIndex $reg.TargetIndex $reg.TargetName }}
+                        {{ else }}
+                          <span class="text-truncate d-inline-block" style="max-width: 150px;" data-bs-toggle="tooltip" data-bs-title="0x{{ printf "%x" $reg.TargetPublicKey }}">0x{{ printf "%x" $reg.TargetPublicKey }}</span>
+                        {{ end }}
+                      {{ else }}
                       <div class="d-flex">
                         <span class="flex-grow-1 text-truncate" style="max-width: 150px;">0x{{ printf "%x" $reg.PQData }}</span>
                         <div><i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $reg.PQData }}"></i></div>
                       </div>
+                        {{ if gt $reg.SweepThreshold 0 }}<div class="text-muted small">Sweep threshold: {{ $reg.SweepThreshold }} ETH</div>{{ end }}
+                      {{ end }}
                     </td>
                     <td>
                       {{ if $reg.Orphaned }}

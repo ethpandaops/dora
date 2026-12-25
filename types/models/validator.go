@@ -68,23 +68,28 @@ type ValidatorPageData struct {
 	TabView         string `json:"tab_view"`
 	ElectraIsActive bool   `json:"electra_is_active"`
 
-	RecentBlocks                        []*ValidatorPageDataBlock            `json:"recent_blocks"`
-	RecentBlockCount                    uint64                               `json:"recent_block_count"`
-	RecentAttestations                  []*ValidatorPageDataAttestation      `json:"recent_attestations"`
-	RecentAttestationCount              uint64                               `json:"recent_attestation_count"`
-	RecentDeposits                      []*ValidatorPageDataDeposit          `json:"recent_deposits"`
-	RecentDepositCount                  uint64                               `json:"recent_deposit_count"`
-	AdditionalInitiatedDepositCount     uint64                               `json:"additional_initiated_deposit_count"`
-	AdditionalIncludedDepositCount      uint64                               `json:"additional_included_deposit_count"`
-	ConsolidationRequests               []*ValidatorPageDataConsolidation    `json:"consolidation_requests"`
-	ConsolidationRequestCount           uint64                               `json:"consolidation_request_count"`
-	AdditionalConsolidationRequestCount uint64                               `json:"additional_consolidation_request_count"`
-	WithdrawalRequests                  []*ValidatorPageDataWithdrawal       `json:"withdrawal_requests"`
-	WithdrawalRequestCount              uint64                               `json:"withdrawal_request_count"`
-	AdditionalWithdrawalRequestCount    uint64                               `json:"additional_withdrawal_request_count"`
-	Withdrawals                         []*ValidatorPageDataBeaconWithdrawal `json:"withdrawals"`
-	WithdrawalCount                     uint64                               `json:"withdrawal_count"`
-	AdditionalWithdrawalCount           uint64                               `json:"additional_withdrawal_count"`
+	ShowPQRegistrations bool `json:"show_pq_registrations"`
+
+	RecentBlocks                        []*ValidatorPageDataBlock              `json:"recent_blocks"`
+	RecentBlockCount                    uint64                                 `json:"recent_block_count"`
+	RecentAttestations                  []*ValidatorPageDataAttestation        `json:"recent_attestations"`
+	RecentAttestationCount              uint64                                 `json:"recent_attestation_count"`
+	RecentDeposits                      []*ValidatorPageDataDeposit            `json:"recent_deposits"`
+	RecentDepositCount                  uint64                                 `json:"recent_deposit_count"`
+	AdditionalInitiatedDepositCount     uint64                                 `json:"additional_initiated_deposit_count"`
+	AdditionalIncludedDepositCount      uint64                                 `json:"additional_included_deposit_count"`
+	ConsolidationRequests               []*ValidatorPageDataConsolidation      `json:"consolidation_requests"`
+	ConsolidationRequestCount           uint64                                 `json:"consolidation_request_count"`
+	AdditionalConsolidationRequestCount uint64                                 `json:"additional_consolidation_request_count"`
+	WithdrawalRequests                  []*ValidatorPageDataWithdrawal         `json:"withdrawal_requests"`
+	WithdrawalRequestCount              uint64                                 `json:"withdrawal_request_count"`
+	AdditionalWithdrawalRequestCount    uint64                                 `json:"additional_withdrawal_request_count"`
+	Withdrawals                         []*ValidatorPageDataBeaconWithdrawal   `json:"withdrawals"`
+	WithdrawalCount                     uint64                                 `json:"withdrawal_count"`
+	AdditionalWithdrawalCount           uint64                                 `json:"additional_withdrawal_count"`
+	PQRegistrations                     []*PQRegistrationsPageDataRegistration `json:"pq_registrations"`
+	PQRegistrationCount                 uint64                                 `json:"pq_registration_count"`
+	AdditionalPQRegistrationCount       uint64                                 `json:"additional_pq_registration_count"`
 
 	EnsNameData
 }

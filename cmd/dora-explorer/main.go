@@ -407,6 +407,7 @@ func startApi(router *mux.Router) {
 		{"/v1/voluntary_exits", api.APIVoluntaryExitsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/withdrawal_requests", api.APIWithdrawalRequestsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/consolidation_requests", api.APIConsolidationRequestsV1, []string{"GET", "OPTIONS"}, 1},
+		{"/v1/pq_registration_requests", api.APIPQRegistrationRequestsV1, []string{"GET", "OPTIONS"}, 1},
 
 		// MEV APIs
 		{"/v1/mev_blocks", api.APIMevBlocksV1, []string{"GET", "OPTIONS"}, 1},

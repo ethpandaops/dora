@@ -32,6 +32,9 @@ func (bs *ChainService) pqRegistrationMatchesFilter(registration *dbtypes.PQRegi
 	if len(filter.SourceAddress) > 0 && !bytes.Equal(registration.SourceAddress, filter.SourceAddress) {
 		return false
 	}
+	if len(filter.PQData) > 0 && !bytes.Equal(registration.PQData, filter.PQData) {
+		return false
+	}
 	if len(filter.PublicKey) > 0 && !bytes.Equal(registration.PublicKey, filter.PublicKey) {
 		return false
 	}

@@ -92,14 +92,19 @@ type BuilderPageData struct {
 	TabView       string `json:"tab_view"`
 	GloasIsActive bool   `json:"gloas_is_active"`
 
+	ShowPQRegistrations bool `json:"show_pq_registrations"`
+
 	// Tab data (loaded conditionally)
-	RecentBlocks              []*BuilderPageDataBlock      `json:"recent_blocks"`
-	RecentBids                []*BuilderPageDataBid        `json:"recent_bids"`
-	RecentDeposits            []*BuilderPageDataDeposit    `json:"recent_deposits"`
-	Withdrawals               []*BuilderPageDataWithdrawal `json:"withdrawals"`
-	WithdrawalCount           uint64                       `json:"withdrawal_count"`
-	AdditionalWithdrawalCount uint64                       `json:"additional_withdrawal_count"`
-	HasMoreBlocks             bool                         `json:"has_more_blocks"`
+	RecentBlocks                  []*BuilderPageDataBlock                `json:"recent_blocks"`
+	RecentBids                    []*BuilderPageDataBid                  `json:"recent_bids"`
+	RecentDeposits                []*BuilderPageDataDeposit              `json:"recent_deposits"`
+	Withdrawals                   []*BuilderPageDataWithdrawal           `json:"withdrawals"`
+	WithdrawalCount               uint64                                 `json:"withdrawal_count"`
+	AdditionalWithdrawalCount     uint64                                 `json:"additional_withdrawal_count"`
+	HasMoreBlocks                 bool                                   `json:"has_more_blocks"`
+	PQRegistrations               []*PQRegistrationsPageDataRegistration `json:"pq_registrations"`
+	PQRegistrationCount           uint64                                 `json:"pq_registration_count"`
+	AdditionalPQRegistrationCount uint64                                 `json:"additional_pq_registration_count"`
 
 	EnsNameData
 }

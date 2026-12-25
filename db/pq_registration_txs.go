@@ -9,10 +9,10 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-const pqRegistrationTxFields = "block_number, block_index, block_time, block_root, fork_id, builder, source_address, public_key, owner_index, pq_data, fee, tx_hash, tx_sender, tx_target, dequeue_block"
+const pqRegistrationTxFields = "block_number, block_index, block_time, block_root, fork_id, builder, source_address, public_key, owner_index, pq_data, fee, tx_hash, tx_sender, tx_target, dequeue_block, sweep_threshold"
 
 func InsertPQRegistrationTxs(ctx context.Context, tx *sqlx.Tx, registrationTxs []*dbtypes.PQRegistrationTx) error {
-	const fieldCount = 15
+	const fieldCount = 16
 
 	return insertChunks(registrationTxs, fieldCount, func(chunk []*dbtypes.PQRegistrationTx) error {
 		var sql strings.Builder
@@ -50,6 +50,7 @@ func InsertPQRegistrationTxs(ctx context.Context, tx *sqlx.Tx, registrationTxs [
 				registrationTx.TxSender,
 				registrationTx.TxTarget,
 				registrationTx.DequeueBlock,
+				registrationTx.SweepThreshold,
 			)
 		}
 		fmt.Fprint(&sql, EngineQuery(map[dbtypes.DBEngineType]string{
@@ -164,6 +165,10 @@ func GetPQRegistrationTxsFiltered(ctx context.Context, offset uint64, limit uint
 		args = append(args, filter.SourceAddress)
 		fmt.Fprintf(&sql, " %v source_address = $%v", filterOp, len(args))
 	}
+	if len(filter.PQData) > 0 {
+		args = append(args, filter.PQData)
+		fmt.Fprintf(&sql, " %v pq_data = $%v", filterOp, len(args))
+	}
 	if filter.MinIndex > 0 {
 		args = append(args, filter.MinIndex)
 		fmt.Fprintf(&sql, " %v owner_index >= $%v", filterOp, len(args))
@@ -198,7 +203,8 @@ func GetPQRegistrationTxsFiltered(ctx context.Context, offset uint64, limit uint
 		null AS tx_hash,
 		null AS tx_sender,
 		null AS tx_target,
-		0 AS dequeue_block
+		0 AS dequeue_block,
+		0 AS sweep_threshold
 	FROM cte
 	UNION ALL SELECT * FROM (
 	SELECT * FROM cte

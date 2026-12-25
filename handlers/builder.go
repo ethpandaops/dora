@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,6 +37,7 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 		"builder/recentBids.html",
 		"builder/recentDeposits.html",
 		"builder/withdrawals.html",
+		"builder/pqRegistrations.html",
 		"_shared/txDetailsModal.html",
 		"_svg/timeline.html",
 	)
@@ -201,16 +203,17 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 	}
 
 	pageData := &models.BuilderPageData{
-		CurrentEpoch:     uint64(currentEpoch),
-		Index:            builderIndex,
-		PublicKey:        types.BuilderKey(builder).Bytes(),
-		Balance:          uint64(builder.Balance),
-		ExecutionAddress: builder.ExecutionAddress[:],
-		Version:          builder.BuilderVersion,
-		State:            state,
-		IsSuperseded:     superseded,
-		TabView:          tabView,
-		GloasIsActive:    specs.GloasForkEpoch != nil && uint64(currentEpoch) >= *specs.GloasForkEpoch,
+		CurrentEpoch:        uint64(currentEpoch),
+		Index:               builderIndex,
+		PublicKey:           types.BuilderKey(builder).Bytes(),
+		Balance:             uint64(builder.Balance),
+		ExecutionAddress:    builder.ExecutionAddress[:],
+		Version:             builder.BuilderVersion,
+		State:               state,
+		IsSuperseded:        superseded,
+		TabView:             tabView,
+		GloasIsActive:       specs.GloasForkEpoch != nil && uint64(currentEpoch) >= *specs.GloasForkEpoch,
+		ShowPQRegistrations: specs.HezeForkEpoch != nil && *specs.HezeForkEpoch < math.MaxUint64,
 	}
 
 	if registration, ok := services.GlobalBeaconService.GetBuilderPQRegistration(phase0.BLSPubKey(builder.PublicKey)); ok {
@@ -304,6 +307,44 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 		pageData.RecentBids = buildBuilderRecentBids(ctx, builderIndex, tenureMinSlot, tenureMaxSlot, chainState)
 	case "deposits":
 		pageData.RecentDeposits = buildBuilderRecentDeposits(ctx, types.BuilderKey(builder).Bytes(), chainState)
+	case "pqregistrations":
+		if builderKey := types.BuilderKey(builder); !builderKey.IsXMSS() {
+			dbRegistrations, totalRegistrations := services.GlobalBeaconService.GetPQRegistrationsByFilter(ctx, &dbtypes.PQRegistrationFilter{
+				Builder:      true,
+				PublicKey:    builderKey.Bytes(),
+				WithOrphaned: 1,
+			}, 0, 10)
+			if totalRegistrations > 10 {
+				pageData.AdditionalPQRegistrationCount = totalRegistrations - 10
+			}
+
+			for _, registration := range dbRegistrations {
+				request := registration.Request
+				registrationData := &models.PQRegistrationsPageDataRegistration{
+					SlotNumber:    request.SlotNumber,
+					SlotRoot:      request.SlotRoot,
+					Time:          chainState.SlotToTime(phase0.Slot(request.SlotNumber)),
+					Orphaned:      registration.RequestOrphaned,
+					SourceAddress: request.SourceAddress,
+					PublicKey:     request.PublicKey,
+					PQData:        request.PQData,
+					Result:        request.Result,
+					ResultMessage: getPQRegistrationResultMessage(request.Result, true),
+					IsApplied:     isPQRegistrationApplied(request.Result),
+					IsRejected:    isPQRegistrationRejected(request.Result),
+				}
+
+				if tx := registration.Transaction; tx != nil {
+					registrationData.HasTransaction = true
+					registrationData.TransactionHash = tx.TxHash
+					registrationData.TransactionOrphaned = registration.TransactionOrphaned
+					registrationData.TransactionDetails = buildPQRegistrationTxDetails(tx)
+				}
+
+				pageData.PQRegistrations = append(pageData.PQRegistrations, registrationData)
+			}
+		}
+		pageData.PQRegistrationCount = uint64(len(pageData.PQRegistrations))
 	case "withdrawals":
 		builderValidatorIndex := builderIndex | services.BuilderIndexFlag
 		withdrawalFilter := &dbtypes.WithdrawalFilter{
@@ -383,6 +424,11 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 		ensAddrs = append(ensAddrs, deposit.DepositorAddress)
 		if deposit.TransactionDetails != nil {
 			ensAddrs = appendEnsHexAddrs(ensAddrs, deposit.TransactionDetails.TxOrigin, deposit.TransactionDetails.TxTarget)
+		}
+	}
+	for _, registration := range pageData.PQRegistrations {
+		if registration.TransactionDetails != nil {
+			ensAddrs = appendEnsHexAddrs(ensAddrs, registration.TransactionDetails.TxOrigin, registration.TransactionDetails.TxTarget)
 		}
 	}
 	if pageData.ExitReasonTxDetails != nil {

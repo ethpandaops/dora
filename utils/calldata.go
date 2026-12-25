@@ -87,6 +87,10 @@ func ResolveCallTargetAndMethod(
 					res.DecodedCalldata = DecodeWithdrawalRequestInput(inputData)
 				case "Consolidation Request (EIP-7251)":
 					res.DecodedCalldata = DecodeConsolidationRequestInput(inputData)
+				case "Validator PQ Registration (EIP-8483)":
+					res.DecodedCalldata = DecodeValidatorPQRegistrationInput(inputData)
+				case "Builder PQ Registration (EIP-8483)":
+					res.DecodedCalldata = DecodeBuilderPQRegistrationInput(inputData)
 				}
 			}
 			return res
@@ -303,6 +307,56 @@ func DecodeConsolidationRequestInput(data []byte) []*DecodedCalldataParam {
 	return []*DecodedCalldataParam{
 		{Name: "source_pubkey", Type: "bytes48", Value: "0x" + hex.EncodeToString(data[:48])},
 		{Name: "target_pubkey", Type: "bytes48", Value: "0x" + hex.EncodeToString(data[48:96])},
+	}
+}
+
+// DecodeValidatorPQRegistrationInput decodes EIP-8483 validator PQ registration calldata.
+// Registration: 48 bytes pubkey + 40 bytes PQ pubkey + 40 bytes VRF root + 2 bytes LE sweep threshold + 2264 bytes signature.
+// Consolidation registration: 48 bytes pubkey + 32 zero bytes + 48 bytes target pubkey.
+func DecodeValidatorPQRegistrationInput(data []byte) []*DecodedCalldataParam {
+	switch len(data) {
+	case 2394:
+		params := []*DecodedCalldataParam{
+			{Name: "request_kind", Type: "string", Value: "Validator PQ registration"},
+			{Name: "validator_pubkey", Type: "bytes48", Value: "0x" + hex.EncodeToString(data[:48])},
+			{Name: "pq_pubkey", Type: "bytes40", Value: "0x" + hex.EncodeToString(data[48:88])},
+			{Name: "vrf_root", Type: "bytes40", Value: "0x" + hex.EncodeToString(data[88:128])},
+		}
+
+		if sweepThreshold := binary.LittleEndian.Uint16(data[128:130]); sweepThreshold > 0 {
+			params = append(params, &DecodedCalldataParam{Name: "sweep_threshold", Type: "uint16", Value: fmt.Sprintf("%d ETH", sweepThreshold)})
+		}
+
+		return append(params, &DecodedCalldataParam{Name: "signature_size", Type: "uint", Value: fmt.Sprintf("%d bytes", len(data)-130)})
+	case 128:
+		for _, b := range data[48:80] {
+			if b != 0 {
+				return nil
+			}
+		}
+
+		return []*DecodedCalldataParam{
+			{Name: "request_kind", Type: "string", Value: "PQ consolidation registration"},
+			{Name: "validator_pubkey", Type: "bytes48", Value: "0x" + hex.EncodeToString(data[:48])},
+			{Name: "target_pubkey", Type: "bytes48", Value: "0x" + hex.EncodeToString(data[80:128])},
+		}
+	}
+
+	return nil
+}
+
+// DecodeBuilderPQRegistrationInput decodes EIP-8483 builder PQ registration calldata.
+// Format: 48 bytes builder pubkey + 40 bytes PQ pubkey + 2264 bytes signature.
+func DecodeBuilderPQRegistrationInput(data []byte) []*DecodedCalldataParam {
+	if len(data) != 2352 {
+		return nil
+	}
+
+	return []*DecodedCalldataParam{
+		{Name: "request_kind", Type: "string", Value: "Builder PQ registration"},
+		{Name: "builder_pubkey", Type: "bytes48", Value: "0x" + hex.EncodeToString(data[:48])},
+		{Name: "pq_pubkey", Type: "bytes40", Value: "0x" + hex.EncodeToString(data[48:88])},
+		{Name: "signature_size", Type: "uint", Value: fmt.Sprintf("%d bytes", len(data)-88)},
 	}
 }
 

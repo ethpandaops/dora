@@ -30,6 +30,7 @@ type pqRegistrationsPageArgs struct {
 	name         string
 	pubkey       string
 	sourceAddr   string
+	target       string
 	status       string
 	withOrphaned uint8
 }
@@ -66,6 +67,7 @@ func parsePQRegistrationsPageArgs(r *http.Request, builder bool, minKey string, 
 		args.maxIndex, _ = strconv.ParseUint(urlArgs.Get("f.maxi"), 10, 64)
 		if !builder {
 			args.name = urlArgs.Get("f.name")
+			args.target = urlArgs.Get("f.target")
 		}
 		args.pubkey = urlArgs.Get("f.pubkey")
 		args.sourceAddr = urlArgs.Get("f.source")
@@ -102,6 +104,9 @@ func (args *pqRegistrationsPageArgs) filterValues(minKey string, maxKey string, 
 	if args.sourceAddr != "" {
 		filterArgs.Add("f.source", args.sourceAddr)
 	}
+	if args.target != "" {
+		filterArgs.Add("f.target", args.target)
+	}
 	if withStatus && args.status != "" {
 		filterArgs.Add("f.status", args.status)
 	}
@@ -112,7 +117,46 @@ func (args *pqRegistrationsPageArgs) filterValues(minKey string, maxKey string, 
 }
 
 func (args *pqRegistrationsPageArgs) cacheKey(page string) string {
-	return fmt.Sprintf("%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v", page, args.builder, args.pageIdx, args.pageSize, args.minRange, args.maxRange, args.minIndex, args.maxIndex, args.name, args.pubkey, args.sourceAddr, args.status, args.withOrphaned)
+	return fmt.Sprintf("%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v:%v", page, args.builder, args.pageIdx, args.pageSize, args.minRange, args.maxRange, args.minIndex, args.maxIndex, args.name, args.pubkey, args.sourceAddr, args.target, args.status, args.withOrphaned)
+}
+
+// consolidationPQData returns the PQ data of a consolidation registration to the target named by pubkey or index.
+func (args *pqRegistrationsPageArgs) consolidationPQData() []byte {
+	if args.target == "" {
+		return nil
+	}
+
+	targetPubkey := utils.ParsePubKeyFilter(args.target)
+	if index, err := strconv.ParseUint(args.target, 10, 64); err == nil {
+		targetPubkey = nil
+		if validator := services.GlobalBeaconService.GetValidatorByIndex(phase0.ValidatorIndex(index), false); validator != nil {
+			targetPubkey = validator.Validator.PublicKey[:]
+		}
+	}
+
+	pqData := make([]byte, 80)
+	if len(targetPubkey) != 48 {
+		// no such target: match nothing
+		pqData[0] = 0xff
+		return pqData
+	}
+	copy(pqData[32:], targetPubkey)
+
+	return pqData
+}
+
+// pqConsolidationTarget returns the target of a validator consolidation registration.
+func pqConsolidationTarget(builder bool, pqData []byte, slot phase0.Slot) (isConsolidation bool, targetPubkey []byte, hasTarget bool, targetIndex uint64, targetName string) {
+	if builder || len(pqData) != 80 || [32]byte(pqData[:32]) != [32]byte{} {
+		return false, nil, false, 0, ""
+	}
+
+	targetPubkey = pqData[32:]
+	if index, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(targetPubkey)); found {
+		return true, targetPubkey, true, uint64(index), services.GlobalBeaconService.GetValidatorNameAt(uint64(index), slot)
+	}
+
+	return true, targetPubkey, false, 0, ""
 }
 
 func pqRegistrationsBasePath(builder bool) string {
@@ -304,6 +348,7 @@ func buildPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPage
 		FilterName:       args.name,
 		FilterPubKey:     args.pubkey,
 		FilterSourceAddr: args.sourceAddr,
+		FilterTarget:     args.target,
 		FilterStatus:     args.status,
 		FilterOrphaned:   args.withOrphaned,
 		PageSize:         args.pageSize,
@@ -329,6 +374,7 @@ func buildPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPage
 		MinIndex:      args.minIndex,
 		MaxIndex:      args.maxIndex,
 		OwnerName:     args.name,
+		PQData:        args.consolidationPQData(),
 		Results:       pqRegistrationStatusResults(args.status),
 		WithOrphaned:  args.withOrphaned,
 	}
@@ -347,18 +393,20 @@ func buildPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPage
 	for _, registration := range registrations {
 		request := registration.Request
 		registrationData := &models.PQRegistrationsPageDataRegistration{
-			SlotNumber:    request.SlotNumber,
-			SlotRoot:      request.SlotRoot,
-			Time:          chainState.SlotToTime(phase0.Slot(request.SlotNumber)),
-			Orphaned:      registration.RequestOrphaned,
-			SourceAddress: request.SourceAddress,
-			PublicKey:     request.PublicKey,
-			PQData:        request.PQData,
-			Result:        request.Result,
-			ResultMessage: getPQRegistrationResultMessage(request.Result, args.builder),
-			IsApplied:     isPQRegistrationApplied(request.Result),
-			IsRejected:    isPQRegistrationRejected(request.Result),
+			SlotNumber:     request.SlotNumber,
+			SlotRoot:       request.SlotRoot,
+			Time:           chainState.SlotToTime(phase0.Slot(request.SlotNumber)),
+			Orphaned:       registration.RequestOrphaned,
+			SourceAddress:  request.SourceAddress,
+			PublicKey:      request.PublicKey,
+			PQData:         request.PQData,
+			Result:         request.Result,
+			ResultMessage:  getPQRegistrationResultMessage(request.Result, args.builder),
+			IsApplied:      isPQRegistrationApplied(request.Result),
+			IsRejected:     isPQRegistrationRejected(request.Result),
+			SweepThreshold: uint64(request.SweepThreshold),
 		}
+		registrationData.IsConsolidation, registrationData.TargetPublicKey, registrationData.HasTarget, registrationData.TargetIndex, registrationData.TargetName = pqConsolidationTarget(args.builder, request.PQData, phase0.Slot(request.SlotNumber))
 
 		if request.OwnerIndex != nil {
 			registrationData.HasOwner = true
@@ -377,7 +425,7 @@ func buildPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPage
 					target, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(request.PQData[32:]))
 					registrationData.IsCurrent = found && current.TargetIndex == target && current.TargetIndex != current.ValidatorIndex
 				} else {
-					registrationData.IsCurrent = current.TargetIndex == current.ValidatorIndex && bytes.Equal(current.PQData[:], request.PQData)
+					registrationData.IsCurrent = current.TargetIndex == current.ValidatorIndex && current.SweepThreshold == request.SweepThreshold && bytes.Equal(current.PQData[:], request.PQData)
 				}
 			}
 		}
@@ -501,6 +549,7 @@ func buildElPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPa
 		FilterName:       args.name,
 		FilterPubKey:     args.pubkey,
 		FilterSourceAddr: args.sourceAddr,
+		FilterTarget:     args.target,
 		FilterOrphaned:   args.withOrphaned,
 		PageSize:         args.pageSize,
 		CurrentPageIndex: args.pageIdx,
@@ -519,6 +568,7 @@ func buildElPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPa
 		MinIndex:      args.minIndex,
 		MaxIndex:      args.maxIndex,
 		OwnerName:     args.name,
+		PQData:        args.consolidationPQData(),
 		WithOrphaned:  args.withOrphaned,
 	}
 
@@ -537,7 +587,9 @@ func buildElPQRegistrationsPageData(ctx context.Context, args *pqRegistrationsPa
 			SourceAddress:       tx.SourceAddress,
 			PublicKey:           tx.PublicKey,
 			PQData:              tx.PQData,
+			SweepThreshold:      uint64(tx.SweepThreshold),
 		}
+		requestData.IsConsolidation, requestData.TargetPublicKey, requestData.HasTarget, requestData.TargetIndex, requestData.TargetName = pqConsolidationTarget(args.builder, tx.PQData, services.GlobalBeaconService.GetChainState().CurrentSlot())
 
 		if tx.Fee != nil {
 			requestData.HasFee = true
