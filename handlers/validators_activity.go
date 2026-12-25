@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"github.com/ethpandaops/dora/types"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -177,7 +178,7 @@ func buildValidatorsActivityPageData(pageIdx uint64, pageSize uint64, sortOrder 
 			groupKey = lower
 		case 4:
 			if validator != nil {
-				groupKey, groupName = utils.WithdrawalCredentialsGroup(validator.WithdrawalCredentials)
+				groupKey, groupName = utils.WithdrawalCredentialsGroup(types.ValidatorCredentials(validator))
 			}
 		}
 

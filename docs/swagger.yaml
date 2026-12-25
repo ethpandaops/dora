@@ -1100,6 +1100,96 @@ definitions:
       status:
         type: string
     type: object
+  api.APIPQRegistrationRequestInfo:
+    properties:
+      is_consolidation:
+        type: boolean
+      orphaned:
+        type: boolean
+      owner_index:
+        type: integer
+      owner_name:
+        type: string
+      owner_valid:
+        type: boolean
+      pq_data:
+        type: string
+      pq_public_key:
+        type: string
+      public_key:
+        type: string
+      result:
+        type: integer
+      result_message:
+        type: string
+      slot_number:
+        type: integer
+      slot_root:
+        type: string
+      source_address:
+        type: string
+      sweep_threshold:
+        type: integer
+      target_public_key:
+        type: string
+      target_validator_index:
+        type: integer
+      target_validator_name:
+        type: string
+      target_validator_valid:
+        type: boolean
+      time:
+        type: integer
+      transaction_details:
+        $ref: '#/definitions/api.APIPQRegistrationRequestTxDetails'
+      transaction_hash:
+        type: string
+      tx_status:
+        description: 0=unknown, 1=confirmed, 2=orphaned
+        type: integer
+      type:
+        description: validator or builder
+        type: string
+      vrf_root:
+        type: string
+    type: object
+  api.APIPQRegistrationRequestTxDetails:
+    properties:
+      block_hash:
+        type: string
+      block_number:
+        type: integer
+      block_time:
+        type: integer
+      dequeue_block:
+        type: integer
+      fee:
+        type: integer
+      tx_hash:
+        type: string
+      tx_origin:
+        type: string
+      tx_target:
+        type: string
+    type: object
+  api.APIPQRegistrationRequestsData:
+    properties:
+      count:
+        type: integer
+      pq_registration_requests:
+        items:
+          $ref: '#/definitions/api.APIPQRegistrationRequestInfo'
+        type: array
+      total_requests:
+        type: integer
+    type: object
+  api.APIPQRegistrationRequestsResponse:
+    properties:
+      data:
+        $ref: '#/definitions/api.APIPQRegistrationRequestsData'
+      status:
+        type: string
+    type: object
   api.APIQueueStats:
     properties:
       deposit_estimated_time:
@@ -1534,6 +1624,8 @@ definitions:
         type: string
       graffiti_text:
         type: string
+      izar:
+        $ref: '#/definitions/api.APISlotIzarData'
       parentroot:
         type: string
       proposer:
@@ -1552,6 +1644,19 @@ definitions:
         type: integer
       withdrawalcount:
         type: integer
+    type: object
+  api.APISlotIzarData:
+    properties:
+      attestation_signatures:
+        type: integer
+      vrf_leaf:
+        type: string
+      vrf_proof:
+        type: string
+      xmss_leaf_index:
+        type: integer
+      xmss_signature:
+        type: string
     type: object
   api.APISlotListItem:
     properties:
@@ -2999,6 +3104,92 @@ paths:
       summary: Get network splits
       tags:
       - network
+  /v1/pq_registration_requests:
+    get:
+      consumes:
+      - application/json
+      description: Returns a list of EIP-8483 validator or builder PQ registration
+        requests (EL triggered) that were included in beacon blocks, with detailed
+        information and filtering options. Pending requests (transactions not yet
+        dequeued into a beacon block) are not part of this list.
+      operationId: getPQRegistrationRequests
+      parameters:
+      - description: Number of PQ registration requests to return (max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Offset for pagination
+        in: query
+        name: offset
+        type: integer
+      - description: Registration type (validator or builder, default validator)
+        in: query
+        name: type
+        type: string
+      - description: Minimum slot number
+        in: query
+        name: min_slot
+        type: integer
+      - description: Maximum slot number
+        in: query
+        name: max_slot
+        type: integer
+      - description: Filter by source address
+        in: query
+        name: source_address
+        type: string
+      - description: Minimum validator or builder index
+        in: query
+        name: min_index
+        type: integer
+      - description: Maximum validator or builder index
+        in: query
+        name: max_index
+        type: integer
+      - description: Filter by validator name (validator type only)
+        in: query
+        name: validator_name
+        type: string
+      - description: Filter consolidation registrations by target validator index
+          or public key (validator type only)
+        in: query
+        name: target
+        type: string
+      - description: Filter by result (applied, rejected or unknown)
+        in: query
+        name: status
+        type: string
+      - description: Include orphaned requests (2=orphaned only, 1=include all, 0=exclude
+          orphaned)
+        in: query
+        name: with_orphaned
+        type: integer
+      - description: Filter by public key
+        in: query
+        name: public_key
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/api.APIPQRegistrationRequestsResponse'
+        "400":
+          description: Invalid parameters
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Get PQ registration requests list
+      tags:
+      - pq_registration_requests
   /v1/slashings:
     get:
       consumes:

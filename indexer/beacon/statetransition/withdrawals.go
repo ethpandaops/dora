@@ -140,14 +140,14 @@ func getBuilderBalanceAfterWithdrawals(builder *all.Builder, builderIdx gloas.Bu
 
 // isFullyWithdrawableValidator checks if a validator is fully withdrawable.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-is_fully_withdrawable_validator
-func isFullyWithdrawableValidator(v *all.Validator, balance phase0.Gwei, epoch phase0.Epoch) bool {
-	return hasExecutionWithdrawalCredential(v) && v.WithdrawableEpoch <= epoch && balance > 0
+func (s *stateAccessor) isFullyWithdrawableValidator(v *all.Validator, balance phase0.Gwei, epoch phase0.Epoch) bool {
+	return s.hasExecutionAddress(v) && v.WithdrawableEpoch <= epoch && balance > 0
 }
 
 // isPartiallyWithdrawableValidator checks if a validator is partially withdrawable (sweep).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-is_partially_withdrawable_validator
-func isPartiallyWithdrawableValidator(v *all.Validator, balance phase0.Gwei, maxEB phase0.Gwei) bool {
-	return hasExecutionWithdrawalCredential(v) && v.EffectiveBalance == maxEB && balance > maxEB
+func (s *stateAccessor) isPartiallyWithdrawableValidator(v *all.Validator, balance phase0.Gwei, maxEB phase0.Gwei) bool {
+	return s.hasExecutionAddress(v) && v.EffectiveBalance == maxEB && balance > maxEB
 }
 
 // isEligibleForPartialWithdrawals checks if a validator can process a pending partial withdrawal.
@@ -214,7 +214,7 @@ func getExpectedWithdrawals(s *stateAccessor) *expectedWithdrawals {
 			result.withdrawals = append(result.withdrawals, &capella.Withdrawal{
 				Index:          nextIdx,
 				ValidatorIndex: pw.ValidatorIndex,
-				Address:        getWithdrawalAddress(validator),
+				Address:        s.executionAddress(validator),
 				Amount:         amount,
 			})
 			nextIdx++
@@ -270,11 +270,11 @@ func getExpectedWithdrawals(s *stateAccessor) *expectedWithdrawals {
 			result.processedValidatorsSweepCount++
 
 			// Full withdrawal: exited and withdrawable
-			if isFullyWithdrawableValidator(validator, balance, epoch) {
+			if s.isFullyWithdrawableValidator(validator, balance, epoch) {
 				result.withdrawals = append(result.withdrawals, &capella.Withdrawal{
 					Index:          nextIdx,
 					ValidatorIndex: vidx,
-					Address:        getWithdrawalAddress(validator),
+					Address:        s.executionAddress(validator),
 					Amount:         balance,
 				})
 				nextIdx++
@@ -284,11 +284,11 @@ func getExpectedWithdrawals(s *stateAccessor) *expectedWithdrawals {
 			// Partial (sweep) withdrawal: excess balance above max effective balance,
 			// only when effective_balance has reached the max.
 			maxEB := s.getMaxEffectiveBalance(validator)
-			if isPartiallyWithdrawableValidator(validator, balance, maxEB) {
+			if s.isPartiallyWithdrawableValidator(validator, balance, maxEB) {
 				result.withdrawals = append(result.withdrawals, &capella.Withdrawal{
 					Index:          nextIdx,
 					ValidatorIndex: vidx,
-					Address:        getWithdrawalAddress(validator),
+					Address:        s.executionAddress(validator),
 					Amount:         balance - maxEB,
 				})
 				nextIdx++
@@ -297,15 +297,6 @@ func getExpectedWithdrawals(s *stateAccessor) *expectedWithdrawals {
 	}
 
 	return result
-}
-
-// getWithdrawalAddress extracts the withdrawal address from validator credentials.
-func getWithdrawalAddress(v *all.Validator) [20]byte {
-	var addr [20]byte
-	if len(v.WithdrawalCredentials) >= 32 {
-		copy(addr[:], v.WithdrawalCredentials[12:32])
-	}
-	return addr
 }
 
 // isParentBlockFull checks if the parent block had an execution payload (Gloas).

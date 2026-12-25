@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
@@ -14,7 +16,7 @@ import (
 // names published, mirroring what the loaders and the resolver produce.
 func newTestValidatorNames(names map[uint64]string, resolved map[uint64]string) *ValidatorNames {
 	vn := &ValidatorNames{
-		namesByPubkey:        make(map[phase0.BLSPubKey]*validatorNameEntry),
+		namesByPubkey:        make(map[types.PubKey]*validatorNameEntry),
 		namesByWithdrawal:    make(map[common.Address]*validatorNameEntry),
 		namesByDepositOrigin: make(map[common.Address]*validatorNameEntry),
 		namesByDepositTarget: make(map[common.Address]*validatorNameEntry),

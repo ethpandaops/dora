@@ -160,9 +160,9 @@
               </td>
               <td>
                 <div class="d-flex">
-                  <span class="flex-grow-1 text-truncate text-monospace" style="max-width: 200px;">0x{{ printf "%x" $exit.PublicKey }}</span>
+                  <span class="flex-grow-1 text-truncate text-monospace" style="max-width: 200px;">0x{{ formatPubKey $exit.PublicKey }}</span>
                   <div>
-                    <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $exit.PublicKey }}"></i>
+                    <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $exit.PublicKey }}"></i>
                   </div>
                 </div>
               </td>
@@ -351,9 +351,9 @@
                   {{ end }}
                 {{- else }}
                   <div class="d-flex">
-                    <span class="flex-grow-1 text-truncate" style="max-width: 150px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ printf "%x" $exitReq.PublicKey }}</span>
+                    <span class="flex-grow-1 text-truncate" style="max-width: 150px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ formatPubKey $exitReq.PublicKey }}</span>
                     <div>
-                      <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $exitReq.PublicKey }}"></i>
+                      <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $exitReq.PublicKey }}"></i>
                     </div>
                   </div>
                 {{- end }}

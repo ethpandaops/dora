@@ -129,10 +129,57 @@
           </span>
         </div>
       </div>
+      {{ if .Block.Izar }}
+      <div class="row p-1 mx-0">
+        <div class="col-md-2">
+          <span data-bs-toggle="tooltip" data-bs-placement="top" title="The leanXMSS signature of each attester, in the order of their validator indices: its leaf index and first bytes">XMSS Signatures:</span>
+        </div>
+        <div class="col-md-10 d-flex justify-content-between">
+          <span data-bind="text: xmss_signatures.length + ' signatures'"></span>
+          <i class="fas fa-chevron-down cursor-pointer"
+             data-bind="click: toggleSignatures,
+                       css: { 'fa-chevron-down': !showSignatures(), 'fa-chevron-up': showSignatures() }">
+          </i>
+        </div>
+      </div>
+      {{ html "<!-- ko if: showSignatures -->" }}
+      <div class="row p-1 mx-0">
+        <div class="col-md-12">
+          {{ html "<!-- ko if: loading -->" }}
+          <div class="text-center text-muted py-2">
+            <i class="fas fa-spinner fa-spin me-1"></i> Loading committee duties...
+          </div>
+          {{ html "<!-- /ko -->" }}
+          <table class="table table-sm mb-0">
+            <thead>
+              <tr><th>Validator</th><th>Leaf</th><th>Signature</th></tr>
+            </thead>
+            <tbody>
+              {{ html "<!-- ko foreach: signedValidators -->" }}
+              <tr>
+                <td>
+                  {{ html "<!-- ko if: validator !== null -->" }}
+                  <a data-bind="attr: {href: '/validator/' + validator}, text: $root.getValidatorName(validator) ? $root.getValidatorName(validator) + ' (' + validator + ')' : validator"></a>
+                  {{ html "<!-- /ko -->" }}
+                  {{ html "<!-- ko if: validator === null -->" }}
+                  <span class="text-muted">?</span>
+                  {{ html "<!-- /ko -->" }}
+                </td>
+                <td class="text-monospace" data-bind="text: leaf_index"></td>
+                <td class="text-monospace" data-bind="text: '0x' + prefix + '…'"></td>
+              </tr>
+              {{ html "<!-- /ko -->" }}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {{ html "<!-- /ko -->" }}
+      {{ else }}
       <div class="row p-1 mx-0">
         <div class="col-md-2">Signature:</div>
         <div class="col-md-10 text-monospace text-break" data-bind="text: '0x' + signatureHex()"></div>
       </div>
+      {{ end }}
     </div>
   </div>
   {{ html "<!-- /ko -->" }}
@@ -211,6 +258,8 @@
     self.target_epoch = data.target_epoch;
     self.target_root = base64ToBytes(data.target_root);
     self.signature = base64ToBytes(data.signature);
+    self.xmss_signatures = data.xmss_signatures || [];
+    self.showSignatures = ko.observable(false);
     // Committee membership is lazy-loaded on first expand (see fetchValidators).
     self.validators = ko.observableArray(data.validators || []);
     self.payload_status = data.payload_status !== undefined ? data.payload_status : null;
@@ -281,6 +330,15 @@
       return bytesToHex(self.signature);
     });
 
+    self.toggleSignatures = function() {
+      var isOpen = self.showSignatures();
+      self.showSignatures(!isOpen);
+
+      if (!isOpen) {
+        self.fetchValidators();
+      }
+    };
+
     // Compute ordered validators with attestation status
     self.orderedValidators = ko.computed(function() {
       var ordered = [];
@@ -298,6 +356,24 @@
         });
       }
       return ordered;
+    });
+
+    self.signedValidators = ko.computed(function() {
+      var attesters = [];
+      self.orderedValidators().forEach(function(entry) {
+        if (entry.isAttesting) {
+          attesters.push(entry.validator);
+        }
+      });
+      attesters.sort(function(a, b) { return a - b; });
+
+      return self.xmss_signatures.map(function(signature, i) {
+        return {
+          validator: i < attesters.length && attesters.length === self.xmss_signatures.length ? attesters[i] : null,
+          leaf_index: signature.leaf_index,
+          prefix: bytesToHex(base64ToBytes(signature.prefix)),
+        };
+      });
     });
 
     // Format aggregation bits with validator info

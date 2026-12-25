@@ -22,9 +22,9 @@
             </td>
             <td class="text-monospace">
               <div class="ellipsis-copy-btn">
-                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $consolidationreq.SourcePubkey }}"></i>
+                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $consolidationreq.SourcePubkey }}"></i>
               </div>
-              0x{{ printf "%x" $consolidationreq.SourcePubkey }}
+              0x{{ formatPubKey $consolidationreq.SourcePubkey }}
             </td>
             <td>
               {{- if $consolidationreq.SourceFound }}
@@ -39,9 +39,9 @@
             </td>
             <td class="text-monospace">
               <div class="ellipsis-copy-btn">
-                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $consolidationreq.TargetPubkey }}"></i>
+                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $consolidationreq.TargetPubkey }}"></i>
               </div>
-              0x{{ printf "%x" $consolidationreq.TargetPubkey }}
+              0x{{ formatPubKey $consolidationreq.TargetPubkey }}
             </td>
             <td>
               {{- if $consolidationreq.TargetFound }}

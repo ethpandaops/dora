@@ -231,6 +231,14 @@ func createMenuItems(active string) []types.MainMenuItem {
 		Icon:  "fa-wallet",
 	})
 
+	if specs != nil && specs.IzarForkEpoch != nil && *specs.IzarForkEpoch < math.MaxUint64 {
+		validatorMenuLinks = append(validatorMenuLinks, types.NavigationLink{
+			Label: "Core & Orbit",
+			Path:  "/validators/attesting_sets",
+			Icon:  "fa-atom",
+		})
+	}
+
 	validatorMenu = append(validatorMenu, types.NavigationGroup{
 		Links: validatorMenuLinks,
 	})
@@ -257,6 +265,21 @@ func createMenuItems(active string) []types.MainMenuItem {
 				Label: "Consolidations",
 				Path:  "/validators/consolidations",
 				Icon:  "fa-square-plus",
+			},
+		)
+	}
+
+	hezeScheduled := specs != nil && specs.HezeForkEpoch != nil && *specs.HezeForkEpoch < math.MaxUint64
+	var validatorPQRegistrations, builderPQRegistrations uint64
+	if hezeScheduled {
+		validatorPQRegistrations, builderPQRegistrations = services.GlobalBeaconService.GetPQRegistrationCounts()
+		validatorActionsGroup.Links = append(
+			validatorActionsGroup.Links,
+			types.NavigationLink{
+				Label: "PQ Registrations",
+				Path:  "/validators/pq_registrations",
+				Icon:  "fa-key",
+				Badge: fmt.Sprintf("%v", validatorPQRegistrations),
 			},
 		)
 	}
@@ -342,6 +365,14 @@ func createMenuItems(active string) []types.MainMenuItem {
 					},
 				},
 			},
+		}
+		if hezeScheduled {
+			buildersMenu[0].Links = append(buildersMenu[0].Links, types.NavigationLink{
+				Label: "PQ Registrations",
+				Path:  "/builders/pq_registrations",
+				Icon:  "fa-key",
+				Badge: fmt.Sprintf("%v", builderPQRegistrations),
+			})
 		}
 
 		builderSubmitLinks := []types.NavigationLink{}

@@ -8,8 +8,8 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
-	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
 
@@ -330,14 +330,14 @@ func getBlockSize(dynSsz *dynssz.DynSsz, block *all.SignedBeaconBlock) (int, err
 
 // Stored header versions.
 const (
-	headerVersionBLS uint64 = 1
-	headerVersionPQ  uint64 = 2
+	headerVersionBLS  uint64 = 1
+	headerVersionIzar uint64 = 2
 )
 
 // SSZ sizes of a signed header.
 const (
-	signedHeaderSizeBLS = 112 + phase0.SignatureLength
-	signedHeaderSizePQ  = 112 + pq.XMSSSignatureSize
+	signedHeaderSizeBLS  = 112 + phase0.SignatureLength
+	signedHeaderSizeIzar = 112 + izar.XMSSSignatureSize
 )
 
 // MarshalSignedBeaconBlockHeaderSSZ returns the header version and SSZ of a signed header.
@@ -347,8 +347,8 @@ func MarshalSignedBeaconBlockHeaderSSZ(header *all.SignedBeaconBlockHeader) (uin
 	}
 
 	version := headerVersionBLS
-	if header.Version == spec.DataVersionPQ {
-		version = headerVersionPQ
+	if header.Version == spec.DataVersionIzar {
+		version = headerVersionIzar
 	}
 
 	ssz, err := header.MarshalSSZ()
@@ -359,15 +359,15 @@ func MarshalSignedBeaconBlockHeaderSSZ(header *all.SignedBeaconBlockHeader) (uin
 	return version, ssz, nil
 }
 
-// UnmarshalSignedBeaconBlockHeaderSSZ decodes a signed header, BLS or PQ by its size.
+// UnmarshalSignedBeaconBlockHeaderSSZ decodes a signed header, BLS or XMSS by its size.
 func UnmarshalSignedBeaconBlockHeaderSSZ(ssz []byte) (*all.SignedBeaconBlockHeader, error) {
 	header := &all.SignedBeaconBlockHeader{}
 
 	switch len(ssz) {
 	case signedHeaderSizeBLS:
 		header.Version = spec.DataVersionPhase0
-	case signedHeaderSizePQ:
-		header.Version = spec.DataVersionPQ
+	case signedHeaderSizeIzar:
+		header.Version = spec.DataVersionIzar
 	default:
 		return nil, fmt.Errorf("unexpected signed block header size %d", len(ssz))
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -183,7 +184,7 @@ func APIConsolidationRequestsV1(w http.ResponseWriter, r *http.Request) {
 			MaxTgtIndex:      maxTgtIndex,
 			TgtValidatorName: tgtValidatorName,
 			WithOrphaned:     withOrphaned,
-			PublicKey:        common.FromHex(pubkey),
+			PublicKey:        utils.ParsePubKeyFilter(pubkey),
 		},
 	}
 
@@ -292,6 +293,8 @@ func getConsolidationResultMessage(result uint8) string {
 		return "Success"
 	case dbtypes.ConsolidationRequestResultTotalBalanceTooLow:
 		return "Error: Total active balance too low"
+	case dbtypes.ConsolidationRequestResultSameValidator:
+		return "Error: Source and target are the same validator"
 	case dbtypes.ConsolidationRequestResultQueueFull:
 		return "Error: Consolidation queue is full"
 	case dbtypes.ConsolidationRequestResultSrcNotFound:
@@ -314,6 +317,8 @@ func getConsolidationResultMessage(result uint8) string {
 		return "Error: Target validator is not compounding"
 	case dbtypes.ConsolidationRequestResultTgtNotActive:
 		return "Error: Target validator is not active"
+	case dbtypes.ConsolidationRequestResultTgtBalanceTooHigh:
+		return "Error: Consolidated balance exceeds the target's maximum effective balance"
 	default:
 		return fmt.Sprintf("Unknown result: %d", result)
 	}

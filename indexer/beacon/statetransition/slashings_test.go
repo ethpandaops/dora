@@ -6,7 +6,9 @@ import (
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -174,11 +176,20 @@ func TestProcessAttesterSlashingSkipsUnslashable(t *testing.T) {
 	}
 }
 
-// TestProcessDepositRequestStartIndex checks that the first deposit request sets
-// deposit_requests_start_index and later ones leave it alone.
+// TestProcessDepositRequestStartIndex checks that in Electra the first deposit request
+// sets deposit_requests_start_index and later ones leave it alone, and that Fulu and
+// later never set it.
 func TestProcessDepositRequestStartIndex(t *testing.T) {
 	specs := testSpecs()
+
+	later := newTestState(specs, 10, 3)
+	processDepositRequest(later, &electra.DepositRequest{Index: 42, WithdrawalCredentials: make([]byte, 32)})
+	if later.DepositRequestsStartIndex != unsetDepositRequestsStartIndex || len(later.PendingDeposits) != 1 {
+		t.Fatalf("gloas: start index = %d, %d pending deposits", later.DepositRequestsStartIndex, len(later.PendingDeposits))
+	}
+
 	s := newTestState(specs, 10, 3)
+	s.Version = spec.DataVersionElectra
 
 	processDepositRequest(s, &electra.DepositRequest{Index: 42, WithdrawalCredentials: make([]byte, 32)})
 	if s.DepositRequestsStartIndex != 42 {
@@ -235,4 +246,47 @@ func TestChurnLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// newIzarTestState builds an Izar state whose validator i holds the XMSS key and execution
+// address {i+1}.
+func newIzarTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
+	specs := testSpecs()
+	specs.AttestingSetEpochs = 3
+	specs.CoreSize = 7168
+	specs.OrbitSize = 1024
+	specs.MaxEffectiveBalanceIzar = 8192 * uint64(gwei)
+
+	s := newTestState(specs, epoch, validatorCount)
+	s.Version = spec.DataVersionIzar
+	s.LatestExecutionPayloadBid = &all.ExecutionPayloadBid{Version: spec.DataVersionIzar}
+
+	for i, validator := range s.Validators {
+		validator.Version = spec.DataVersionIzar
+		validator.PublicKey = all.PubKey{byte(i + 1)}
+		validator.WithdrawalCredentials = nil
+		validator.ExecutionAddress = bellatrix.ExecutionAddress{byte(i + 1)}
+		validator.MaxEffectiveBalance = phase0.Gwei(specs.MaxEffectiveBalanceIzar)
+	}
+
+	// every validator is in the core of the previous, current and next epoch
+	core := make([]phase0.ValidatorIndex, validatorCount)
+	for i := range core {
+		core[i] = phase0.ValidatorIndex(i)
+	}
+
+	s.AttestingSets = make([]*izar.AttestingSet, specs.AttestingSetEpochs)
+	for _, setEpoch := range []phase0.Epoch{epoch - 1, epoch, epoch + 1} {
+		s.AttestingSets[uint64(setEpoch)%specs.AttestingSetEpochs] = &izar.AttestingSet{
+			Epoch: setEpoch,
+			Core:  core,
+			Orbit: []phase0.ValidatorIndex{},
+		}
+	}
+
+	return s
+}
+
+func xmssTestKey(id byte) izar.XMSSPubKey {
+	return izar.XMSSPubKey{id}
 }

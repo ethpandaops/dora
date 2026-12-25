@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
 	"github.com/ethpandaops/dora/services"
@@ -179,7 +181,7 @@ func buildValidatorsOfflinePageData(ctx context.Context, pageIdx uint64, pageSiz
 			validatorGroupKey = strings.ToLower(services.GlobalBeaconService.GetValidatorName(uint64(index)))
 		case 4:
 			if validator != nil {
-				validatorGroupKey, _ = utils.WithdrawalCredentialsGroup(validator.WithdrawalCredentials)
+				validatorGroupKey, _ = utils.WithdrawalCredentialsGroup(types.ValidatorCredentials(validator))
 			}
 		}
 
@@ -257,7 +259,7 @@ func buildValidatorsOfflinePageData(ctx context.Context, pageIdx uint64, pageSiz
 		validatorData := &models.ValidatorsPageDataValidator{
 			Index:            uint64(validator.Index),
 			Name:             services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			PublicKey:        validator.Validator.PublicKey[:],
+			PublicKey:        types.ValidatorKey(validator.Validator).Bytes(),
 			Balance:          uint64(validator.Balance),
 			EffectiveBalance: uint64(validator.Validator.EffectiveBalance),
 		}
@@ -295,9 +297,9 @@ func buildValidatorsOfflinePageData(ctx context.Context, pageIdx uint64, pageSiz
 			validatorData.ExitEpoch = uint64(validator.Validator.ExitEpoch)
 			validatorData.ExitTs = chainState.EpochToTime(validator.Validator.ExitEpoch)
 		}
-		if validator.Validator.WithdrawalCredentials[0] == 0x01 || validator.Validator.WithdrawalCredentials[0] == 0x02 {
+		if types.ValidatorCredType(validator.Validator) != types.CredTypeBLS {
 			validatorData.ShowWithdrawAddress = true
-			validatorData.WithdrawAddress = validator.Validator.WithdrawalCredentials[12:]
+			validatorData.WithdrawAddress = types.ValidatorCredentials(validator.Validator)[12:]
 		}
 
 		pageData.Validators = append(pageData.Validators, validatorData)

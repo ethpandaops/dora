@@ -433,3 +433,16 @@ a.addr-hl {
   background: linear-gradient(90deg, var(--bs-danger) 50%, var(--bs-info) 50%);
   color: #fff;
 }
+
+.badge.attesting-role-badge {
+  color: #1b1b1b;
+}
+.badge.attesting-role-core {
+  background-color: #e69f00;
+}
+.badge.attesting-role-orbit {
+  background-color: #56b4e9;
+}
+.attesting-role-rank .thousands-separator::after {
+  content: ",";
+}

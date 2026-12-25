@@ -3,6 +3,7 @@ package beacon
 import (
 	"bytes"
 	"fmt"
+	"github.com/ethpandaops/dora/types"
 	"math"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -182,6 +183,11 @@ func (dbw *dbWriter) persistBlockChildObjects(tx *sqlx.Tx, block *Block, deposit
 		return err
 	}
 
+	err = dbw.persistBlockPQRegistrations(tx, block, orphaned, overrideForkId, sim)
+	if err != nil {
+		return err
+	}
+
 	// insert withdrawals
 	err = dbw.persistBlockWithdrawals(tx, block, orphaned, overrideForkId, sim)
 	if err != nil {
@@ -265,7 +271,8 @@ func (dbw *dbWriter) persistSyncAssignments(tx *sqlx.Tx, epoch phase0.Epoch, epo
 	if epochStats != nil {
 		epochStatsValues = epochStats.GetValues(true)
 	}
-	if epochStatsValues == nil {
+	if epochStatsValues == nil || len(epochStatsValues.SyncCommitteeDuties) == 0 {
+		// no stats, or a fork without sync committees
 		return nil
 	}
 
@@ -309,14 +316,14 @@ func (dbw *dbWriter) resolveBuilderPaymentBase(epoch phase0.Epoch, epochStats *E
 
 	totalActive := phase0.Gwei(0)
 	for _, nextStats := range dbw.indexer.epochCache.getEpochStatsByEpoch(epoch + 1) {
-		if values := nextStats.GetValues(false); values != nil && values.EffectiveBalance > 0 {
-			totalActive = values.EffectiveBalance
+		if values := nextStats.GetValues(false); values != nil && values.VotingBalance() > 0 {
+			totalActive = values.VotingBalance()
 			break
 		}
 	}
 	if totalActive == 0 && epochStats != nil {
 		if values := epochStats.GetValues(true); values != nil {
-			totalActive = values.EffectiveBalance
+			totalActive = values.VotingBalance()
 		}
 	}
 	if totalActive == 0 {
@@ -635,7 +642,7 @@ func (dbw *dbWriter) buildDbEpoch(epoch phase0.Epoch, blocks []*Block, epochStat
 	if epochStatsValues != nil {
 		dbEpoch.ValidatorCount = epochStatsValues.ActiveValidators
 		dbEpoch.ValidatorBalance = clampInt64(uint64(epochStatsValues.ActiveBalance))
-		dbEpoch.Eligible = clampInt64(uint64(epochStatsValues.EffectiveBalance))
+		dbEpoch.Eligible = clampInt64(uint64(epochStatsValues.VotingBalance()))
 		depositIndexField := epochStatsValues.FirstDepositIndex
 		depositIndex = &depositIndexField
 	}
@@ -1009,6 +1016,8 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 		blockResults = sim.replayBlockResults(block)
 	}
 
+	blockEpoch := dbw.indexer.consensusPool.GetChainState().EpochOfSlot(block.Slot)
+
 	dbDeposits := make([]*dbtypes.BuilderDeposit, len(requests.BuilderDeposits))
 	for idx, deposit := range requests.BuilderDeposits {
 		dbDeposit := &dbtypes.BuilderDeposit{
@@ -1023,7 +1032,7 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 			Signature:             deposit.Signature[:],
 			BlockNumber:           blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(blockEpoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1062,29 +1071,29 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 	// Index the deposit txs of every onboarded pubkey for matching. Top-ups share a pubkey, so
 	// candidates are consumed in order as they are paired to keep the mapping 1:1.
 	pubkeys := make([][]byte, 0, len(onboarded))
-	seenPubkey := make(map[phase0.BLSPubKey]bool, len(onboarded))
+	seenPubkey := make(map[types.PubKey]bool, len(onboarded))
 	for _, deposit := range onboarded {
-		if !seenPubkey[deposit.Pubkey] {
-			seenPubkey[deposit.Pubkey] = true
+		if !seenPubkey[types.PubKey(deposit.Pubkey)] {
+			seenPubkey[types.PubKey(deposit.Pubkey)] = true
 			pubkeys = append(pubkeys, deposit.Pubkey[:])
 		}
 	}
 
-	txsByPubkey := make(map[phase0.BLSPubKey][]*dbtypes.DepositTx, len(pubkeys))
+	txsByPubkey := make(map[types.PubKey][]*dbtypes.DepositTx, len(pubkeys))
 	for _, depositTx := range db.GetDepositTxsByPublicKeys(dbw.indexer.ctx, pubkeys) {
-		key := phase0.BLSPubKey(depositTx.PublicKey)
+		key := types.PubKey(depositTx.PublicKey)
 		txsByPubkey[key] = append(txsByPubkey[key], depositTx)
 	}
 
 	dbDeposits := make([]*dbtypes.BuilderDeposit, 0, len(onboarded))
 	dbDepositTxs := make([]*dbtypes.BuilderDepositTx, 0, len(onboarded))
-	firstSeen := make(map[phase0.BLSPubKey]bool, len(pubkeys))
+	firstSeen := make(map[types.PubKey]bool, len(pubkeys))
 
 	for idx, deposit := range onboarded {
 		// The first deposit of a pubkey registers a new builder, later ones top it up.
 		result := dbtypes.BuilderDepositRequestResultTopUp
-		if !firstSeen[deposit.Pubkey] {
-			firstSeen[deposit.Pubkey] = true
+		if !firstSeen[types.PubKey(deposit.Pubkey)] {
+			firstSeen[types.PubKey(deposit.Pubkey)] = true
 			result = dbtypes.BuilderDepositRequestResultNewBuilder
 		}
 
@@ -1100,7 +1109,7 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 			Signature:             deposit.Signature[:],
 			Result:                result,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(epoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1146,11 +1155,11 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 
 // consumeMatchingDepositTx returns and removes the first deposit tx that matches the pending
 // deposit by amount and signature, so repeated top-ups of the same pubkey pair to distinct txs.
-func consumeMatchingDepositTx(txsByPubkey map[phase0.BLSPubKey][]*dbtypes.DepositTx, deposit *electra.PendingDeposit) *dbtypes.DepositTx {
-	candidates := txsByPubkey[deposit.Pubkey]
+func consumeMatchingDepositTx(txsByPubkey map[types.PubKey][]*dbtypes.DepositTx, deposit *electra.PendingDeposit) *dbtypes.DepositTx {
+	candidates := txsByPubkey[types.PubKey(deposit.Pubkey)]
 	for i, candidate := range candidates {
 		if candidate.Amount == uint64(deposit.Amount) && bytes.Equal(candidate.Signature, deposit.Signature[:]) {
-			txsByPubkey[deposit.Pubkey] = append(candidates[:i], candidates[i+1:]...)
+			txsByPubkey[types.PubKey(deposit.Pubkey)] = append(candidates[:i], candidates[i+1:]...)
 			return candidate
 		}
 	}
@@ -1190,7 +1199,7 @@ func (dbw *dbWriter) buildDbBuilderExits(block *Block, orphaned bool, overrideFo
 			PublicKey:     exit.Pubkey[:],
 			BlockNumber:   blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(exit.Pubkey); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(exit.Pubkey)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbExit.BuilderIndex = &resolvedIdx
 		}
@@ -1202,6 +1211,101 @@ func (dbw *dbWriter) buildDbBuilderExits(block *Block, orphaned bool, overrideFo
 	}
 
 	return dbExits
+}
+
+func (dbw *dbWriter) persistBlockPQRegistrations(tx *sqlx.Tx, block *Block, orphaned bool, overrideForkId *ForkKey, sim *stateSimulator) error {
+	dbRegistrations := dbw.buildDbPQRegistrations(block, orphaned, overrideForkId, sim)
+	if len(dbRegistrations) > 0 {
+		err := db.InsertPQRegistrations(dbw.indexer.ctx, tx, dbRegistrations)
+		if err != nil {
+			return fmt.Errorf("error inserting pq registrations: %v", err)
+		}
+	}
+
+	return nil
+}
+
+func (dbw *dbWriter) buildDbPQRegistrations(block *Block, orphaned bool, overrideForkId *ForkKey, sim *stateSimulator) []*dbtypes.PQRegistration {
+	requests, blockNumber := dbw.getProcessedExecutionRequests(block)
+	if requests == nil || (len(requests.ValidatorPQRegistrations) == 0 && len(requests.BuilderPQRegistrations) == 0) {
+		return []*dbtypes.PQRegistration{}
+	}
+
+	if sim == nil {
+		chainState := dbw.indexer.consensusPool.GetChainState()
+		epochStats := dbw.indexer.epochCache.getEpochStatsByEpochAndRoot(chainState.EpochOfSlot(block.Slot), block.Root)
+		if epochStats != nil {
+			sim = newStateSimulator(dbw.indexer, epochStats)
+		}
+	}
+
+	var blockResults [][]uint8
+	if sim != nil {
+		blockResults = sim.replayBlockResults(block)
+	}
+
+	forkId := uint64(block.forkId)
+	if overrideForkId != nil {
+		forkId = uint64(*overrideForkId)
+	}
+
+	dbRegistrations := make([]*dbtypes.PQRegistration, 0, len(requests.ValidatorPQRegistrations)+len(requests.BuilderPQRegistrations))
+	for idx, registration := range requests.ValidatorPQRegistrations {
+		dbRegistration := &dbtypes.PQRegistration{
+			SlotNumber:     uint64(block.Slot),
+			SlotRoot:       block.Root[:],
+			SlotIndex:      uint64(idx),
+			Orphaned:       orphaned,
+			ForkId:         forkId,
+			SourceAddress:  registration.SourceAddress[:],
+			PublicKey:      registration.ValidatorPubkey[:],
+			PQData:         registration.PQData[:],
+			BlockNumber:    blockNumber,
+			SweepThreshold: registration.SweepThreshold,
+		}
+		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(registration.ValidatorPubkey)); found {
+			ownerIdx := uint64(validatorIdx)
+			dbRegistration.OwnerIndex = &ownerIdx
+		}
+		// a consolidation registration names its target by public key
+		if [32]byte(registration.PQData[:32]) == [32]byte{} {
+			if targetIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(registration.PQData[32:])); found {
+				targetIndex := uint64(targetIdx)
+				dbRegistration.TargetIndex = &targetIndex
+			}
+		}
+		if len(blockResults) > 3 && idx < len(blockResults[3]) {
+			dbRegistration.Result = blockResults[3][idx]
+		}
+
+		dbRegistrations = append(dbRegistrations, dbRegistration)
+	}
+
+	for idx, registration := range requests.BuilderPQRegistrations {
+		dbRegistration := &dbtypes.PQRegistration{
+			SlotNumber:    uint64(block.Slot),
+			SlotRoot:      block.Root[:],
+			SlotIndex:     uint64(idx),
+			Orphaned:      orphaned,
+			ForkId:        forkId,
+			Builder:       true,
+			SourceAddress: registration.SourceAddress[:],
+			PublicKey:     registration.BuilderPubkey[:],
+			PQData:        registration.PQData[:],
+			BlockNumber:   blockNumber,
+		}
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(registration.BuilderPubkey)); found {
+			ownerIdx := uint64(builderIdx)
+			dbRegistration.OwnerIndex = &ownerIdx
+		}
+		if len(blockResults) > 4 && idx < len(blockResults[4]) {
+			dbRegistration.Result = blockResults[4][idx]
+		}
+
+		dbRegistrations = append(dbRegistrations, dbRegistration)
+	}
+
+	return dbRegistrations
 }
 
 func (dbw *dbWriter) persistBlockVoluntaryExits(tx *sqlx.Tx, block *Block, orphaned bool, overrideForkId *ForkKey) error {
@@ -1579,11 +1683,11 @@ func (dbw *dbWriter) buildDbConsolidationRequests(block *Block, orphaned bool, o
 		if overrideForkId != nil {
 			dbConsolidation.ForkId = uint64(*overrideForkId)
 		}
-		if sourceIdx, found := dbw.indexer.pubkeyCache.Get(consolidation.SourcePubkey); found {
+		if sourceIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(consolidation.SourcePubkey)); found {
 			sourceIdx := uint64(sourceIdx)
 			dbConsolidation.SourceIndex = &sourceIdx
 		}
-		if targetIdx, found := dbw.indexer.pubkeyCache.Get(consolidation.TargetPubkey); found {
+		if targetIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(consolidation.TargetPubkey)); found {
 			targetIdx := uint64(targetIdx)
 			dbConsolidation.TargetIndex = &targetIdx
 		}
@@ -1653,7 +1757,7 @@ func (dbw *dbWriter) buildDbWithdrawalRequests(block *Block, orphaned bool, over
 		if overrideForkId != nil {
 			dbWithdrawalRequest.ForkId = uint64(*overrideForkId)
 		}
-		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(withdrawalRequest.ValidatorPubkey); found {
+		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(withdrawalRequest.ValidatorPubkey)); found {
 			validatorIdx := uint64(validatorIdx)
 			dbWithdrawalRequest.ValidatorIndex = &validatorIdx
 		}

@@ -147,11 +147,11 @@
                               {{ formatValidatorWithIndex $deposit.ValidatorIndex $deposit.ValidatorName }}{{ if $deposit.ProjectedIndex }} <i class="fas fa-exclamation-circle text-warning" data-bs-toggle="tooltip" data-bs-placement="top" title="This deposit has not been processed yet — the validator index is projected (estimated) and not yet reserved on-chain."></i>{{ end }}
                             {{ end }}
                           {{ else }}
-                            0x{{ printf "%x" $deposit.PublicKey }}
+                            0x{{ formatPubKey $deposit.PublicKey }}
                           {{ end }}
                         </span>
                         <div>
-                          <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $deposit.PublicKey }}"></i>
+                          <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $deposit.PublicKey }}"></i>
                         </div>
                       </div>
                     </td>

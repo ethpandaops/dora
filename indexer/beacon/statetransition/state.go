@@ -4,11 +4,16 @@ import (
 	"math"
 
 	"github.com/ethpandaops/dora/clients/consensus"
+	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
+	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
+	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
+	"golang.org/x/crypto/sha3"
 )
 
 // stateAccessor wraps a fork-agnostic *all.BeaconState with ChainSpec, dynSsz,
@@ -42,6 +47,7 @@ type stateTransitionCaches struct {
 	pubkeyCache            map[phase0.BLSPubKey]phase0.ValidatorIndex
 	activeIndicesEpoch     phase0.Epoch
 	activeIndices          []phase0.ValidatorIndex
+	attestingIndices       map[phase0.Epoch][]phase0.ValidatorIndex
 	totalActiveBalEpoch    phase0.Epoch
 	totalActiveBalCache    *phase0.Gwei
 	baseRewardPerIncrEpoch phase0.Epoch
@@ -61,6 +67,7 @@ func (c *stateTransitionCaches) invalidateBalanceCaches() {
 	c.totalActiveBalCache = nil
 	c.baseRewardPerIncrCache = nil
 	c.activeIndices = nil
+	c.attestingIndices = nil
 	c.committeeCache = newCommitteeCache()
 	// pubkeyCache filters validators by activeness against the epoch in which
 	// it was first built. Once that epoch is past, newly activated validators
@@ -177,7 +184,18 @@ func isSlashableValidator(v *all.Validator, epoch phase0.Epoch) bool {
 
 // getActiveValidatorIndices returns all active validator indices for the given epoch.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#get_active_validator_indices
+// Modified in Izar (EIP-8558): the attesting set (core and orbit) of the epoch.
 func (s *stateAccessor) getActiveValidatorIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
+	if s.isIzar() {
+		return s.getAttestingSetIndices(epoch)
+	}
+
+	return s.getRegistryActiveIndices(epoch)
+}
+
+// getRegistryActiveIndices returns the validators that are active at the given epoch by
+// their activation and exit epochs.
+func (s *stateAccessor) getRegistryActiveIndices(epoch phase0.Epoch) []phase0.ValidatorIndex {
 	if s.caches.activeIndices != nil && s.caches.activeIndicesEpoch == epoch {
 		return s.caches.activeIndices
 	}
@@ -202,23 +220,31 @@ func (s *stateAccessor) getTotalActiveBalance() phase0.Gwei {
 	if s.caches.totalActiveBalCache != nil && s.caches.totalActiveBalEpoch == epoch {
 		return *s.caches.totalActiveBalCache
 	}
-	total := phase0.Gwei(0)
-	for _, v := range s.Validators {
-		if isActiveValidator(v, epoch) {
-			total += v.EffectiveBalance
-		}
-	}
-	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
-		total = phase0.Gwei(s.specs.EffectiveBalanceIncrement)
-	}
+	total := s.getTotalBalance(s.getActiveValidatorIndices(epoch))
 	s.caches.totalActiveBalCache = &total
 	s.caches.totalActiveBalEpoch = epoch
 	return total
 }
 
+// getTotalBalance implements get_total_balance.
+func (s *stateAccessor) getTotalBalance(indices []phase0.ValidatorIndex) phase0.Gwei {
+	total := phase0.Gwei(0)
+	for _, index := range indices {
+		total += s.Validators[index].EffectiveBalance
+	}
+	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
+		total = phase0.Gwei(s.specs.EffectiveBalanceIncrement)
+	}
+	return total
+}
+
 // getMaxEffectiveBalance returns the max effective balance for a validator (Electra+).
 // Modified in Electra: https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-get_max_effective_balance
+// Izar validators carry their own max effective balance (EIP-8148).
 func (s *stateAccessor) getMaxEffectiveBalance(v *all.Validator) phase0.Gwei {
+	if s.isIzar() {
+		return v.MaxEffectiveBalance
+	}
 	if hasCompoundingWithdrawalCredential(v) {
 		return phase0.Gwei(s.specs.MaxEffectiveBalanceElectra)
 	}
@@ -236,6 +262,42 @@ func hasExecutionWithdrawalCredential(v *all.Validator) bool {
 		return false
 	}
 	return v.WithdrawalCredentials[0] == 0x01 || v.WithdrawalCredentials[0] == 0x02
+}
+
+// hasExecutionAddress reports whether withdrawals of a validator have a destination.
+func (s *stateAccessor) hasExecutionAddress(v *all.Validator) bool {
+	if s.isIzar() {
+		return v.ExecutionAddress != (bellatrix.ExecutionAddress{})
+	}
+
+	return hasExecutionWithdrawalCredential(v)
+}
+
+// executionAddress returns the address withdrawals of a validator go to.
+func (s *stateAccessor) executionAddress(v *all.Validator) bellatrix.ExecutionAddress {
+	if s.isIzar() {
+		return v.ExecutionAddress
+	}
+
+	var addr bellatrix.ExecutionAddress
+	if len(v.WithdrawalCredentials) >= 32 {
+		copy(addr[:], v.WithdrawalCredentials[12:32])
+	}
+
+	return addr
+}
+
+// maxSelectionBalance returns the effective balance that is always selected in
+// compute_balance_weighted_selection.
+func (s *stateAccessor) maxSelectionBalance() uint64 {
+	if s.isIzar() {
+		return s.specs.MaxEffectiveBalanceIzar
+	}
+	if s.specs.MaxEffectiveBalanceElectra > 0 {
+		return s.specs.MaxEffectiveBalanceElectra
+	}
+
+	return s.specs.MaxEffectiveBalance
 }
 
 // isEligibleForActivationQueue checks if a validator is eligible to be added to activation queue.
@@ -296,6 +358,27 @@ var ParticipationFlagWeights = [ParticipationFlagCount]uint64{
 	TimelyHeadWeight,
 }
 
+// Izar moves the sync reward weight to the source and head flags (EIP-8390).
+const (
+	TimelySourceWeightIzar = 15
+	TimelyHeadWeightIzar   = 15
+)
+
+var ParticipationFlagWeightsIzar = [ParticipationFlagCount]uint64{
+	TimelySourceWeightIzar,
+	TimelyTargetWeight,
+	TimelyHeadWeightIzar,
+}
+
+// participationFlagWeights returns the flag weights of the state's fork.
+func (s *stateAccessor) participationFlagWeights() *[ParticipationFlagCount]uint64 {
+	if s.isIzar() {
+		return &ParticipationFlagWeightsIzar
+	}
+
+	return &ParticipationFlagWeights
+}
+
 // hasFlag checks if a participation flags byte has the given flag set.
 func hasFlag(flags altair.ParticipationFlags, flagIndex int) bool {
 	return flags&altair.ParticipationFlags(1<<flagIndex) != 0
@@ -309,6 +392,10 @@ func (s *stateAccessor) getBaseRewardPerIncrement() phase0.Gwei {
 		return *s.caches.baseRewardPerIncrCache
 	}
 	totalBalance := s.getTotalActiveBalance()
+	// Izar (EIP-8558): computed from the stake of all active validators
+	if s.isIzar() {
+		totalBalance = s.getTotalActiveStake()
+	}
 	result := phase0.Gwei(s.specs.EffectiveBalanceIncrement) * phase0.Gwei(s.specs.BaseRewardFactor) / phase0.Gwei(intSqrt(uint64(totalBalance)))
 	s.caches.baseRewardPerIncrCache = &result
 	s.caches.baseRewardPerIncrEpoch = epoch
@@ -334,9 +421,9 @@ func (s *stateAccessor) getUnslashedParticipatingIndices(flagIndex int, epoch ph
 	}
 
 	indices := make([]phase0.ValidatorIndex, 0)
-	for i, v := range s.Validators {
-		if isActiveValidator(v, epoch) && !v.Slashed && int(i) < len(participation) && hasFlag(participation[i], flagIndex) {
-			indices = append(indices, phase0.ValidatorIndex(i))
+	for _, i := range s.getActiveValidatorIndices(epoch) {
+		if !s.Validators[i].Slashed && int(i) < len(participation) && hasFlag(participation[i], flagIndex) {
+			indices = append(indices, i)
 		}
 	}
 	return indices
@@ -345,15 +432,7 @@ func (s *stateAccessor) getUnslashedParticipatingIndices(flagIndex int, epoch ph
 // getUnslashedParticipatingBalance returns the total effective balance of
 // unslashed validators that participated with the given flag.
 func (s *stateAccessor) getUnslashedParticipatingBalance(flagIndex int, epoch phase0.Epoch) phase0.Gwei {
-	total := phase0.Gwei(0)
-	indices := s.getUnslashedParticipatingIndices(flagIndex, epoch)
-	for _, idx := range indices {
-		total += s.Validators[idx].EffectiveBalance
-	}
-	if total < phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
-		return phase0.Gwei(s.specs.EffectiveBalanceIncrement)
-	}
-	return total
+	return s.getTotalBalance(s.getUnslashedParticipatingIndices(flagIndex, epoch))
 }
 
 // increaseBalance adds delta to a validator's balance.
@@ -435,4 +514,87 @@ func (s *stateAccessor) getExitChurnLimit() phase0.Gwei {
 	}
 
 	return s.getGloasChurnLimit()
+}
+
+// isHeze reports whether the Heze rules apply. Izar builds on Heze.
+func isHeze(version spec.DataVersion) bool {
+	return version >= spec.DataVersionHeze
+}
+
+func (s *stateAccessor) isIzar() bool {
+	return s.Version == spec.DataVersionIzar
+}
+
+// validatorKey returns a validator's public key as requests name it.
+func validatorKey(v *all.Validator) phase0.BLSPubKey {
+	return phase0.BLSPubKey(types.ValidatorKey(v))
+}
+
+// builderKey returns a builder's public key as requests name it.
+func builderKey(b *all.Builder) phase0.BLSPubKey {
+	return phase0.BLSPubKey(types.BuilderKey(b))
+}
+
+// stateKey converts a request public key into the form the state holds.
+func (s *stateAccessor) stateKey(pubkey phase0.BLSPubKey) all.PubKey {
+	if s.isIzar() {
+		return types.PubKey(pubkey).StateKey()
+	}
+
+	return all.PubKey(pubkey)
+}
+
+// isLegacyPubkey implements is_legacy_pubkey.
+func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
+	return !types.PubKey(pubkey).IsXMSS()
+}
+
+// ComputeDepositPubkey implements compute_deposit_pubkey (Izar), in the form requests name
+// keys: a legacy BLS key maps to an XMSS key bound to the withdrawal credentials.
+func ComputeDepositPubkey(pubkey phase0.BLSPubKey, withdrawalCredentials []byte) phase0.BLSPubKey {
+	if !isLegacyPubkey(pubkey) {
+		return pubkey
+	}
+
+	return legacyKey(pubkey[:], withdrawalCredentials, []byte{legacyDepositPubkeyDomain}).DepositPubKey()
+}
+
+// ComputeLegacyXMSSPubkey implements compute_legacy_xmss_pubkey.
+func ComputeLegacyXMSSPubkey(pubkey phase0.BLSPubKey) izar.XMSSPubKey {
+	return legacyKey(pubkey[:], []byte{legacyXMSSPubkeyDomain})
+}
+
+// ComputeDepositVRFRoot implements compute_deposit_vrf_root (Izar).
+func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) izar.VRFRoot {
+	if isLegacyPubkey(deposit.Pubkey) {
+		return izar.VRFRoot(legacyKey(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
+	}
+
+	return izar.VRFRoot(deposit.Signature[:izar.VRFRootSize])
+}
+
+// legacyKey returns the keccak256 hash of data, padded with zero bytes to the XMSS key size.
+func legacyKey(data ...[]byte) izar.XMSSPubKey {
+	hasher := sha3.NewLegacyKeccak256()
+	for _, part := range data {
+		hasher.Write(part)
+	}
+
+	var key izar.XMSSPubKey
+
+	hasher.Sum(key[:0])
+
+	return key
+}
+
+// LEGACY_XMSS_PUBKEY_DOMAIN, LEGACY_VRF_ROOT_DOMAIN and LEGACY_DEPOSIT_PUBKEY_DOMAIN.
+const (
+	legacyXMSSPubkeyDomain    byte = 0x00
+	legacyVRFRootDomain       byte = 0x01
+	legacyDepositPubkeyDomain byte = 0x02
+)
+
+// xmssKey returns the XMSS key a request public key carries.
+func xmssKey(pubkey phase0.BLSPubKey) izar.XMSSPubKey {
+	return izar.XMSSPubKey(pubkey[izar.DepositPrefixSize:])
 }

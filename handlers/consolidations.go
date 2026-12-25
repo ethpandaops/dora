@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
@@ -223,7 +225,7 @@ func buildConsolidationsPageData(ctx context.Context, firstEpoch uint64, pageSiz
 				}
 
 				// Get public key from validator
-				queueData.SourcePublicKey = queueEntry.SrcValidator.Validator.PublicKey[:]
+				queueData.SourcePublicKey = types.ValidatorKey(queueEntry.SrcValidator.Validator).Bytes()
 
 				if queueEntry.SrcValidator.Validator.WithdrawableEpoch != math.MaxUint64 {
 					queueData.EstimatedTime = chainState.EpochToTime(queueEntry.SrcValidator.Validator.WithdrawableEpoch)
@@ -239,7 +241,7 @@ func buildConsolidationsPageData(ctx context.Context, firstEpoch uint64, pageSiz
 				queueData.TargetValidatorName = queueEntry.TgtValidatorName
 
 				// Get public key from validator
-				queueData.TargetPublicKey = queueEntry.TgtValidator.Validator.PublicKey[:]
+				queueData.TargetPublicKey = types.ValidatorKey(queueEntry.TgtValidator.Validator).Bytes()
 			}
 
 			pageData.QueuedConsolidations = append(pageData.QueuedConsolidations, queueData)

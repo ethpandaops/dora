@@ -58,6 +58,22 @@ const (
 	SlotStatusDataUnavailable SlotStatus = 3
 )
 
+// SlotPageIzarData holds the block fields of the Izar fork.
+type SlotPageIzarData struct {
+	Signature             []byte `json:"signature"`
+	SignatureLeafIndex    uint64 `json:"signature_leaf_index"`
+	VRFLeaf               []byte `json:"vrf_leaf" ssz-size:"40"`
+	VRFProof              []byte `json:"vrf_proof"`
+	AttestationSignatures uint64 `json:"attestation_signatures"`
+}
+
+// SlotPageXMSSSignature identifies the XMSS signature of one attester of an Izar attestation: its
+// leaf index and the first bytes of the signature after it.
+type SlotPageXMSSSignature struct {
+	LeafIndex uint32 `json:"leaf_index"`
+	Prefix    []byte `json:"prefix" ssz-size:"8"`
+}
+
 type SlotPageBlockData struct {
 	BlockRoot                            []byte                  `json:"blockroot" ssz-size:"32"`
 	ParentRoot                           []byte                  `json:"parentroot" ssz-size:"32"`
@@ -94,6 +110,7 @@ type SlotPageBlockData struct {
 	BuilderExitRequestsCount             uint64                  `json:"builder_exit_requests_count"`
 	ValidatorPQRegistrationRequestsCount uint64                  `json:"validator_pq_registration_requests_count"`
 	BuilderPQRegistrationRequestsCount   uint64                  `json:"builder_pq_registration_requests_count"`
+	Izar                                 *SlotPageIzarData       `json:"izar,omitempty" ssz-type:"optional"`
 	RequestsFromParentPayload            bool                    `json:"requests_from_parent_payload"`
 	BidsCount                            uint64                  `json:"bids_count"`
 	PtcVotesCount                        uint64                  `json:"ptc_votes_count"`
@@ -257,7 +274,8 @@ type SlotPageAttestation struct {
 
 	PayloadStatus *uint64 `json:"payload_status,omitempty" ssz-type:"optional"`
 
-	Signature []byte `json:"signature" ssz-size:"96"`
+	Signature      []byte                   `json:"signature" ssz-size:"96"`
+	XMSSSignatures []*SlotPageXMSSSignature `json:"xmss_signatures" ssz-max:"131072"`
 
 	BeaconBlockRoot []byte `json:"beaconblockroot" ssz-size:"32"`
 	BeaconBlockSlot uint64 `json:"beaconblockslot"`
@@ -313,12 +331,12 @@ type SlotPageProposerSlashing struct {
 	Header1ParentRoot []byte `json:"header1_parentroot" ssz-size:"32"`
 	Header1StateRoot  []byte `json:"header1_stateroot" ssz-size:"32"`
 	Header1BodyRoot   []byte `json:"header1_bodyroot" ssz-size:"32"`
-	Header1Signature  []byte `json:"header1_signature" ssz-size:"96"`
+	Header1Signature  []byte `json:"header1_signature"`
 	Header2Slot       uint64 `json:"header2_slot"`
 	Header2ParentRoot []byte `json:"header2_parentroot" ssz-size:"32"`
 	Header2StateRoot  []byte `json:"header2_stateroot" ssz-size:"32"`
 	Header2BodyRoot   []byte `json:"header2_bodyroot" ssz-size:"32"`
-	Header2Signature  []byte `json:"header2_signature" ssz-size:"96"`
+	Header2Signature  []byte `json:"header2_signature"`
 }
 
 type SlotPageBLSChange struct {
@@ -443,16 +461,23 @@ type SlotPageBuilderExitRequest struct {
 type SlotPageValidatorPQRegistrationRequest struct {
 	SourceAddress  []byte `json:"source_address" ssz-size:"20"`
 	PublicKey      []byte `json:"pubkey" ssz-size:"48"`
-	PQData         []byte `json:"pq_data" ssz-size:"72"`
+	PQData         []byte `json:"pq_data" ssz-size:"80"`
+	SweepThreshold uint64 `json:"sweep_threshold"`
 	Exists         bool   `json:"exists"`
 	ValidatorIndex uint64 `json:"validator_index"`
 	ValidatorName  string `json:"validator_name"`
+	// A consolidation registration names the public key of its target instead of key material.
+	IsConsolidation bool   `json:"is_consolidation"`
+	TargetPublicKey []byte `json:"target_pubkey,omitempty"`
+	TargetExists    bool   `json:"target_exists"`
+	TargetIndex     uint64 `json:"target_index"`
+	TargetName      string `json:"target_name"`
 }
 
 type SlotPageBuilderPQRegistrationRequest struct {
 	SourceAddress     []byte `json:"source_address" ssz-size:"20"`
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
-	PQData            []byte `json:"pq_data" ssz-size:"36"`
+	PQData            []byte `json:"pq_data" ssz-size:"40"`
 	HasBuilderIndex   bool   `json:"has_builder_index"`
 	BuilderIndex      uint64 `json:"builder_index"`
 	BuilderName       string `json:"builder_name"`

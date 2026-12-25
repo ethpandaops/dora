@@ -6,7 +6,7 @@ import (
 	"time"
 
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
-	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 
@@ -58,7 +58,7 @@ type Client struct {
 	streamDispatcher              utils.Dispatcher[*rpc.BeaconStreamEvent]
 	checkpointDispatcher          utils.Dispatcher[*v1.Finality]
 	executionPayloadDispatcher    utils.Dispatcher[*v1.ExecutionPayloadAvailableEvent]
-	executionPayloadBidDispatcher utils.Dispatcher[*gloas.SignedExecutionPayloadBid]
+	executionPayloadBidDispatcher utils.Dispatcher[*all.SignedExecutionPayloadBid]
 	fastConfirmationDispatcher    utils.Dispatcher[*rpc.FastConfirmationEvent]
 	executionProofDispatcher      utils.Dispatcher[*rpc.ExecutionProof]
 	singleAttestationDispatcher   utils.Dispatcher[*rpc.SingleAttestationEvent]
@@ -113,7 +113,7 @@ func (client *Client) SubscribeExecutionPayloadAvailableEvent(capacity int, bloc
 	return client.executionPayloadDispatcher.Subscribe(capacity, blocking)
 }
 
-func (client *Client) SubscribeExecutionPayloadBidEvent(capacity int, blocking bool) *utils.Subscription[*gloas.SignedExecutionPayloadBid] {
+func (client *Client) SubscribeExecutionPayloadBidEvent(capacity int, blocking bool) *utils.Subscription[*all.SignedExecutionPayloadBid] {
 	return client.executionPayloadBidDispatcher.Subscribe(capacity, blocking)
 }
 

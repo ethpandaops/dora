@@ -2,6 +2,7 @@ package system_contracts
 
 import (
 	"fmt"
+	dtypes "github.com/ethpandaops/dora/types"
 	"math/big"
 	"time"
 
@@ -171,7 +172,7 @@ func (wi *WithdrawalIndexer) parseRequestLog(log *types.Log) *dbtypes.Withdrawal
 	amount := big.NewInt(0).SetBytes(log.Data[68:76]).Uint64()
 
 	var validatorIndex *uint64
-	if index, found := wi.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(phase0.BLSPubKey(validatorPubkey)); found {
+	if index, found := wi.indexerCtx.BeaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(validatorPubkey)); found {
 		indexNum := uint64(index)
 		validatorIndex = &indexNum
 	}

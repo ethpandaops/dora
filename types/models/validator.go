@@ -11,6 +11,7 @@ type ValidatorPageData struct {
 	ProjectedIndex   bool      `json:"projected_index"`
 	Name             string    `json:"name"`
 	PublicKey        []byte    `json:"pubkey" ssz-size:"48"`
+	VRFRoot          []byte    `json:"vrf_root"`
 	Balance          uint64    `json:"balance"`
 	BalanceResolved  bool      `json:"balance_resolved"`
 	EffectiveBalance uint64    `json:"eff_balance"`
@@ -41,7 +42,13 @@ type ValidatorPageData struct {
 	WithdrawCredentials      []byte                                `json:"withdraw_credentials" ssz-size:"32"`
 	ShowWithdrawAddress      bool                                  `json:"show_withdraw_address"`
 	WithdrawAddress          []byte                                `json:"withdraw_address" ssz-size:"20"`
-	PQData                   []byte                                `json:"pq_data,omitempty"`
+	IsIzar                   bool                                  `json:"is_izar"`
+	MaxEffectiveBalance      uint64                                `json:"max_effective_balance"`
+	PQRegistration           *ValidatorPagePQRegistration          `json:"pq_registration,omitempty" ssz-type:"optional"`
+	ShowAttestingRole        bool                                  `json:"show_attesting_role"`
+	AttestingRole            string                                `json:"attesting_role"`
+	AttestingRoleEpoch       uint64                                `json:"attesting_role_epoch"`
+	AttestingCoreRank        uint64                                `json:"attesting_core_rank"`
 	ExitReason               string                                `json:"exit_reason"`
 	ExitReasonSlot           uint64                                `json:"exit_reason_slot"`
 	ExitReasonSlashing       bool                                  `json:"exit_reason_slashing"`
@@ -61,23 +68,28 @@ type ValidatorPageData struct {
 	TabView         string `json:"tab_view"`
 	ElectraIsActive bool   `json:"electra_is_active"`
 
-	RecentBlocks                        []*ValidatorPageDataBlock            `json:"recent_blocks"`
-	RecentBlockCount                    uint64                               `json:"recent_block_count"`
-	RecentAttestations                  []*ValidatorPageDataAttestation      `json:"recent_attestations"`
-	RecentAttestationCount              uint64                               `json:"recent_attestation_count"`
-	RecentDeposits                      []*ValidatorPageDataDeposit          `json:"recent_deposits"`
-	RecentDepositCount                  uint64                               `json:"recent_deposit_count"`
-	AdditionalInitiatedDepositCount     uint64                               `json:"additional_initiated_deposit_count"`
-	AdditionalIncludedDepositCount      uint64                               `json:"additional_included_deposit_count"`
-	ConsolidationRequests               []*ValidatorPageDataConsolidation    `json:"consolidation_requests"`
-	ConsolidationRequestCount           uint64                               `json:"consolidation_request_count"`
-	AdditionalConsolidationRequestCount uint64                               `json:"additional_consolidation_request_count"`
-	WithdrawalRequests                  []*ValidatorPageDataWithdrawal       `json:"withdrawal_requests"`
-	WithdrawalRequestCount              uint64                               `json:"withdrawal_request_count"`
-	AdditionalWithdrawalRequestCount    uint64                               `json:"additional_withdrawal_request_count"`
-	Withdrawals                         []*ValidatorPageDataBeaconWithdrawal `json:"withdrawals"`
-	WithdrawalCount                     uint64                               `json:"withdrawal_count"`
-	AdditionalWithdrawalCount           uint64                               `json:"additional_withdrawal_count"`
+	ShowPQRegistrations bool `json:"show_pq_registrations"`
+
+	RecentBlocks                        []*ValidatorPageDataBlock              `json:"recent_blocks"`
+	RecentBlockCount                    uint64                                 `json:"recent_block_count"`
+	RecentAttestations                  []*ValidatorPageDataAttestation        `json:"recent_attestations"`
+	RecentAttestationCount              uint64                                 `json:"recent_attestation_count"`
+	RecentDeposits                      []*ValidatorPageDataDeposit            `json:"recent_deposits"`
+	RecentDepositCount                  uint64                                 `json:"recent_deposit_count"`
+	AdditionalInitiatedDepositCount     uint64                                 `json:"additional_initiated_deposit_count"`
+	AdditionalIncludedDepositCount      uint64                                 `json:"additional_included_deposit_count"`
+	ConsolidationRequests               []*ValidatorPageDataConsolidation      `json:"consolidation_requests"`
+	ConsolidationRequestCount           uint64                                 `json:"consolidation_request_count"`
+	AdditionalConsolidationRequestCount uint64                                 `json:"additional_consolidation_request_count"`
+	WithdrawalRequests                  []*ValidatorPageDataWithdrawal         `json:"withdrawal_requests"`
+	WithdrawalRequestCount              uint64                                 `json:"withdrawal_request_count"`
+	AdditionalWithdrawalRequestCount    uint64                                 `json:"additional_withdrawal_request_count"`
+	Withdrawals                         []*ValidatorPageDataBeaconWithdrawal   `json:"withdrawals"`
+	WithdrawalCount                     uint64                                 `json:"withdrawal_count"`
+	AdditionalWithdrawalCount           uint64                                 `json:"additional_withdrawal_count"`
+	PQRegistrations                     []*PQRegistrationsPageDataRegistration `json:"pq_registrations"`
+	PQRegistrationCount                 uint64                                 `json:"pq_registration_count"`
+	AdditionalPQRegistrationCount       uint64                                 `json:"additional_pq_registration_count"`
 
 	EnsNameData
 }
@@ -216,4 +228,15 @@ type ValidatorPageDataBeaconWithdrawal struct {
 	Amount      uint64    `json:"amount"`
 	RefSlot     uint64    `json:"ref_slot"`
 	RefSlotRoot []byte    `json:"ref_slot_root" ssz-size:"32"`
+}
+
+// ValidatorPagePQRegistration is the PQ registration (EIP-8483) of a validator: its own
+// key material, or a consolidation into another registered validator.
+type ValidatorPagePQRegistration struct {
+	PQData          []byte `json:"pq_data,omitempty"`
+	IsConsolidation bool   `json:"is_consolidation"`
+	TargetIndex     uint64 `json:"target_index"`
+	TargetName      string `json:"target_name"`
+	SweepThreshold  uint64 `json:"sweep_threshold"`
+	Slot            uint64 `json:"slot"`
 }

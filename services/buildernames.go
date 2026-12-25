@@ -9,8 +9,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 	"gopkg.in/yaml.v3"
 
@@ -48,7 +49,7 @@ type BuilderNames struct {
 // builderNameSources holds the parsed keys of a builder names list.
 type builderNameSources struct {
 	ranges          []validatorNameRange
-	byPubkey        map[phase0.BLSPubKey]string
+	byPubkey        map[types.PubKey]string
 	byWithdrawal    map[common.Address]string
 	byDepositOrigin map[common.Address]string
 	byDepositTarget map[common.Address]string
@@ -56,9 +57,9 @@ type builderNameSources struct {
 
 // builderNameIndex is the immutable, published view of the builder name assignment.
 type builderNameIndex struct {
-	ranges   []validatorNameRange        // index-based names, sorted & disjoint
-	byPubkey map[phase0.BLSPubKey]string // resolved names of all known builder pubkeys
-	byIndex  map[uint64]string           // resolved names of the current index occupants
+	ranges   []validatorNameRange    // index-based names, sorted & disjoint
+	byPubkey map[types.PubKey]string // resolved names of all known builder pubkeys
+	byIndex  map[uint64]string       // resolved names of the current index occupants
 }
 
 func NewBuilderNames(ctx context.Context, beaconIndexer *beacon.Indexer, chainState *consensus.ChainState) *BuilderNames {
@@ -174,7 +175,7 @@ func loadBuilderNamesYaml(fileName string) (map[string]string, error) {
 
 func parseBuilderNamesMap(names map[string]string) *builderNameSources {
 	sources := &builderNameSources{
-		byPubkey:        make(map[phase0.BLSPubKey]string, len(names)),
+		byPubkey:        make(map[types.PubKey]string, len(names)),
 		byWithdrawal:    make(map[common.Address]string, len(names)),
 		byDepositOrigin: make(map[common.Address]string, len(names)),
 		byDepositTarget: make(map[common.Address]string, len(names)),
@@ -214,7 +215,7 @@ func parseBuilderNamesMap(names map[string]string) *builderNameSources {
 // named pubkeys to the indexes they currently occupy. Later key types override earlier ones,
 // matching the validator names precedence: withdrawal < depositor < deposit_target < pubkey.
 func (bn *BuilderNames) resolveNames(sources *builderNameSources) *builderNameIndex {
-	byPubkey := make(map[phase0.BLSPubKey]string, len(sources.byPubkey))
+	byPubkey := make(map[types.PubKey]string, len(sources.byPubkey))
 	allStatus := []dbtypes.BuilderStatus{
 		dbtypes.BuilderStatusActiveFilter,
 		dbtypes.BuilderStatusExitedFilter,
@@ -228,18 +229,18 @@ func (bn *BuilderNames) resolveNames(sources *builderNameSources) *builderNameIn
 			Status:           allStatus,
 		}, false)
 		for _, builder := range builders {
-			byPubkey[phase0.BLSPubKey(builder.Builder.PublicKey)] = name
+			byPubkey[types.BuilderKey(builder.Builder)] = name
 		}
 	}
 
 	// resolve names by deposit tx sender / target
 	for address, name := range sources.byDepositOrigin {
-		bn.streamDepositPubkeys(&dbtypes.BuilderDepositTxFilter{Address: address[:]}, &dbtypes.DepositTxFilter{Address: address[:]}, func(pubkey phase0.BLSPubKey) {
+		bn.streamDepositPubkeys(&dbtypes.BuilderDepositTxFilter{Address: address[:]}, &dbtypes.DepositTxFilter{Address: address[:]}, func(pubkey types.PubKey) {
 			byPubkey[pubkey] = name
 		})
 	}
 	for address, name := range sources.byDepositTarget {
-		bn.streamDepositPubkeys(&dbtypes.BuilderDepositTxFilter{TargetAddress: address[:]}, &dbtypes.DepositTxFilter{TargetAddress: address[:]}, func(pubkey phase0.BLSPubKey) {
+		bn.streamDepositPubkeys(&dbtypes.BuilderDepositTxFilter{TargetAddress: address[:]}, &dbtypes.DepositTxFilter{TargetAddress: address[:]}, func(pubkey types.PubKey) {
 			byPubkey[pubkey] = name
 		})
 	}
@@ -253,7 +254,7 @@ func (bn *BuilderNames) resolveNames(sources *builderNameSources) *builderNameIn
 	if len(byPubkey) > 0 {
 		builders, _ := GlobalBeaconService.GetFilteredBuilderSet(bn.ctx, &dbtypes.BuilderFilter{}, false)
 		for _, builder := range builders {
-			if name, found := byPubkey[phase0.BLSPubKey(builder.Builder.PublicKey)]; found {
+			if name, found := byPubkey[types.BuilderKey(builder.Builder)]; found {
 				byIndex[uint64(builder.Index)] = name
 			}
 		}
@@ -269,7 +270,7 @@ func (bn *BuilderNames) resolveNames(sources *builderNameSources) *builderNameIn
 // streamDepositPubkeys calls cb with the pubkey of every builder deposit matching the
 // filters: requests to the builder deposit contract, and builder credential deposits to
 // the validator deposit contract, which onboard as builders at the Gloas fork.
-func (bn *BuilderNames) streamDepositPubkeys(builderFilter *dbtypes.BuilderDepositTxFilter, depositFilter *dbtypes.DepositTxFilter, cb func(pubkey phase0.BLSPubKey)) {
+func (bn *BuilderNames) streamDepositPubkeys(builderFilter *dbtypes.BuilderDepositTxFilter, depositFilter *dbtypes.DepositTxFilter, cb func(pubkey types.PubKey)) {
 	pageSize := uint64(5000)
 
 	for offset := uint64(0); ; offset += pageSize {
@@ -278,7 +279,7 @@ func (bn *BuilderNames) streamDepositPubkeys(builderFilter *dbtypes.BuilderDepos
 			break
 		}
 		for _, depositTx := range depositTxs {
-			cb(phase0.BLSPubKey(depositTx.PublicKey))
+			cb(types.PubKey(depositTx.PublicKey))
 		}
 		if offset+pageSize >= depositCount {
 			break
@@ -293,7 +294,7 @@ func (bn *BuilderNames) streamDepositPubkeys(builderFilter *dbtypes.BuilderDepos
 		}
 		for _, depositTx := range depositTxs {
 			if isBuilderCredential(depositTx.WithdrawalCredentials) {
-				cb(phase0.BLSPubKey(depositTx.PublicKey))
+				cb(types.PubKey(depositTx.PublicKey))
 			}
 		}
 		if offset+pageSize >= depositCount {
@@ -319,7 +320,7 @@ func (bn *BuilderNames) GetBuilderName(builderIndex uint64) string {
 
 // GetBuilderNameByPubkey returns the name of the builder with the given pubkey. Unlike
 // GetBuilderName it also names builders whose index has been reused since.
-func (bn *BuilderNames) GetBuilderNameByPubkey(pubkey phase0.BLSPubKey) string {
+func (bn *BuilderNames) GetBuilderNameByPubkey(pubkey types.PubKey) string {
 	nameIndex := bn.nameIndex.Load()
 	if nameIndex == nil {
 		return ""

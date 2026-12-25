@@ -28,9 +28,9 @@
             </td>
             <td class="text-monospace">
               <div class="ellipsis-copy-btn">
-                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $req.PublicKey }}"></i>
+                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $req.PublicKey }}"></i>
               </div>
-              0x{{ printf "%x" $req.PublicKey }}
+              0x{{ formatPubKey $req.PublicKey }}
             </td>
           </tr>
         {{ end }}

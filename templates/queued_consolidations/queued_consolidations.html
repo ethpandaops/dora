@@ -127,9 +127,9 @@
                         {{ formatValidatorWithIndex $consolidation.SourceValidatorIndex $consolidation.SourceValidatorName }}
                       {{- else }}
                         <div class="d-flex">
-                          <span class="flex-grow-1 text-truncate" style="max-width: 250px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ printf "%x" $consolidation.SourcePublicKey }}</span>
+                          <span class="flex-grow-1 text-truncate" style="max-width: 250px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ formatPubKey $consolidation.SourcePublicKey }}</span>
                           <div>
-                            <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $consolidation.SourcePublicKey }}"></i>
+                            <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $consolidation.SourcePublicKey }}"></i>
                           </div>
                         </div>
                       {{- end }}
@@ -139,9 +139,9 @@
                         {{ formatValidatorWithIndex $consolidation.TargetValidatorIndex $consolidation.TargetValidatorName }}
                       {{- else }}
                         <div class="d-flex">
-                          <span class="flex-grow-1 text-truncate" style="max-width: 250px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ printf "%x" $consolidation.TargetPublicKey }}</span>
+                          <span class="flex-grow-1 text-truncate" style="max-width: 250px;" data-bs-toggle="tooltip" title="pubkey not in validator set">0x{{ formatPubKey $consolidation.TargetPublicKey }}</span>
                           <div>
-                            <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $consolidation.TargetPublicKey }}"></i>
+                            <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $consolidation.TargetPublicKey }}"></i>
                           </div>
                         </div>
                       {{- end }}

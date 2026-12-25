@@ -408,6 +408,7 @@ const (
 	// global errors
 	ConsolidationRequestResultTotalBalanceTooLow uint8 = 10
 	ConsolidationRequestResultQueueFull          uint8 = 11
+	ConsolidationRequestResultSameValidator      uint8 = 12
 
 	// source validator errors
 	ConsolidationRequestResultSrcNotFound             uint8 = 20
@@ -422,6 +423,7 @@ const (
 	ConsolidationRequestResultTgtInvalidCredentials uint8 = 31
 	ConsolidationRequestResultTgtNotCompounding     uint8 = 33
 	ConsolidationRequestResultTgtNotActive          uint8 = 34
+	ConsolidationRequestResultTgtBalanceTooHigh     uint8 = 35
 )
 
 type ConsolidationRequest struct {
@@ -455,6 +457,64 @@ type ConsolidationRequestTx struct {
 	TxSender      []byte  `db:"tx_sender"`
 	TxTarget      []byte  `db:"tx_target"`
 	DequeueBlock  uint64  `db:"dequeue_block"`
+}
+
+const (
+	PQRegistrationResultUnknown    uint8 = 0
+	PQRegistrationResultRegistered uint8 = 1
+	PQRegistrationResultUpdated    uint8 = 2
+	PQRegistrationResultUnchanged  uint8 = 3
+	PQRegistrationResultAccepted   uint8 = 4
+
+	PQRegistrationResultNotFound              uint8 = 10
+	PQRegistrationResultExited                uint8 = 11
+	PQRegistrationResultInvalidCredentials    uint8 = 12
+	PQRegistrationResultInvalidSender         uint8 = 13
+	PQRegistrationResultDuplicateKey          uint8 = 14
+	PQRegistrationResultInvalidTarget         uint8 = 15
+	PQRegistrationResultInvalidSweepThreshold uint8 = 16
+)
+
+// PQRegistration is the consensus-layer view of an EIP-8483 validator or builder
+// PQ registration request, attributed to the slot that processes it.
+type PQRegistration struct {
+	SlotNumber     uint64  `db:"slot_number"`
+	SlotRoot       []byte  `db:"slot_root"`
+	SlotIndex      uint64  `db:"slot_index"`
+	Orphaned       bool    `db:"orphaned"`
+	ForkId         uint64  `db:"fork_id"`
+	Builder        bool    `db:"builder"`
+	SourceAddress  []byte  `db:"source_address"`
+	PublicKey      []byte  `db:"public_key"`
+	OwnerIndex     *uint64 `db:"owner_index"`
+	PQData         []byte  `db:"pq_data"`
+	TxHash         []byte  `db:"tx_hash"`
+	BlockNumber    uint64  `db:"block_number"`
+	Result         uint8   `db:"result"`
+	SweepThreshold uint16  `db:"sweep_threshold"`
+	TargetIndex    *uint64 `db:"target_index"`
+}
+
+// PQRegistrationTx is the execution-layer view of an EIP-8483 PQ registration
+// request, indexed from the validator or builder registration system contract.
+type PQRegistrationTx struct {
+	BlockNumber    uint64  `db:"block_number"`
+	BlockIndex     uint64  `db:"block_index"`
+	BlockTime      uint64  `db:"block_time"`
+	BlockRoot      []byte  `db:"block_root"`
+	ForkId         uint64  `db:"fork_id"`
+	Builder        bool    `db:"builder"`
+	SourceAddress  []byte  `db:"source_address"`
+	PublicKey      []byte  `db:"public_key"`
+	OwnerIndex     *uint64 `db:"owner_index"`
+	PQData         []byte  `db:"pq_data"`
+	Fee            *uint64 `db:"fee"`
+	TxHash         []byte  `db:"tx_hash"`
+	TxSender       []byte  `db:"tx_sender"`
+	TxTarget       []byte  `db:"tx_target"`
+	DequeueBlock   uint64  `db:"dequeue_block"`
+	SweepThreshold uint16  `db:"sweep_threshold"`
+	TargetIndex    *uint64 `db:"target_index"`
 }
 
 const (
@@ -610,6 +670,8 @@ type Validator struct {
 	ExitEpoch                  int64  `db:"exit_epoch"`
 	WithdrawableEpoch          int64  `db:"withdrawable_epoch"`
 	CredType                   uint8  `db:"cred_type"`
+	VrfRoot                    []byte `db:"vrf_root"`
+	MaxEffectiveBalance        *int64 `db:"max_effective_balance"`
 }
 
 // EL Explorer types

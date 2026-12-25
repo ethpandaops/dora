@@ -15,6 +15,7 @@ import (
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
 	"github.com/ethpandaops/dora/types/models"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -201,7 +202,7 @@ func buildFilteredElConsolidationsPageData(ctx context.Context, pageIdx uint64, 
 			MaxTgtIndex:      maxTgtIndex,
 			TgtValidatorName: tgtVName,
 			WithOrphaned:     withOrphaned,
-			PublicKey:        common.FromHex(pubkey),
+			PublicKey:        utils.ParsePubKeyFilter(pubkey),
 		},
 	}
 
@@ -328,6 +329,8 @@ func getConsolidationResultMessage(result uint8, chainState *consensus.ChainStat
 	case dbtypes.ConsolidationRequestResultTotalBalanceTooLow:
 		requiredBalance := getConsolidationRequiredBalance(chainState, epoch)
 		return fmt.Sprintf("Error: Total active balance too low (required: %v ETH)", requiredBalance/beacon.EtherGweiFactor)
+	case dbtypes.ConsolidationRequestResultSameValidator:
+		return "Error: Source and target are the same validator"
 	case dbtypes.ConsolidationRequestResultQueueFull:
 		return "Error: Consolidation queue is full"
 	case dbtypes.ConsolidationRequestResultSrcNotFound:
@@ -350,6 +353,8 @@ func getConsolidationResultMessage(result uint8, chainState *consensus.ChainStat
 		return "Error: Target validator is not compounding"
 	case dbtypes.ConsolidationRequestResultTgtNotActive:
 		return "Error: Target validator is not active"
+	case dbtypes.ConsolidationRequestResultTgtBalanceTooHigh:
+		return "Error: Consolidated balance exceeds the target's maximum effective balance"
 	default:
 		return fmt.Sprintf("Unknown error code: %d", result)
 	}

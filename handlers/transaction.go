@@ -1508,6 +1508,10 @@ func buildInternalTxsFromBlockdb(ctx context.Context, pageData *models.Transacti
 						itx.DecodedCalldata = utils.DecodeWithdrawalRequestInput(input)
 					case "Consolidation Request (EIP-7251)":
 						itx.DecodedCalldata = utils.DecodeConsolidationRequestInput(input)
+					case "Validator PQ Registration (EIP-8483)":
+						itx.DecodedCalldata = utils.DecodeValidatorPQRegistrationInput(input)
+					case "Builder PQ Registration (EIP-8483)":
+						itx.DecodedCalldata = utils.DecodeBuilderPQRegistrationInput(input)
 					}
 				}
 			} else {

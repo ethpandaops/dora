@@ -1,6 +1,9 @@
 package statetransition
 
 import (
+	"encoding/binary"
+
+	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
@@ -28,15 +31,15 @@ func processPendingDeposits(s *stateAccessor) error {
 	// (51K deposits × 2.2M validators) would take hours.
 	pubkeyIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(s.Validators))
 	for i, v := range s.Validators {
-		pubkeyIndex[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+		pubkeyIndex[validatorKey(v)] = phase0.ValidatorIndex(i)
 	}
 
 	// Computed once and reused: the deposit domain is fork-agnostic and depends
 	// only on the genesis fork version.
 	depositDomain := depositsig.Domain(s.specs.GenesisForkVersion)
 
-	// Gloas dropped the Eth1 bridge gate: by then all bridge deposits are applied.
-	hasEth1BridgeGate := s.Version < spec.DataVersionGloas
+	// Fulu dropped the Eth1 bridge gate.
+	hasEth1BridgeGate := s.Version < spec.DataVersionFulu
 
 	for _, deposit := range s.PendingDeposits {
 		// Do not process deposit requests if Eth1 bridge deposits are not yet applied.
@@ -57,7 +60,12 @@ func processPendingDeposits(s *stateAccessor) error {
 		// Read validator state.
 		isValidatorExited := false
 		isValidatorWithdrawn := false
-		if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
+		lookupKey := deposit.Pubkey
+		if s.isIzar() {
+			lookupKey = ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)
+		}
+
+		if existingIdx, ok := pubkeyIndex[lookupKey]; ok {
 			v := s.Validators[existingIdx]
 			isValidatorExited = v.ExitEpoch < FarFutureEpoch
 			isValidatorWithdrawn = v.WithdrawableEpoch < nextEpoch
@@ -125,6 +133,36 @@ func processPendingDeposits(s *stateAccessor) error {
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#new-apply_pending_deposit
 func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubkeyIndex map[phase0.BLSPubKey]phase0.ValidatorIndex, depositDomain zrnt_common.BLSDomain) {
+	// Izar: deposits carry no signature. The validator of a legacy deposit, which names a
+	// BLS key, is exited at once.
+	if s.isIzar() {
+		pubkey := ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)
+		if existingIdx, ok := pubkeyIndex[pubkey]; ok {
+			s.increaseBalance(existingIdx, deposit.Amount)
+			return
+		}
+
+		// deposits creating validators with BLS withdrawal credentials are skipped
+		if len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
+			return
+		}
+
+		addValidatorToRegistry(s, pubkey, deposit.WithdrawalCredentials, deposit.Amount)
+
+		index := phase0.ValidatorIndex(len(s.Validators) - 1)
+		validator := s.Validators[index]
+		validator.VRFRoot = ComputeDepositVRFRoot(deposit)
+
+		if isLegacyPubkey(deposit.Pubkey) {
+			validator.ExitEpoch = s.currentEpoch()
+			validator.WithdrawableEpoch = validator.ExitEpoch + phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay)
+		}
+
+		pubkeyIndex[pubkey] = index
+
+		return
+	}
+
 	if existingIdx, ok := pubkeyIndex[deposit.Pubkey]; ok {
 		s.increaseBalance(existingIdx, phase0.Gwei(deposit.Amount))
 		return
@@ -132,7 +170,7 @@ func applyPendingDeposit(s *stateAccessor, deposit *electra.PendingDeposit, pubk
 
 	// New in Heze: deposits creating validators with BLS withdrawal credentials are skipped.
 	// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#modified-apply_pending_deposit
-	if s.Version >= spec.DataVersionHeze && len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
+	if isHeze(s.Version) && len(deposit.WithdrawalCredentials) > 0 && deposit.WithdrawalCredentials[0] == 0x00 {
 		return
 	}
 
@@ -166,10 +204,14 @@ func addValidatorToRegistry(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawa
 //
 // https://github.com/ethereum/consensus-specs/blob/master/specs/electra/beacon-chain.md#modified-get_validator_from_deposit
 func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentials []byte, amount phase0.Gwei) *all.Validator {
+	if s.isIzar() {
+		return getValidatorFromDepositIzar(s, pubkey, withdrawalCredentials, amount)
+	}
+
 	credentials := append([]byte(nil), withdrawalCredentials...)
 	v := &all.Validator{
 		Version:                    s.Version,
-		PublicKey:                  all.PubKey(pubkey),
+		PublicKey:                  s.stateKey(pubkey),
 		WithdrawalCredentials:      credentials,
 		EffectiveBalance:           0,
 		Slashed:                    false,
@@ -187,6 +229,44 @@ func getValidatorFromDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdraw
 		v.EffectiveBalance = maxEB
 	}
 	return v
+}
+
+// getValidatorFromDepositIzar implements get_validator_from_deposit (Izar). The sweep
+// threshold is requested in bytes 1-2 of the withdrawal credentials (EIP-8148).
+func getValidatorFromDepositIzar(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentials []byte, amount phase0.Gwei) *all.Validator {
+	increment := phase0.Gwei(s.specs.EffectiveBalanceIncrement)
+
+	v := &all.Validator{
+		Version:                    s.Version,
+		PublicKey:                  s.stateKey(pubkey),
+		MaxEffectiveBalance:        DepositSweepThreshold(s.specs, withdrawalCredentials),
+		ActivationEligibilityEpoch: FarFutureEpoch,
+		ActivationEpoch:            FarFutureEpoch,
+		ExitEpoch:                  FarFutureEpoch,
+		WithdrawableEpoch:          FarFutureEpoch,
+	}
+	copy(v.ExecutionAddress[:], withdrawalCredentials[12:])
+
+	v.EffectiveBalance = min(amount-amount%increment, v.MaxEffectiveBalance)
+
+	return v
+}
+
+// DepositSweepThreshold returns the max effective balance a deposit with the given
+// withdrawal credentials requests for a new Izar validator.
+func DepositSweepThreshold(specs *consensus.ChainSpec, withdrawalCredentials []byte) phase0.Gwei {
+	maxEB := phase0.Gwei(specs.MaxEffectiveBalanceIzar)
+	if len(withdrawalCredentials) < 3 {
+		return maxEB
+	}
+
+	increments := binary.LittleEndian.Uint16(withdrawalCredentials[1:3])
+	sweepThreshold := phase0.Gwei(increments) * phase0.Gwei(specs.EffectiveBalanceIncrement)
+	if sweepThreshold < phase0.Gwei(specs.MinActivationBalance) || sweepThreshold > maxEB {
+		return maxEB
+	}
+
+	return sweepThreshold
 }
 
 // processPendingConsolidations implements the Electra+ version of process_pending_consolidations.

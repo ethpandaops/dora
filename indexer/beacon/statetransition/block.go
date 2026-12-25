@@ -74,6 +74,7 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 		// so a block that is the first of a fork is processed against an upgraded state.
 		maybeUpgradeToGloas(s, nil)
 		maybeUpgradeToHeze(s)
+		maybeUpgradeToIzar(s)
 	}
 
 	proposerIndex := block.Message.ProposerIndex
@@ -115,7 +116,7 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 	processRandao(s, block)
 
 	// process_eth1_data — removed in Heze along with the Eth1 bridge (EIP-8015)
-	if state.Version < spec.DataVersionHeze {
+	if !isHeze(state.Version) {
 		processEth1Data(s, block)
 	}
 
@@ -123,7 +124,9 @@ func (st *StateTransition) applyBlock(state *all.BeaconState, block *all.SignedB
 	processOperations(s, block, parentSlot)
 
 	// process_sync_aggregate
-	processSyncAggregate(s, block)
+	if !s.isIzar() {
+		processSyncAggregate(s, block)
+	}
 
 	return nil
 }
@@ -189,10 +192,24 @@ func processRandao(s *stateAccessor, block *all.SignedBeaconBlock) {
 		return
 	}
 
-	randaoReveal := block.Message.Body.RANDAOReveal
-
 	epoch := s.currentEpoch()
 	idx := uint64(epoch) % s.specs.EpochsPerHistoricalVector
+
+	// Izar: the revealed VRF leaf is mixed in
+	if s.isIzar() {
+		leaf := block.Message.Body.VRFReveal[0]
+
+		data := make([]byte, 0, 32+len(leaf)+len(s.specs.DomainRandao))
+		data = append(data, s.RANDAOMixes[idx][:]...)
+		data = append(data, leaf[:]...)
+		data = append(data, s.specs.DomainRandao[:]...)
+
+		s.RANDAOMixes[idx] = sha256.Sum256(data)
+
+		return
+	}
+
+	randaoReveal := block.Message.Body.RANDAOReveal
 
 	// Mix in: XOR current mix with hash of the reveal
 	revealHash := sha256.Sum256(randaoReveal[:])

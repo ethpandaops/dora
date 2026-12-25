@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
@@ -284,7 +286,7 @@ func buildWithdrawalsPageData(ctx context.Context, firstEpoch uint64, pageSize u
 				ValidatorName:     queueEntry.ValidatorName,
 				Amount:            uint64(queueEntry.Amount),
 				WithdrawableEpoch: uint64(queueEntry.WithdrawableEpoch),
-				PublicKey:         queueEntry.Validator.Validator.PublicKey[:],
+				PublicKey:         types.ValidatorKey(queueEntry.Validator.Validator).Bytes(),
 			}
 
 			if strings.HasPrefix(queueEntry.Validator.Status.String(), "pending") {

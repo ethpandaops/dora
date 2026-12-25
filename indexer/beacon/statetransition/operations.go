@@ -41,7 +41,7 @@ func processOperations(s *stateAccessor, block *all.SignedBeaconBlock, parentSlo
 	processAttestations(s, block, parentSlot)
 
 	// Eth1 bridge deposits — the body no longer carries them from Heze on (EIP-8015).
-	if s.Version < spec.DataVersionHeze {
+	if !isHeze(s.Version) {
 		for _, deposit := range body.Deposits {
 			processDeposit(s, deposit)
 		}
@@ -96,7 +96,8 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 		}
 	}
 
-	if s.Version >= spec.DataVersionHeze {
+	// Izar keeps the registration lists of Heze in the requests but no longer processes them
+	if isHeze(s.Version) && !s.isIzar() {
 		if len(requests.ValidatorPQRegistrations) > 0 {
 			pqIdx := newValidatorPQRegistrationIndex(s, requests.ValidatorPQRegistrations)
 			for _, reg := range requests.ValidatorPQRegistrations {
@@ -107,6 +108,7 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 			processBuilderPQRegistrationRequest(s, reg)
 		}
 	}
+
 }
 
 // processDeposit implements process_deposit: the Eth1 bridge deposit path, which
@@ -160,7 +162,7 @@ func applyDeposit(s *stateAccessor, pubkey phase0.BLSPubKey, withdrawalCredentia
 // be a top-up for a long-exited validator.
 func findValidatorByPubkeyInRegistry(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.ValidatorIndex {
 	for i, validator := range s.Validators {
-		if phase0.BLSPubKey(validator.PublicKey) == pubkey {
+		if validatorKey(validator) == pubkey {
 			index := phase0.ValidatorIndex(i)
 			return &index
 		}
@@ -179,9 +181,14 @@ func findValidatorByPubkeyInRegistry(s *stateAccessor, pubkey phase0.BLSPubKey) 
 //
 // https://github.com/ethereum/consensus-specs/pull/5359
 func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
-	// The first deposit request marks where the Eth1 bridge deposits end.
-	if s.DepositRequestsStartIndex == unsetDepositRequestsStartIndex {
+	// The first deposit request marks where the Eth1 bridge deposits end (Electra only).
+	if s.Version < spec.DataVersionFulu && s.DepositRequestsStartIndex == unsetDepositRequestsStartIndex {
 		s.DepositRequestsStartIndex = deposit.Index
+	}
+
+	// Izar: deposits naming a BLS key are ignored
+	if s.isIzar() && isLegacyPubkey(deposit.Pubkey) {
+		return
 	}
 
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
@@ -196,7 +203,7 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 // findBuilderByPubkey returns the builder registry index for a pubkey, if present.
 func findBuilderByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) (uint64, bool) {
 	for i, builder := range s.Builders {
-		if phase0.BLSPubKey(builder.PublicKey) == pubkey {
+		if builderKey(builder) == pubkey {
 			return uint64(i), true
 		}
 	}
@@ -220,8 +227,20 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 		return
 	}
 
-	if builderIndex, isBuilder := findBuilderByPubkey(s, request.Pubkey); isBuilder {
+	pubkey := request.Pubkey
+
+	if s.isIzar() {
+		pubkey = ComputeDepositPubkey(request.Pubkey, request.WithdrawalCredentials)
+	}
+
+	if builderIndex, isBuilder := findBuilderByPubkey(s, pubkey); isBuilder {
 		builder := s.Builders[builderIndex]
+
+		// Izar: a legacy deposit tops up only a builder with its own address
+		if s.isIzar() && isLegacyPubkey(request.Pubkey) &&
+			!bytes.Equal(builder.ExecutionAddress[:], request.WithdrawalCredentials[12:]) {
+			return
+		}
 
 		// The builder exited and its balance has been swept: put it back into the
 		// withdrawal delay so the top-up isn't swept out again right away.
@@ -234,13 +253,21 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 	}
 
 	// New builder: register only if the builder-deposit signature is valid.
-	if !isValidBuilderDepositSignature(s, request) {
+	// Izar builder deposits carry no signature.
+	if !s.isIzar() && !isValidBuilderDepositSignature(s, request) {
 		return
 	}
 
+	builderIndex := getIndexForNewBuilder(s)
+
 	var execAddr bellatrix.ExecutionAddress
 	copy(execAddr[:], request.WithdrawalCredentials[12:])
-	addBuilderToRegistry(s, request.Pubkey, payloadBuilderVersion, execAddr, request.Amount, s.Slot)
+	addBuilderToRegistry(s, pubkey, payloadBuilderVersion, execAddr, request.Amount, s.Slot)
+
+	// Izar: the builder of a legacy deposit, which names a BLS key, exits at once
+	if s.isIzar() && isLegacyPubkey(request.Pubkey) {
+		initiateBuilderExit(s, builderIndex)
+	}
 }
 
 // isValidBuilderDepositSignature implements is_valid_builder_deposit_signature
@@ -263,7 +290,14 @@ func processBuilderExitRequest(s *stateAccessor, request *gloas.BuilderExitReque
 	if request == nil {
 		return
 	}
-	builderIndex, isBuilder := findBuilderByPubkey(s, request.Pubkey)
+	// Izar: exit requests naming a BLS key are ignored
+	if s.isIzar() && isLegacyPubkey(request.Pubkey) {
+		return
+	}
+
+	pubkey := request.Pubkey
+
+	builderIndex, isBuilder := findBuilderByPubkey(s, pubkey)
 	if !isBuilder {
 		return
 	}
@@ -311,74 +345,47 @@ func getPendingBalanceToWithdrawForBuilder(s *stateAccessor, builderIndex uint64
 
 // initiateBuilderExit implements initiate_builder_exit (Gloas): the builder
 // becomes withdrawable after MIN_BUILDER_WITHDRAWABILITY_DELAY epochs.
-// Modified in Heze (EIP-8483): removes the builder's PQ registration.
 //
-// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#modified-initiate_builder_exit
+// https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-initiate_builder_exit
 func initiateBuilderExit(s *stateAccessor, builderIndex uint64) {
 	builder := s.Builders[builderIndex]
 	builder.WithdrawableEpoch = s.currentEpoch() + phase0.Epoch(s.specs.MinBuilderWithdrawabilityDelay)
-
-	if s.Version >= spec.DataVersionHeze {
-		removeBuilderPQRegistration(s, phase0.BLSPubKey(builder.PublicKey))
-	}
 }
 
-// removeValidatorPQRegistration implements remove_validator_pq_registration (Heze/EIP-8483).
-// Uses swap-and-pop removal per consensus-specs#5978.
-// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_validator_pq_registration
-func removeValidatorPQRegistration(s *stateAccessor, validatorIndex phase0.ValidatorIndex) {
-	regs := s.ValidatorPQRegistrations
-	for i, reg := range regs {
-		if reg != nil && reg.ValidatorIndex == validatorIndex {
-			last := len(regs) - 1
-			regs[i] = regs[last]
-			regs[last] = nil
-			s.ValidatorPQRegistrations = regs[:last]
-			return
-		}
-	}
-}
-
-// removeBuilderPQRegistration implements remove_builder_pq_registration (Heze/EIP-8483).
-// Uses swap-and-pop removal per consensus-specs#5978.
-// https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-remove_builder_pq_registration
-func removeBuilderPQRegistration(s *stateAccessor, builderPubkey phase0.BLSPubKey) {
-	regs := s.BuilderPQRegistrations
-	for i, reg := range regs {
-		if reg != nil && reg.BuilderPubkey == builderPubkey {
-			last := len(regs) - 1
-			regs[i] = regs[last]
-			regs[last] = nil
-			s.BuilderPQRegistrations = regs[:last]
-			return
-		}
-	}
-}
+// pqKeySize is the size of the PQ public key that leads the PQ data of a registration.
+const pqKeySize = 40
 
 // validatorPQRegistrationIndex caches O(1) lookups across a batch of validator
 // PQ registration requests within a single block so up to 1024 requests do not
 // scan s.Validators or s.ValidatorPQRegistrations linearly per request.
 //
-// All maps are demand-driven and sized to the batch (at most len(requests)
-// entries) rather than the full validator registry or full PQ registration
-// list, avoiding O(N_validators) heap allocations per block.
+// All maps are demand-driven and sized to the batch rather than the full validator
+// registry or full PQ registration list.
 type validatorPQRegistrationIndex struct {
 	pubkeyToIndex map[phase0.BLSPubKey]phase0.ValidatorIndex
-	prefixOwner   map[[36]byte]phase0.ValidatorIndex
+	prefixOwner   map[[pqKeySize]byte]phase0.ValidatorIndex
 	regPos        map[phase0.ValidatorIndex]int
+}
+
+// isPQConsolidationRequest reports whether the request registers a consolidation:
+// the first 32 bytes of its PQ data are zero.
+func isPQConsolidationRequest(request *heze.ValidatorPQRegistrationRequest) bool {
+	return [32]byte(request.PQData[:32]) == [32]byte{}
 }
 
 func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.ValidatorPQRegistrationRequest) *validatorPQRegistrationIndex {
 	neededPubkeys := make(map[phase0.BLSPubKey]struct{}, len(requests))
-	neededPrefixes := make(map[[36]byte]struct{}, len(requests))
+	neededPrefixes := make(map[[pqKeySize]byte]struct{}, len(requests))
 	for _, req := range requests {
 		if req == nil {
 			continue
 		}
 		neededPubkeys[req.ValidatorPubkey] = struct{}{}
-		var prefix [36]byte
-		copy(prefix[:], req.PQData[:36])
-		neededPrefixes[prefix] = struct{}{}
+		if isPQConsolidationRequest(req) {
+			neededPubkeys[phase0.BLSPubKey(req.PQData[32:])] = struct{}{}
+		} else {
+			neededPrefixes[[pqKeySize]byte(req.PQData[:pqKeySize])] = struct{}{}
+		}
 	}
 
 	pubkeyToIndex := make(map[phase0.BLSPubKey]phase0.ValidatorIndex, len(neededPubkeys))
@@ -400,7 +407,7 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 		}
 	}
 
-	prefixOwner := make(map[[36]byte]phase0.ValidatorIndex, len(neededPrefixes))
+	prefixOwner := make(map[[pqKeySize]byte]phase0.ValidatorIndex, len(neededPrefixes))
 	regPos := make(map[phase0.ValidatorIndex]int, len(pubkeyToIndex))
 	if len(pubkeyToIndex) > 0 {
 		neededValIndices := make(map[phase0.ValidatorIndex]struct{}, len(pubkeyToIndex))
@@ -412,8 +419,7 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 			if reg == nil {
 				continue
 			}
-			var prefix [36]byte
-			copy(prefix[:], reg.PQData[:36])
+			prefix := [pqKeySize]byte(reg.PQData[:pqKeySize])
 			if _, needed := neededPrefixes[prefix]; needed {
 				prefixOwner[prefix] = reg.ValidatorIndex
 			}
@@ -430,8 +436,56 @@ func newValidatorPQRegistrationIndex(s *stateAccessor, requests []*heze.Validato
 	}
 }
 
+// validatorIndex returns the registry index of a public key.
+func (idx *validatorPQRegistrationIndex) validatorIndex(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.ValidatorIndex {
+	if idx == nil {
+		return findValidatorByPubkeyInRegistry(s, pubkey)
+	}
+
+	if i, ok := idx.pubkeyToIndex[pubkey]; ok {
+		return &i
+	}
+
+	return nil
+}
+
+// registrationPos returns the position of a validator's registration, -1 if it has none.
+func (idx *validatorPQRegistrationIndex) registrationPos(s *stateAccessor, validatorIndex phase0.ValidatorIndex) int {
+	if idx != nil {
+		if pos, ok := idx.regPos[validatorIndex]; ok {
+			return pos
+		}
+
+		return -1
+	}
+
+	for i, reg := range s.ValidatorPQRegistrations {
+		if reg != nil && reg.ValidatorIndex == validatorIndex {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// isPrefixTaken reports whether another validator registered the PQ public key.
+func (idx *validatorPQRegistrationIndex) isPrefixTaken(s *stateAccessor, validatorIndex phase0.ValidatorIndex, prefix [pqKeySize]byte) bool {
+	if idx != nil {
+		owner, exists := idx.prefixOwner[prefix]
+		return exists && owner != validatorIndex
+	}
+
+	for _, reg := range s.ValidatorPQRegistrations {
+		if reg != nil && reg.ValidatorIndex != validatorIndex && [pqKeySize]byte(reg.PQData[:pqKeySize]) == prefix {
+			return true
+		}
+	}
+
+	return false
+}
+
 // processValidatorPQRegistrationRequest implements process_validator_pq_registration_request
-// (Heze/EIP-8483, consensus-specs v1.7.0-beta.6).
+// (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_validator_pq_registration_request
 func processValidatorPQRegistrationRequest(s *stateAccessor, request *heze.ValidatorPQRegistrationRequest) {
 	processValidatorPQRegistrationRequestWithIndex(s, request, nil)
@@ -442,14 +496,7 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		return
 	}
 
-	var validatorIndex *phase0.ValidatorIndex
-	if idx != nil {
-		if i, ok := idx.pubkeyToIndex[request.ValidatorPubkey]; ok {
-			validatorIndex = &i
-		}
-	} else {
-		validatorIndex = findValidatorByPubkeyInRegistry(s, request.ValidatorPubkey)
-	}
+	validatorIndex := idx.validatorIndex(s, request.ValidatorPubkey)
 	if validatorIndex == nil {
 		return
 	}
@@ -470,68 +517,85 @@ func processValidatorPQRegistrationRequestWithIndex(s *stateAccessor, request *h
 		return
 	}
 
+	targetIndex := *validatorIndex
+	pqData := request.PQData
+
+	// A request is a consolidation if the first 32 bytes of its PQ data are zero.
+	if !isPQConsolidationRequest(request) {
+		// Verify the first 40 bytes of the PQ data are not already registered.
+		if idx.isPrefixTaken(s, *validatorIndex, [pqKeySize]byte(request.PQData[:pqKeySize])) {
+			return
+		}
+	} else {
+		// The last 48 bytes of the PQ data are the public key of the target.
+		target := idx.validatorIndex(s, phase0.BLSPubKey(request.PQData[32:]))
+		if target == nil {
+			return
+		}
+		targetIndex = *target
+		pqData = [80]byte{}
+
+		// Verify the target is another validator.
+		if targetIndex == *validatorIndex {
+			return
+		}
+		// Verify the sweep threshold is zero.
+		if request.SweepThreshold != 0 {
+			return
+		}
+		// Verify the target is active and has not initiated an exit.
+		targetValidator := s.Validators[targetIndex]
+		if !isActiveValidator(targetValidator, s.currentEpoch()) || targetValidator.ExitEpoch != FarFutureEpoch {
+			return
+		}
+		// Verify the target has registered for itself.
+		targetPos := idx.registrationPos(s, targetIndex)
+		if targetPos < 0 || s.ValidatorPQRegistrations[targetPos].TargetIndex != targetIndex {
+			return
+		}
+	}
+
+	pos := idx.registrationPos(s, *validatorIndex)
+
 	if idx != nil {
-		var reqPrefix [36]byte
-		copy(reqPrefix[:], request.PQData[:36])
-
-		// Verify the first 36 bytes of the PQ data are not already registered by another validator.
-		if owner, exists := idx.prefixOwner[reqPrefix]; exists && owner != *validatorIndex {
-			return
-		}
-
-		// Overwrite an existing registration for this validator.
-		if pos, exists := idx.regPos[*validatorIndex]; exists {
-			var oldPrefix [36]byte
-			copy(oldPrefix[:], s.ValidatorPQRegistrations[pos].PQData[:36])
-			if oldPrefix != reqPrefix {
-				if owner, ok := idx.prefixOwner[oldPrefix]; ok && owner == *validatorIndex {
-					delete(idx.prefixOwner, oldPrefix)
-				}
+		if pos >= 0 {
+			old := s.ValidatorPQRegistrations[pos]
+			oldPrefix := [pqKeySize]byte(old.PQData[:pqKeySize])
+			if owner, ok := idx.prefixOwner[oldPrefix]; ok && owner == *validatorIndex {
+				delete(idx.prefixOwner, oldPrefix)
 			}
-			s.ValidatorPQRegistrations[pos].PQData = request.PQData
-			idx.prefixOwner[reqPrefix] = *validatorIndex
-			return
 		}
-
-		pos := len(s.ValidatorPQRegistrations)
-		s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
-			ValidatorIndex: *validatorIndex,
-			PQData:         request.PQData,
-		})
-		idx.regPos[*validatorIndex] = pos
-		idx.prefixOwner[reqPrefix] = *validatorIndex
-		return
-	}
-
-	// Verify the first 36 bytes of the PQ data are not already registered by another validator.
-	existingPos := -1
-	for i, reg := range s.ValidatorPQRegistrations {
-		if reg == nil {
-			continue
-		}
-		if reg.ValidatorIndex == *validatorIndex {
-			existingPos = i
-			continue
-		}
-		if bytes.Equal(reg.PQData[:36], request.PQData[:36]) {
-			return
+		if targetIndex == *validatorIndex {
+			idx.prefixOwner[[pqKeySize]byte(pqData[:pqKeySize])] = *validatorIndex
 		}
 	}
 
-	// Overwrite an existing registration for this validator.
-	if existingPos >= 0 {
-		s.ValidatorPQRegistrations[existingPos].PQData = request.PQData
+	// Overwrite an existing registration for the validator.
+	if pos >= 0 {
+		registration := s.ValidatorPQRegistrations[pos]
+		registration.PQData = pqData
+		registration.TargetIndex = targetIndex
+		registration.SweepThreshold = request.SweepThreshold
+		registration.Slot = s.Slot
+
 		return
+	}
+
+	if idx != nil {
+		idx.regPos[*validatorIndex] = len(s.ValidatorPQRegistrations)
 	}
 
 	s.ValidatorPQRegistrations = append(s.ValidatorPQRegistrations, &heze.ValidatorPQRegistration{
 		ValidatorIndex: *validatorIndex,
-		PQData:         request.PQData,
+		PQData:         pqData,
+		TargetIndex:    targetIndex,
+		SweepThreshold: request.SweepThreshold,
+		Slot:           s.Slot,
 	})
 }
 
 // processBuilderPQRegistrationRequest implements process_builder_pq_registration_request
-// (Heze/EIP-8483, consensus-specs v1.7.0-beta.6).
+// (Heze/EIP-8483).
 // https://github.com/ethereum/consensus-specs/blob/master/specs/heze/beacon-chain.md#new-process_builder_pq_registration_request
 func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.BuilderPQRegistrationRequest) {
 	if request == nil {
@@ -565,6 +629,7 @@ func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.Builder
 	for _, reg := range s.BuilderPQRegistrations {
 		if reg != nil && reg.BuilderPubkey == request.BuilderPubkey {
 			reg.PQData = request.PQData
+			reg.Slot = s.Slot
 			return
 		}
 	}
@@ -572,6 +637,7 @@ func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.Builder
 	s.BuilderPQRegistrations = append(s.BuilderPQRegistrations, &heze.BuilderPQRegistration{
 		BuilderPubkey: request.BuilderPubkey,
 		PQData:        request.PQData,
+		Slot:          s.Slot,
 	})
 }
 
@@ -583,7 +649,7 @@ func processBuilderPQRegistrationRequest(s *stateAccessor, request *heze.Builder
 func addBuilderToRegistry(s *stateAccessor, pubkey phase0.BLSPubKey, version byte, execAddr bellatrix.ExecutionAddress, amount phase0.Gwei, slot phase0.Slot) {
 	builder := &all.Builder{
 		Version:           s.Version,
-		PublicKey:         all.PubKey(pubkey),
+		PublicKey:         s.stateKey(pubkey),
 		BuilderVersion:    version,
 		ExecutionAddress:  execAddr,
 		Balance:           amount,
@@ -767,6 +833,8 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 	// builder payment weight from validators contributing new flags on same-slot
 	// attestations.
 	proposerRewardNumerator := uint64(0)
+	flagWeights := s.participationFlagWeights()
+	attesterBaseReward := s.attesterBaseRewardFunc(data.Target.Epoch)
 	for _, index := range attestingIndices {
 		if int(index) >= len(participation) {
 			continue
@@ -780,7 +848,7 @@ func processAttestation(s *stateAccessor, att *all.Attestation, cc *committeeCac
 			}
 			if !hasFlag(participation[index], fi) {
 				participation[index] |= altair.ParticipationFlags(1 << fi)
-				proposerRewardNumerator += uint64(s.getBaseReward(index)) * ParticipationFlagWeights[fi]
+				proposerRewardNumerator += uint64(attesterBaseReward(index)) * flagWeights[fi]
 				willSetNewFlag = true
 			}
 		}
@@ -851,6 +919,10 @@ func processWithdrawalRequest(s *stateAccessor, request *electra.WithdrawalReque
 	if request == nil {
 		return
 	}
+	if s.isIzar() && isLegacyPubkey(request.ValidatorPubkey) {
+		return
+	}
+
 	isFullExitRequest := request.Amount == 0
 
 	// If partial withdrawal queue is full, only full exits are processed.
@@ -867,11 +939,18 @@ func processWithdrawalRequest(s *stateAccessor, request *electra.WithdrawalReque
 
 	// Verify withdrawal credentials: must be 0x01 or 0x02 (execution prefix) and
 	// the source address must match the credential's address bytes.
-	if !hasExecutionWithdrawalCredential(validator) {
-		return
-	}
-	if !bytes.Equal(validator.WithdrawalCredentials[12:], request.SourceAddress[:]) {
-		return
+	// Izar: the source address must match the validator's execution address.
+	if s.isIzar() {
+		if validator.ExecutionAddress != request.SourceAddress {
+			return
+		}
+	} else {
+		if !hasExecutionWithdrawalCredential(validator) {
+			return
+		}
+		if !bytes.Equal(validator.WithdrawalCredentials[12:], request.SourceAddress[:]) {
+			return
+		}
 	}
 	// Verify the validator is active and exit has not been initiated.
 	if !isActiveValidator(validator, s.currentEpoch()) {
@@ -898,7 +977,8 @@ func processWithdrawalRequest(s *stateAccessor, request *electra.WithdrawalReque
 	// Partial withdrawal: only allowed for compounding (0x02) validators with
 	// effective balance ≥ MIN_ACTIVATION_BALANCE and *actual* balance exceeding
 	// MIN_ACTIVATION_BALANCE + already-pending withdrawals.
-	if !hasCompoundingWithdrawalCredential(validator) {
+	// Izar: every validator may withdraw partially.
+	if !s.isIzar() && !hasCompoundingWithdrawalCredential(validator) {
 		return
 	}
 	hasSufficientEffectiveBalance := validator.EffectiveBalance >= phase0.Gwei(s.specs.MinActivationBalance)
@@ -960,7 +1040,7 @@ func queueExcessActiveBalance(s *stateAccessor, index phase0.ValidatorIndex) {
 
 	validator := s.Validators[index]
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
-		Pubkey:                phase0.BLSPubKey(validator.PublicKey),
+		Pubkey:                validatorKey(validator),
 		WithdrawalCredentials: append([]byte(nil), validator.WithdrawalCredentials...),
 		Amount:                excess,
 		Signature:             blsG2PointAtInfinity,
@@ -975,6 +1055,11 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 		return
 	}
 
+	if s.isIzar() {
+		processConsolidationRequestIzar(s, request)
+		return
+	}
+
 	sourceIndex := findValidatorByPubkey(s, request.SourcePubkey)
 	targetIndex := findValidatorByPubkey(s, request.TargetPubkey)
 	if sourceIndex == nil || targetIndex == nil {
@@ -985,7 +1070,7 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 	targetValidator := s.Validators[*targetIndex]
 
 	// Validate source credentials
-	if len(sourceValidator.WithdrawalCredentials) == 0 || sourceValidator.WithdrawalCredentials[0] == 0x00 {
+	if !hasExecutionWithdrawalCredential(sourceValidator) {
 		return
 	}
 	if !bytes.Equal(sourceValidator.WithdrawalCredentials[12:], request.SourceAddress[:]) {
@@ -1053,11 +1138,75 @@ func processConsolidationRequest(s *stateAccessor, request *electra.Consolidatio
 		SourceIndex: *sourceIndex,
 		TargetIndex: *targetIndex,
 	})
+}
 
-	// [New in Heze:EIP8483]
-	if s.Version >= spec.DataVersionHeze {
-		removeValidatorPQRegistration(s, *sourceIndex)
+// processConsolidationRequestIzar implements process_consolidation_request (Izar).
+// Validators have no withdrawal credentials, so there is no switch to compounding.
+func processConsolidationRequestIzar(s *stateAccessor, request *electra.ConsolidationRequest) {
+	if isLegacyPubkey(request.SourcePubkey) || isLegacyPubkey(request.TargetPubkey) {
+		return
 	}
+	// Verify that source != target, so a consolidation cannot be used as an exit
+	if request.SourcePubkey == request.TargetPubkey {
+		return
+	}
+	// If the pending consolidations queue is full, consolidation requests are ignored
+	if uint64(len(s.PendingConsolidations)) == s.specs.PendingConsolidationsLimit {
+		return
+	}
+	// If there is too little available consolidation churn limit, consolidation requests are ignored
+	if s.getConsolidationChurnLimit() <= phase0.Gwei(s.specs.MinActivationBalance) {
+		return
+	}
+
+	// Verify pubkeys exist
+	sourceIndex := findValidatorByPubkeyInRegistry(s, request.SourcePubkey)
+	targetIndex := findValidatorByPubkeyInRegistry(s, request.TargetPubkey)
+	if sourceIndex == nil || targetIndex == nil {
+		return
+	}
+
+	sourceValidator := s.Validators[*sourceIndex]
+	targetValidator := s.Validators[*targetIndex]
+
+	// Verify the source execution address
+	if sourceValidator.ExecutionAddress != request.SourceAddress {
+		return
+	}
+
+	// The target may not end up more than one increment above its maximum effective balance
+	consolidatedBalance := s.Balances[*sourceIndex] + s.Balances[*targetIndex]
+	if consolidatedBalance > targetValidator.MaxEffectiveBalance+phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
+		return
+	}
+
+	// Verify the source and the target are active
+	epoch := s.currentEpoch()
+	if !isActiveValidator(sourceValidator, epoch) || !isActiveValidator(targetValidator, epoch) {
+		return
+	}
+	// Verify exits for source and target have not been initiated
+	if sourceValidator.ExitEpoch != FarFutureEpoch || targetValidator.ExitEpoch != FarFutureEpoch {
+		return
+	}
+	// Verify the source has been active long enough
+	if epoch < sourceValidator.ActivationEpoch+phase0.Epoch(s.specs.ShardCommitteePeriod) {
+		return
+	}
+	// Verify the source has no pending withdrawals in the queue
+	if getPendingBalanceToWithdraw(s, *sourceIndex) > 0 {
+		return
+	}
+
+	// initiate_validator_consolidation
+	exitEpoch := computeConsolidationEpochAndUpdateChurn(s, sourceValidator.EffectiveBalance)
+	sourceValidator.ExitEpoch = exitEpoch
+	sourceValidator.WithdrawableEpoch = exitEpoch + phase0.Epoch(s.specs.MinValidatorWithdrawbilityDelay)
+
+	s.PendingConsolidations = append(s.PendingConsolidations, &electra.PendingConsolidation{
+		SourceIndex: *sourceIndex,
+		TargetIndex: *targetIndex,
+	})
 }
 
 // processExecutionPayloadBid records the builder's bid in builder_pending_payments.
@@ -1262,7 +1411,7 @@ func findValidatorByPubkey(s *stateAccessor, pubkey phase0.BLSPubKey) *phase0.Va
 		for i, v := range s.Validators {
 			// Active now, or exited recently enough to still be on a sync committee.
 			if isActiveValidator(v, epoch) || v.ExitEpoch >= cutoff {
-				s.caches.pubkeyCache[phase0.BLSPubKey(v.PublicKey)] = phase0.ValidatorIndex(i)
+				s.caches.pubkeyCache[validatorKey(v)] = phase0.ValidatorIndex(i)
 			}
 		}
 	}

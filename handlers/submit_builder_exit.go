@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/sirupsen/logrus"
 
@@ -145,7 +147,7 @@ func buildSubmitBuilderExitLoadBuilders(ctx context.Context, address string) []m
 		}
 		result = append(result, models.SubmitBuilderExitPageDataBuilder{
 			Index:            uint64(b.Index),
-			Pubkey:           fmt.Sprintf("0x%x", b.Builder.PublicKey[:]),
+			Pubkey:           fmt.Sprintf("0x%x", types.BuilderKey(b.Builder).Bytes()),
 			ExecutionAddress: fmt.Sprintf("0x%x", b.Builder.ExecutionAddress[:]),
 			Status:           "active",
 		})

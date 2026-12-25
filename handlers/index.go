@@ -145,7 +145,7 @@ func buildIndexPageData(ctx context.Context) (*models.IndexPageData, time.Durati
 
 	if recentEpochStatsValues != nil {
 		pageData.ActiveValidatorCount = recentEpochStatsValues.ActiveValidators
-		pageData.TotalEligibleEther = uint64(recentEpochStatsValues.EffectiveBalance)
+		pageData.TotalEligibleEther = uint64(recentEpochStatsValues.VotingBalance())
 		pageData.AverageValidatorBalance = uint64(recentEpochStatsValues.ActiveBalance) / recentEpochStatsValues.ActiveValidators
 	}
 
@@ -311,6 +311,20 @@ func buildIndexPageData(ctx context.Context) (*models.IndexPageData, time.Durati
 			Version:    specs.HezeForkVersion[:],
 			Time:       uint64(chainState.EpochToTime(phase0.Epoch(*specs.HezeForkEpoch)).Unix()),
 			Active:     uint64(currentEpoch) >= *specs.HezeForkEpoch,
+			Type:       "consensus",
+			ForkDigest: forkDigest[:],
+		})
+	}
+
+	if specs.IzarForkEpoch != nil && *specs.IzarForkEpoch < uint64(18446744073709551615) {
+		blobParams := chainState.GetBlobScheduleForEpoch(phase0.Epoch(*specs.IzarForkEpoch))
+		forkDigest := chainState.GetForkDigest(specs.IzarForkVersion, blobParams)
+		pageData.NetworkForks = append(pageData.NetworkForks, &models.IndexPageDataForks{
+			Name:       "Izar",
+			Epoch:      *specs.IzarForkEpoch,
+			Version:    specs.IzarForkVersion[:],
+			Time:       uint64(chainState.EpochToTime(phase0.Epoch(*specs.IzarForkEpoch)).Unix()),
+			Active:     uint64(currentEpoch) >= *specs.IzarForkEpoch,
 			Type:       "consensus",
 			ForkDigest: forkDigest[:],
 		})

@@ -5,10 +5,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ethpandaops/dora/types"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
@@ -34,6 +37,7 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 		"builder/recentBids.html",
 		"builder/recentDeposits.html",
 		"builder/withdrawals.html",
+		"builder/pqRegistrations.html",
 		"_shared/txDetailsModal.html",
 		"_svg/timeline.html",
 	)
@@ -50,8 +54,12 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 	idxOrPubKey := strings.Replace(vars["idxOrPubKey"], "0x", "", -1)
-	builderPubKey, err := hex.DecodeString(idxOrPubKey)
-	if err != nil || len(builderPubKey) != 48 {
+	pubkey, isPubKey := types.PubKey{}, false
+	if keyBytes, err := hex.DecodeString(idxOrPubKey); err == nil {
+		pubkey, isPubKey = types.PubKeyFromBytes(keyBytes)
+	}
+
+	if !isPubKey {
 		// search by index
 		idx, err := strconv.ParseUint(vars["idxOrPubKey"], 10, 64)
 		if err == nil {
@@ -68,12 +76,10 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		// search by pubkey - check cache first (more accurate), then fall back to DB
-		var pubkey phase0.BLSPubKey
-		copy(pubkey[:], builderPubKey)
 		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(pubkey); found {
 			// builder indexes can be reused (EIP-8282): only accept the cache hit if this pubkey
 			// still owns the index, otherwise fall through to the DB lookup by pubkey below.
-			if b := services.GlobalBeaconService.GetBuilderByIndex(builderIdx); b != nil && phase0.BLSPubKey(b.PublicKey) == pubkey {
+			if b := services.GlobalBeaconService.GetBuilderByIndex(builderIdx); b != nil && types.BuilderKey(b) == pubkey {
 				builderIndex = uint64(builderIdx)
 				builder = b
 			}
@@ -83,7 +89,7 @@ func BuilderDetail(w http.ResponseWriter, r *http.Request) {
 			// Fall back to DB by pubkey (primary key). This returns the exact builder identity for
 			// this pubkey even if it was superseded (its index reused by a later builder), so we must
 			// NOT reload by index here - that would return the current occupant instead of this one.
-			dbBuilder := db.GetBuilderByPubkey(r.Context(), builderPubKey)
+			dbBuilder := db.GetBuilderByPubkey(r.Context(), pubkey[:])
 			if dbBuilder != nil {
 				builderIndex = dbBuilder.BuilderIndex
 				superseded = dbBuilder.Superseded
@@ -130,7 +136,7 @@ func getBuilderPageData(builder *all.Builder, builderIndex uint64, superseded bo
 	pageData := &models.BuilderPageData{}
 	// Cache by pubkey, not index: a reused index can point to different builder identities and each
 	// must have its own cached page (the old index-only key mixed superseded and current builders).
-	pageCacheKey := fmt.Sprintf("builder:0x%x:%v", builder.PublicKey[:], tabView)
+	pageCacheKey := fmt.Sprintf("builder:0x%x:%v", types.BuilderKey(builder).Bytes(), tabView)
 	pageRes, pageErr := services.GlobalFrontendCache.ProcessCachedPage(pageCacheKey, true, pageData, func(pageCall *services.FrontendCacheProcessingPage) interface{} {
 		pageData, cacheTimeout := buildBuilderPageData(pageCall.CallCtx, builder, builderIndex, superseded, tabView)
 		pageCall.CacheTimeout = cacheTimeout
@@ -147,7 +153,7 @@ func getBuilderPageData(builder *all.Builder, builderIndex uint64, superseded bo
 }
 
 func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderIndex uint64, superseded bool, tabView string) (*models.BuilderPageData, time.Duration) {
-	logrus.Debugf("builder page called: index=%v pubkey=0x%x superseded=%v", builderIndex, builder.PublicKey[:], superseded)
+	logrus.Debugf("builder page called: index=%v pubkey=0x%x superseded=%v", builderIndex, types.BuilderKey(builder).Bytes(), superseded)
 
 	chainState := services.GlobalBeaconService.GetChainState()
 	specs := chainState.GetSpecs()
@@ -197,26 +203,28 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 	}
 
 	pageData := &models.BuilderPageData{
-		CurrentEpoch:     uint64(currentEpoch),
-		Index:            builderIndex,
-		PublicKey:        builder.PublicKey[:],
-		Balance:          uint64(builder.Balance),
-		ExecutionAddress: builder.ExecutionAddress[:],
-		Version:          builder.BuilderVersion,
-		State:            state,
-		IsSuperseded:     superseded,
-		TabView:          tabView,
-		GloasIsActive:    specs.GloasForkEpoch != nil && uint64(currentEpoch) >= *specs.GloasForkEpoch,
+		CurrentEpoch:        uint64(currentEpoch),
+		Index:               builderIndex,
+		PublicKey:           types.BuilderKey(builder).Bytes(),
+		Balance:             uint64(builder.Balance),
+		ExecutionAddress:    builder.ExecutionAddress[:],
+		Version:             builder.BuilderVersion,
+		State:               state,
+		IsSuperseded:        superseded,
+		TabView:             tabView,
+		GloasIsActive:       specs.GloasForkEpoch != nil && uint64(currentEpoch) >= *specs.GloasForkEpoch,
+		ShowPQRegistrations: specs.HezeForkEpoch != nil && *specs.HezeForkEpoch < math.MaxUint64,
 	}
 
-	if pqData, ok := services.GlobalBeaconService.GetBuilderPQRegistration(phase0.BLSPubKey(builder.PublicKey)); ok {
-		pageData.PQData = pqData[:]
+	if registration, ok := services.GlobalBeaconService.GetBuilderPQRegistration(phase0.BLSPubKey(builder.PublicKey)); ok {
+		pageData.PQData = registration.PQData[:]
+		pageData.PQSlot = uint64(registration.Slot)
 	}
 
 	// Index-keyed names and buildoor links belong to the current occupant of the index, so a
 	// superseded builder is only named by its pubkey.
 	if superseded {
-		pageData.Name = services.GlobalBeaconService.GetBuilderNameByPubkey(phase0.BLSPubKey(builder.PublicKey))
+		pageData.Name = services.GlobalBeaconService.GetBuilderNameByPubkey(types.BuilderKey(builder))
 	} else {
 		pageData.Name = services.GlobalBeaconService.GetBuilderName(builderIndex)
 		pageData.BuildoorURL = services.GlobalBeaconService.GetBuilderURL(builderIndex)
@@ -225,7 +233,7 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 	// Canonical URL segment: superseded builders no longer own their index (it was reused), so they
 	// must be addressed by pubkey; the current occupant is addressed by index.
 	if superseded {
-		pageData.RouteKey = fmt.Sprintf("0x%x", builder.PublicKey[:])
+		pageData.RouteKey = fmt.Sprintf("0x%x", types.BuilderKey(builder).Bytes())
 	} else {
 		pageData.RouteKey = fmt.Sprintf("%d", builderIndex)
 	}
@@ -262,7 +270,7 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 			zeroAmount := uint64(0)
 			if withdrawals, totalPendingTxs, totalReqs := services.GlobalBeaconService.GetWithdrawalRequestsByFilter(ctx, &services.CombinedWithdrawalRequestFilter{
 				Filter: &dbtypes.WithdrawalRequestFilter{
-					PublicKey: builder.PublicKey[:],
+					PublicKey: types.BuilderKey(builder).Bytes(),
 					MaxAmount: &zeroAmount,
 				},
 			}, 0, 1); totalPendingTxs+totalReqs > 0 && len(withdrawals) > 0 {
@@ -298,7 +306,52 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 	case "bids":
 		pageData.RecentBids = buildBuilderRecentBids(ctx, builderIndex, tenureMinSlot, tenureMaxSlot, chainState)
 	case "deposits":
-		pageData.RecentDeposits = buildBuilderRecentDeposits(ctx, builder.PublicKey[:], chainState)
+		pageData.RecentDeposits = buildBuilderRecentDeposits(ctx, types.BuilderKey(builder).Bytes(), chainState)
+	case "pqregistrations":
+		// scoped to the builder's tenure on its index
+		pqFilter := &dbtypes.PQRegistrationFilter{
+			Builder:      true,
+			OwnerIndex:   &builderIndex,
+			MinSlot:      tenureMinSlot,
+			WithOrphaned: 1,
+		}
+		pageData.PQRegistrationsMinSlot = tenureMinSlot
+		if tenureMaxSlot != nil {
+			pqFilter.MaxSlot = *tenureMaxSlot
+			pageData.PQRegistrationsMaxSlot = *tenureMaxSlot
+		}
+
+		dbRegistrations, totalRegistrations := services.GlobalBeaconService.GetPQRegistrationsByFilter(ctx, pqFilter, 0, 10)
+		if totalRegistrations > 10 {
+			pageData.AdditionalPQRegistrationCount = totalRegistrations - 10
+		}
+
+		for _, registration := range dbRegistrations {
+			request := registration.Request
+			registrationData := &models.PQRegistrationsPageDataRegistration{
+				SlotNumber:    request.SlotNumber,
+				SlotRoot:      request.SlotRoot,
+				Time:          chainState.SlotToTime(phase0.Slot(request.SlotNumber)),
+				Orphaned:      registration.RequestOrphaned,
+				SourceAddress: request.SourceAddress,
+				PublicKey:     request.PublicKey,
+				PQData:        request.PQData,
+				Result:        request.Result,
+				ResultMessage: getPQRegistrationResultMessage(request.Result, true),
+				IsApplied:     isPQRegistrationApplied(request.Result),
+				IsRejected:    isPQRegistrationRejected(request.Result),
+			}
+
+			if tx := registration.Transaction; tx != nil {
+				registrationData.HasTransaction = true
+				registrationData.TransactionHash = tx.TxHash
+				registrationData.TransactionOrphaned = registration.TransactionOrphaned
+				registrationData.TransactionDetails = buildPQRegistrationTxDetails(tx)
+			}
+
+			pageData.PQRegistrations = append(pageData.PQRegistrations, registrationData)
+		}
+		pageData.PQRegistrationCount = uint64(len(pageData.PQRegistrations))
 	case "withdrawals":
 		builderValidatorIndex := builderIndex | services.BuilderIndexFlag
 		withdrawalFilter := &dbtypes.WithdrawalFilter{
@@ -378,6 +431,11 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 		ensAddrs = append(ensAddrs, deposit.DepositorAddress)
 		if deposit.TransactionDetails != nil {
 			ensAddrs = appendEnsHexAddrs(ensAddrs, deposit.TransactionDetails.TxOrigin, deposit.TransactionDetails.TxTarget)
+		}
+	}
+	for _, registration := range pageData.PQRegistrations {
+		if registration.TransactionDetails != nil {
+			ensAddrs = appendEnsHexAddrs(ensAddrs, registration.TransactionDetails.TxOrigin, registration.TransactionDetails.TxTarget)
 		}
 	}
 	if pageData.ExitReasonTxDetails != nil {
