@@ -105,6 +105,8 @@ type BuilderPageData struct {
 	PQRegistrations               []*PQRegistrationsPageDataRegistration `json:"pq_registrations"`
 	PQRegistrationCount           uint64                                 `json:"pq_registration_count"`
 	AdditionalPQRegistrationCount uint64                                 `json:"additional_pq_registration_count"`
+	PQRegistrationsMinSlot        uint64                                 `json:"pq_registrations_min_slot"`
+	PQRegistrationsMaxSlot        uint64                                 `json:"pq_registrations_max_slot"`
 
 	EnsNameData
 }

@@ -134,7 +134,7 @@ func (bs *ChainService) GetValidatorLivenessCounts(lookbackEpochs phase0.Epoch) 
 	return counts
 }
 
-// attestingSetsSince returns the attesting sets of the epochs since startEpoch, nil unless all of them have one.
+// attestingSetsSince returns the attesting sets of the completed epochs since startEpoch, nil unless all of them have one.
 func (bs *ChainService) attestingSetsSince(startEpoch phase0.Epoch) []*beacon.EpochStatsValues {
 	chainState := bs.consensusPool.GetChainState()
 	if !chainState.GetSpecs().IsIzarActive(startEpoch) {
@@ -142,8 +142,13 @@ func (bs *ChainService) attestingSetsSince(startEpoch phase0.Epoch) []*beacon.Ep
 	}
 
 	currentEpoch := chainState.CurrentEpoch()
-	attestingSets := make([]*beacon.EpochStatsValues, 0, currentEpoch-startEpoch+1)
-	for epoch := startEpoch; epoch <= currentEpoch; epoch++ {
+	if startEpoch >= currentEpoch {
+		return nil
+	}
+
+	// duties of the current epoch are still open
+	attestingSets := make([]*beacon.EpochStatsValues, 0, currentEpoch-startEpoch)
+	for epoch := startEpoch; epoch < currentEpoch; epoch++ {
 		epochStats := bs.beaconIndexer.GetEpochStats(epoch, nil)
 		if epochStats == nil {
 			return nil

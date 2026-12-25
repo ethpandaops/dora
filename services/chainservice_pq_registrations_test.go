@@ -11,7 +11,10 @@ func TestPQRegistrationMatchesFilter(t *testing.T) {
 	consolidationData := make([]byte, 80)
 	consolidationData[40] = 0x80
 
+	target, otherIndex, zeroIndex := uint64(0), uint64(9), uint64(0)
+
 	registration := &dbtypes.PQRegistration{
+		TargetIndex:   &target,
 		SourceAddress: []byte{0xaa},
 		PublicKey:     []byte{0x80, 0x01},
 		OwnerIndex:    &owner,
@@ -38,6 +41,12 @@ func TestPQRegistrationMatchesFilter(t *testing.T) {
 		{"other public key", unowned, &dbtypes.PQRegistrationFilter{PublicKey: []byte{0x80, 0x01}}, false},
 		{"consolidation target", registration, &dbtypes.PQRegistrationFilter{PQData: consolidationData}, true},
 		{"other consolidation target", unowned, &dbtypes.PQRegistrationFilter{PQData: consolidationData}, false},
+		{"owner index", registration, &dbtypes.PQRegistrationFilter{OwnerIndex: &owner}, true},
+		{"other owner index", registration, &dbtypes.PQRegistrationFilter{OwnerIndex: &otherIndex}, false},
+		{"owner index zero without owner", unowned, &dbtypes.PQRegistrationFilter{OwnerIndex: &zeroIndex}, false},
+		{"target index zero", registration, &dbtypes.PQRegistrationFilter{TargetIndex: &zeroIndex}, true},
+		{"other target index", registration, &dbtypes.PQRegistrationFilter{TargetIndex: &otherIndex}, false},
+		{"target index without target", unowned, &dbtypes.PQRegistrationFilter{TargetIndex: &zeroIndex}, false},
 		{"result", registration, &dbtypes.PQRegistrationFilter{Results: []uint8{dbtypes.PQRegistrationResultRegistered}}, true},
 		{"other result", registration, &dbtypes.PQRegistrationFilter{Results: []uint8{dbtypes.PQRegistrationResultExited}}, false},
 	} {

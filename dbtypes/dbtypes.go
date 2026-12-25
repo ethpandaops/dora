@@ -492,6 +492,7 @@ type PQRegistration struct {
 	BlockNumber    uint64  `db:"block_number"`
 	Result         uint8   `db:"result"`
 	SweepThreshold uint16  `db:"sweep_threshold"`
+	TargetIndex    *uint64 `db:"target_index"`
 }
 
 // PQRegistrationTx is the execution-layer view of an EIP-8483 PQ registration
@@ -513,6 +514,7 @@ type PQRegistrationTx struct {
 	TxTarget       []byte  `db:"tx_target"`
 	DequeueBlock   uint64  `db:"dequeue_block"`
 	SweepThreshold uint16  `db:"sweep_threshold"`
+	TargetIndex    *uint64 `db:"target_index"`
 }
 
 const (

@@ -308,41 +308,48 @@ func buildBuilderPageData(ctx context.Context, builder *all.Builder, builderInde
 	case "deposits":
 		pageData.RecentDeposits = buildBuilderRecentDeposits(ctx, types.BuilderKey(builder).Bytes(), chainState)
 	case "pqregistrations":
-		if builderKey := types.BuilderKey(builder); !builderKey.IsXMSS() {
-			dbRegistrations, totalRegistrations := services.GlobalBeaconService.GetPQRegistrationsByFilter(ctx, &dbtypes.PQRegistrationFilter{
-				Builder:      true,
-				PublicKey:    builderKey.Bytes(),
-				WithOrphaned: 1,
-			}, 0, 10)
-			if totalRegistrations > 10 {
-				pageData.AdditionalPQRegistrationCount = totalRegistrations - 10
+		// scoped to the builder's tenure on its index
+		pqFilter := &dbtypes.PQRegistrationFilter{
+			Builder:      true,
+			OwnerIndex:   &builderIndex,
+			MinSlot:      tenureMinSlot,
+			WithOrphaned: 1,
+		}
+		pageData.PQRegistrationsMinSlot = tenureMinSlot
+		if tenureMaxSlot != nil {
+			pqFilter.MaxSlot = *tenureMaxSlot
+			pageData.PQRegistrationsMaxSlot = *tenureMaxSlot
+		}
+
+		dbRegistrations, totalRegistrations := services.GlobalBeaconService.GetPQRegistrationsByFilter(ctx, pqFilter, 0, 10)
+		if totalRegistrations > 10 {
+			pageData.AdditionalPQRegistrationCount = totalRegistrations - 10
+		}
+
+		for _, registration := range dbRegistrations {
+			request := registration.Request
+			registrationData := &models.PQRegistrationsPageDataRegistration{
+				SlotNumber:    request.SlotNumber,
+				SlotRoot:      request.SlotRoot,
+				Time:          chainState.SlotToTime(phase0.Slot(request.SlotNumber)),
+				Orphaned:      registration.RequestOrphaned,
+				SourceAddress: request.SourceAddress,
+				PublicKey:     request.PublicKey,
+				PQData:        request.PQData,
+				Result:        request.Result,
+				ResultMessage: getPQRegistrationResultMessage(request.Result, true),
+				IsApplied:     isPQRegistrationApplied(request.Result),
+				IsRejected:    isPQRegistrationRejected(request.Result),
 			}
 
-			for _, registration := range dbRegistrations {
-				request := registration.Request
-				registrationData := &models.PQRegistrationsPageDataRegistration{
-					SlotNumber:    request.SlotNumber,
-					SlotRoot:      request.SlotRoot,
-					Time:          chainState.SlotToTime(phase0.Slot(request.SlotNumber)),
-					Orphaned:      registration.RequestOrphaned,
-					SourceAddress: request.SourceAddress,
-					PublicKey:     request.PublicKey,
-					PQData:        request.PQData,
-					Result:        request.Result,
-					ResultMessage: getPQRegistrationResultMessage(request.Result, true),
-					IsApplied:     isPQRegistrationApplied(request.Result),
-					IsRejected:    isPQRegistrationRejected(request.Result),
-				}
-
-				if tx := registration.Transaction; tx != nil {
-					registrationData.HasTransaction = true
-					registrationData.TransactionHash = tx.TxHash
-					registrationData.TransactionOrphaned = registration.TransactionOrphaned
-					registrationData.TransactionDetails = buildPQRegistrationTxDetails(tx)
-				}
-
-				pageData.PQRegistrations = append(pageData.PQRegistrations, registrationData)
+			if tx := registration.Transaction; tx != nil {
+				registrationData.HasTransaction = true
+				registrationData.TransactionHash = tx.TxHash
+				registrationData.TransactionOrphaned = registration.TransactionOrphaned
+				registrationData.TransactionDetails = buildPQRegistrationTxDetails(tx)
 			}
+
+			pageData.PQRegistrations = append(pageData.PQRegistrations, registrationData)
 		}
 		pageData.PQRegistrationCount = uint64(len(pageData.PQRegistrations))
 	case "withdrawals":

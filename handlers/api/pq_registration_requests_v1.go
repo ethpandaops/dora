@@ -208,23 +208,20 @@ func APIPQRegistrationRequestsV1(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Build the PQ data of a consolidation registration to the target
+	// Filter consolidation registrations by target: a validator index, or the PQ data naming a public key
+	var targetIndex *uint64
 	var targetPQData []byte
 	if target != "" {
-		targetPubkey := utils.ParsePubKeyFilter(target)
 		if index, err := strconv.ParseUint(target, 10, 64); err == nil {
-			targetPubkey = nil
-			if validator := services.GlobalBeaconService.GetValidatorByIndex(phase0.ValidatorIndex(index), false); validator != nil {
-				targetPubkey = validator.Validator.PublicKey[:]
-			}
-		}
-
-		targetPQData = make([]byte, 80)
-		if len(targetPubkey) != 48 {
-			// no such target: match nothing
-			targetPQData[0] = 0xff
+			targetIndex = &index
 		} else {
-			copy(targetPQData[32:], targetPubkey)
+			targetPQData = make([]byte, 80)
+			if targetPubkey := utils.ParsePubKeyFilter(target); len(targetPubkey) == 48 {
+				copy(targetPQData[32:], targetPubkey)
+			} else {
+				// not a public key: match nothing
+				targetPQData[0] = 0xff
+			}
 		}
 	}
 
@@ -238,6 +235,7 @@ func APIPQRegistrationRequestsV1(w http.ResponseWriter, r *http.Request) {
 		MinIndex:      minIndex,
 		MaxIndex:      maxIndex,
 		OwnerName:     validatorName,
+		TargetIndex:   targetIndex,
 		PQData:        targetPQData,
 		Results:       results,
 		WithOrphaned:  withOrphaned,
@@ -284,9 +282,16 @@ func APIPQRegistrationRequestsV1(w http.ResponseWriter, r *http.Request) {
 				requestInfo.IsConsolidation = true
 				requestInfo.TargetPublicKey = fmt.Sprintf("0x%x", targetPubkey)
 
-				if targetIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(targetPubkey)); found {
-					requestInfo.TargetValidatorIndex = uint64(targetIndex)
-					requestInfo.TargetValidatorName = services.GlobalBeaconService.GetValidatorNameAt(uint64(targetIndex), phase0.Slot(request.SlotNumber))
+				targetValidator := request.TargetIndex
+				if targetValidator == nil {
+					if index, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(targetPubkey)); found {
+						resolved := uint64(index)
+						targetValidator = &resolved
+					}
+				}
+				if targetValidator != nil {
+					requestInfo.TargetValidatorIndex = *targetValidator
+					requestInfo.TargetValidatorName = services.GlobalBeaconService.GetValidatorNameAt(*targetValidator, phase0.Slot(request.SlotNumber))
 					requestInfo.TargetValidatorValid = true
 				}
 			} else {

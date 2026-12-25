@@ -9,10 +9,10 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-const pqRegistrationTxFields = "block_number, block_index, block_time, block_root, fork_id, builder, source_address, public_key, owner_index, pq_data, fee, tx_hash, tx_sender, tx_target, dequeue_block, sweep_threshold"
+const pqRegistrationTxFields = "block_number, block_index, block_time, block_root, fork_id, builder, source_address, public_key, owner_index, pq_data, fee, tx_hash, tx_sender, tx_target, dequeue_block, sweep_threshold, target_index"
 
 func InsertPQRegistrationTxs(ctx context.Context, tx *sqlx.Tx, registrationTxs []*dbtypes.PQRegistrationTx) error {
-	const fieldCount = 16
+	const fieldCount = 17
 
 	return insertChunks(registrationTxs, fieldCount, func(chunk []*dbtypes.PQRegistrationTx) error {
 		var sql strings.Builder
@@ -51,6 +51,7 @@ func InsertPQRegistrationTxs(ctx context.Context, tx *sqlx.Tx, registrationTxs [
 				registrationTx.TxTarget,
 				registrationTx.DequeueBlock,
 				registrationTx.SweepThreshold,
+				registrationTx.TargetIndex,
 			)
 		}
 		fmt.Fprint(&sql, EngineQuery(map[dbtypes.DBEngineType]string{
@@ -165,6 +166,14 @@ func GetPQRegistrationTxsFiltered(ctx context.Context, offset uint64, limit uint
 		args = append(args, filter.SourceAddress)
 		fmt.Fprintf(&sql, " %v source_address = $%v", filterOp, len(args))
 	}
+	if filter.OwnerIndex != nil {
+		args = append(args, *filter.OwnerIndex)
+		fmt.Fprintf(&sql, " %v owner_index = $%v", filterOp, len(args))
+	}
+	if filter.TargetIndex != nil {
+		args = append(args, *filter.TargetIndex)
+		fmt.Fprintf(&sql, " %v target_index = $%v", filterOp, len(args))
+	}
 	if len(filter.PQData) > 0 {
 		args = append(args, filter.PQData)
 		fmt.Fprintf(&sql, " %v pq_data = $%v", filterOp, len(args))
@@ -204,7 +213,8 @@ func GetPQRegistrationTxsFiltered(ctx context.Context, offset uint64, limit uint
 		null AS tx_sender,
 		null AS tx_target,
 		0 AS dequeue_block,
-		0 AS sweep_threshold
+		0 AS sweep_threshold,
+		0 AS target_index
 	FROM cte
 	UNION ALL SELECT * FROM (
 	SELECT * FROM cte

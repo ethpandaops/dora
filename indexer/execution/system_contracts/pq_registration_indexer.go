@@ -169,9 +169,18 @@ func (pi *PQRegistrationIndexer) buildRequestTx(log *types.Log, tx *txtypes.Tran
 			ownerIndex := uint64(index)
 			requestTx.OwnerIndex = &ownerIndex
 		}
-	} else if index, found := beaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(requestTx.PublicKey)); found {
-		ownerIndex := uint64(index)
-		requestTx.OwnerIndex = &ownerIndex
+	} else {
+		if index, found := beaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(requestTx.PublicKey)); found {
+			ownerIndex := uint64(index)
+			requestTx.OwnerIndex = &ownerIndex
+		}
+		// a consolidation registration names its target by public key
+		if [32]byte(requestTx.PQData[:32]) == [32]byte{} {
+			if index, found := beaconIndexer.GetValidatorIndexByPubkey(dtypes.PubKey(requestTx.PQData[32:])); found {
+				targetIndex := uint64(index)
+				requestTx.TargetIndex = &targetIndex
+			}
+		}
 	}
 
 	txTo := txRecipient(tx, log)

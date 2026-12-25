@@ -95,7 +95,7 @@
               <tr>
                 <td colspan="7" class="text-center">
                   {{ if gt .AdditionalPQRegistrationCount 0 }}
-                    <a class="text-white" href="/validators/pq_registrations?f&{{ if .IsIzar }}f.mini={{ .Index }}&f.maxi={{ .Index }}{{ else }}f.pubkey=0x{{ formatPubKey .PublicKey }}{{ end }}">View {{ .AdditionalPQRegistrationCount }} more PQ registrations</a>
+                    <a class="text-white" href="/validators/pq_registrations?f&f.owner={{ .Index }}">View {{ .AdditionalPQRegistrationCount }} more PQ registrations</a>
                   {{ end }}
                 </td>
               </tr>

@@ -14,13 +14,14 @@ func TestPQRegistrationsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 
 	ownerIndex := uint64(4204)
+	zeroIndex := uint64(0)
 	fee := uint64(500000000000000)
 	txHash := append([]byte{0xaa}, make([]byte, 31)...)
 	sourceAddress := append([]byte{0x11}, make([]byte, 19)...)
 
 	registrations := []*dbtypes.PQRegistration{
 		{SlotNumber: 10, SlotRoot: make([]byte, 32), SlotIndex: 0, SourceAddress: sourceAddress, PublicKey: make([]byte, 48), OwnerIndex: &ownerIndex, PQData: make([]byte, 80), BlockNumber: 9, Result: dbtypes.PQRegistrationResultRegistered},
-		{SlotNumber: 10, SlotRoot: make([]byte, 32), SlotIndex: 1, SourceAddress: make([]byte, 20), PublicKey: make([]byte, 48), PQData: make([]byte, 80), BlockNumber: 9, Result: dbtypes.PQRegistrationResultExited},
+		{SlotNumber: 10, SlotRoot: make([]byte, 32), SlotIndex: 1, SourceAddress: make([]byte, 20), PublicKey: make([]byte, 48), OwnerIndex: &zeroIndex, TargetIndex: &ownerIndex, PQData: make([]byte, 80), BlockNumber: 9, Result: dbtypes.PQRegistrationResultExited, SweepThreshold: 2048},
 		{SlotNumber: 10, SlotRoot: make([]byte, 32), SlotIndex: 0, Builder: true, SourceAddress: make([]byte, 20), PublicKey: make([]byte, 48), PQData: make([]byte, 40), BlockNumber: 9, Result: dbtypes.PQRegistrationResultRegistered},
 	}
 	registrationTxs := []*dbtypes.PQRegistrationTx{
@@ -53,6 +54,16 @@ func TestPQRegistrationsRoundTrip(t *testing.T) {
 	})
 	if total != 1 || len(rows) != 1 || string(rows[0].TxHash) != string(txHash) {
 		t.Fatalf("filtered validator registrations: got %d/%d rows, want the matched registration", len(rows), total)
+	}
+
+	rows, total, _ = GetPQRegistrationsFiltered(ctx, 0, 10, []uint64{0}, &dbtypes.PQRegistrationFilter{OwnerIndex: &zeroIndex, WithOrphaned: 1})
+	if total != 1 || len(rows) != 1 || rows[0].SlotIndex != 1 || rows[0].SweepThreshold != 2048 {
+		t.Fatalf("registrations of owner 0: got %d/%d rows, want the second registration", len(rows), total)
+	}
+
+	rows, total, _ = GetPQRegistrationsFiltered(ctx, 0, 10, []uint64{0}, &dbtypes.PQRegistrationFilter{TargetIndex: &ownerIndex, WithOrphaned: 1})
+	if total != 1 || len(rows) != 1 || rows[0].TargetIndex == nil || *rows[0].TargetIndex != ownerIndex {
+		t.Fatalf("registrations by target: got %d/%d rows, want the consolidation", len(rows), total)
 	}
 
 	rows, total, _ = GetPQRegistrationsFiltered(ctx, 0, 10, []uint64{0}, &dbtypes.PQRegistrationFilter{Builder: true, WithOrphaned: 1})

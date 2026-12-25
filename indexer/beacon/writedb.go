@@ -1267,6 +1267,13 @@ func (dbw *dbWriter) buildDbPQRegistrations(block *Block, orphaned bool, overrid
 			ownerIdx := uint64(validatorIdx)
 			dbRegistration.OwnerIndex = &ownerIdx
 		}
+		// a consolidation registration names its target by public key
+		if [32]byte(registration.PQData[:32]) == [32]byte{} {
+			if targetIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(registration.PQData[32:])); found {
+				targetIndex := uint64(targetIdx)
+				dbRegistration.TargetIndex = &targetIndex
+			}
+		}
 		if len(blockResults) > 3 && idx < len(blockResults[3]) {
 			dbRegistration.Result = blockResults[3][idx]
 		}
