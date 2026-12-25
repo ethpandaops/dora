@@ -45,6 +45,10 @@ type ValidatorPageData struct {
 	IsIzar                   bool                                  `json:"is_izar"`
 	MaxEffectiveBalance      uint64                                `json:"max_effective_balance"`
 	PQRegistration           *ValidatorPagePQRegistration          `json:"pq_registration,omitempty" ssz-type:"optional"`
+	ShowAttestingRole        bool                                  `json:"show_attesting_role"`
+	AttestingRole            string                                `json:"attesting_role"`
+	AttestingRoleEpoch       uint64                                `json:"attesting_role_epoch"`
+	AttestingCoreRank        uint64                                `json:"attesting_core_rank"`
 	ExitReason               string                                `json:"exit_reason"`
 	ExitReasonSlot           uint64                                `json:"exit_reason_slot"`
 	ExitReasonSlashing       bool                                  `json:"exit_reason_slashing"`

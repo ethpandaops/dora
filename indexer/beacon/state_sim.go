@@ -65,6 +65,9 @@ type stateSimulatorState struct {
 	// within the replayed epoch only exist here, and they turn every later deposit for the same
 	// pubkey into a top-up.
 	registeredBuilders map[types.PubKey]bool
+
+	pqRegistry            *simPQRegistry
+	pqRegistryUnavailable bool
 }
 
 func newStateSimulator(indexer *Indexer, epochStats *EpochStats) *stateSimulator {
@@ -910,7 +913,8 @@ func (sim *stateSimulator) applyBlock(block *Block, applyPayload bool) [][]uint8
 
 // applyExecutionRequests simulates the execution requests of a block and returns the
 // per-request results ([0] = withdrawal requests, [1] = consolidation requests,
-// [2] = builder deposit requests). When process is false the requests are not applied to the
+// [2] = builder deposit requests, [3] = validator PQ registration requests,
+// [4] = builder PQ registration requests). When process is false the requests are not applied to the
 // simulated state (their results stay unknown), but the result slices are still sized so
 // callers can index them per request.
 func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequests, process bool) [][]uint8 {
@@ -918,10 +922,12 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 		return nil
 	}
 
-	results := make([][]uint8, 3)
+	results := make([][]uint8, 5)
 	results[0] = make([]uint8, len(requests.Withdrawals))
 	results[1] = make([]uint8, len(requests.Consolidations))
 	results[2] = make([]uint8, len(requests.BuilderDeposits))
+	results[3] = make([]uint8, len(requests.ValidatorPQRegistrations))
+	results[4] = make([]uint8, len(requests.BuilderPQRegistrations))
 
 	if !process {
 		return results
@@ -936,6 +942,16 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 	}
 
 	sim.applyBuilderDeposits(requests.BuilderDeposits, results[2])
+
+	if !sim.indexer.consensusPool.GetChainState().GetSpecs().IsIzarActive(sim.epochStats.epoch) {
+		for i, registration := range requests.ValidatorPQRegistrations {
+			results[3][i] = sim.applyValidatorPQRegistration(registration)
+		}
+
+		for i, registration := range requests.BuilderPQRegistrations {
+			results[4][i] = sim.applyBuilderPQRegistration(registration)
+		}
+	}
 
 	return results
 }

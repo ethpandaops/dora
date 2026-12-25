@@ -18,6 +18,7 @@ func TestExecutionRequestTxTablesAreComplete(t *testing.T) {
 		"builder_exit_request_txs",
 		"withdrawal_request_txs",
 		"consolidation_request_txs",
+		"pq_registration_txs",
 	}, executionRequestTxTables)
 
 	for _, table := range executionRequestTxTables {

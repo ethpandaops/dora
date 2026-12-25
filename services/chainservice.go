@@ -48,6 +48,8 @@ type ChainService struct {
 	withdrawalIndexer     *syscontracts.WithdrawalIndexer
 	builderDepositIndexer *syscontracts.BuilderDepositIndexer
 	builderExitIndexer    *syscontracts.BuilderExitIndexer
+	validatorPQRegIndexer *syscontracts.PQRegistrationIndexer
+	builderPQRegIndexer   *syscontracts.PQRegistrationIndexer
 	mevRelayIndexer       *mevrelay.MevIndexer
 	snooperManager        *snooper.SnooperManager
 	txIndexer             *txindexer.TxIndexer
@@ -405,6 +407,8 @@ func (cs *ChainService) StartService() error {
 	cs.withdrawalIndexer = syscontracts.NewWithdrawalIndexer(executionIndexerCtx)
 	cs.builderDepositIndexer = syscontracts.NewBuilderDepositIndexer(executionIndexerCtx)
 	cs.builderExitIndexer = syscontracts.NewBuilderExitIndexer(executionIndexerCtx)
+	cs.validatorPQRegIndexer = syscontracts.NewValidatorPQRegistrationIndexer(executionIndexerCtx)
+	cs.builderPQRegIndexer = syscontracts.NewBuilderPQRegistrationIndexer(executionIndexerCtx)
 
 	// start EL transaction indexer if enabled
 	if utils.Config.ExecutionIndexer.Enabled {
@@ -481,6 +485,13 @@ func (bs *ChainService) GetBuilderDepositIndexer() *syscontracts.BuilderDepositI
 
 func (bs *ChainService) GetBuilderExitIndexer() *syscontracts.BuilderExitIndexer {
 	return bs.builderExitIndexer
+}
+
+func (bs *ChainService) GetPQRegistrationIndexer(builder bool) *syscontracts.PQRegistrationIndexer {
+	if builder {
+		return bs.builderPQRegIndexer
+	}
+	return bs.validatorPQRegIndexer
 }
 
 func (bs *ChainService) GetSnooperManager() *snooper.SnooperManager {
