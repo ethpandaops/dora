@@ -243,9 +243,9 @@ func ExtractFrameTxDataChunks(frameTx *txtypes.FrameTx) (chunks [][]byte, frameD
 			continue
 		}
 		chunks = append(chunks, f.Data)
-		// A PROOF frame's proof is the witness; its claim (key || msg) is frame data.
+		// A PROOF frame's proof is the witness; its claim is frame data.
 		if _, _, proof, ok := f.ProofClaim(); ok {
-			frameDataBytes += txtypes.ProofClaimLength
+			frameDataBytes += uint64(len(f.Data) - len(proof))
 			witnessBytes += uint64(len(proof))
 			continue
 		}

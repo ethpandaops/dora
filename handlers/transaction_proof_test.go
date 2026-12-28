@@ -14,9 +14,9 @@ import (
 	"github.com/holiman/uint256"
 )
 
-// buildProofTestTx constructs a hegota-devnet-0 (EIP-8141@d44d2fd4) 7-field frame
-// transaction: the sender's secp256k1 proof over the signature hash, a P256 proof over an
-// explicit message, then a VERIFY and a SENDER frame.
+// buildProofTestTx constructs a hegota-devnet-1 7-field frame transaction: the sender's
+// secp256k1 proof over the signature hash, a paymaster's secp256k1 proof over an explicit
+// message, then a VERIFY and a SENDER frame.
 func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
 	t.Helper()
 
@@ -24,13 +24,13 @@ func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
 	paymaster := common.HexToAddress("0xa73f4844aa04f08e6b016fb629647911b9f017a8")
 	target := common.HexToAddress("0x0000000000000000000000000000000000001234")
 
-	p256Frame, err := txtypes.ProtocolProofFrame(
-		txtypes.P256Verifier,
-		common.BytesToHash(paymaster.Bytes()),
-		common.HexToHash("0xabcd"),
+	payerFrame, err := txtypes.ProtocolProofFrame(
+		txtypes.Secp256k1Verifier,
+		common.BytesToHash(paymaster.Bytes()).Bytes(),
+		common.HexToHash("0xabcd").Bytes(),
 	)
 	if err != nil {
-		t.Fatalf("p256 proof frame: %v", err)
+		t.Fatalf("paymaster proof frame: %v", err)
 	}
 
 	ftx := &txtypes.FrameTx{
@@ -40,7 +40,7 @@ func buildProofTestTx(t *testing.T, nonceKeys []*uint256.Int) []byte {
 		Sender:    sender,
 		Frames: []*txtypes.Frame{
 			txtypes.Secp256k1ProofFrame(sender),
-			p256Frame,
+			payerFrame,
 			{
 				Mode:   txtypes.FrameModeVerify,
 				Flags:  txtypes.ApproveExecutionAndPayment,
@@ -93,9 +93,9 @@ func TestProofFramesAreDecoded(t *testing.T) {
 		t.Fatalf("got %d frames", len(pageData.Frames))
 	}
 
-	sender, p256 := pageData.Frames[0], pageData.Frames[1]
+	sender, payer := pageData.Frames[0], pageData.Frames[1]
 
-	for _, frame := range []*models.TransactionPageDataFrame{sender, p256} {
+	for _, frame := range []*models.TransactionPageDataFrame{sender, payer} {
 		if !frame.IsProof || frame.Mode != 3 || frame.ModeName != "Proof" || frame.Species != "Proof" {
 			t.Fatalf("frame %d: proof=%v mode=%d modeName=%q species=%q", frame.Index, frame.IsProof, frame.Mode, frame.ModeName, frame.Species)
 		}
@@ -111,9 +111,10 @@ func TestProofFramesAreDecoded(t *testing.T) {
 		t.Fatalf("sender proof frame: %+v", sender)
 	}
 
-	if p256.ProofVerifierName != "P256" || p256.ProofMsgIsSigHash ||
-		p256.ProofLen != txtypes.P256ProofLength {
-		t.Fatalf("P256 proof frame: %+v", p256)
+	if payer.ProofVerifierName != "SECP256K1" || payer.ProofMsgIsSigHash ||
+		payer.ProofLen != txtypes.Secp256k1ProofLength ||
+		!bytes.Equal(payer.ProofMsg, common.HexToHash("0xabcd").Bytes()) {
+		t.Fatalf("paymaster proof frame: %+v", payer)
 	}
 
 	// The proof frames lead the self-relayed shape without being part of it.

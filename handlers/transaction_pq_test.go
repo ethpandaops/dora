@@ -66,7 +66,7 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 		NonceSeq: 0,
 		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
 		Frames: []*txtypes.Frame{
-			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000),
+			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01").Bytes(), make([]byte, 32), pqSig, 1_000),
 			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
 			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
 		},
@@ -85,8 +85,8 @@ func TestApplyCalldataCostsNonFrameAndFrame(t *testing.T) {
 	}
 	applyFrameCalldataCosts(framePage, ftx)
 
-	if framePage.CalldataTotalBytes != 628 {
-		t.Fatalf("frame CalldataTotalBytes = %d, want 628", framePage.CalldataTotalBytes)
+	if framePage.CalldataTotalBytes != 630 {
+		t.Fatalf("frame CalldataTotalBytes = %d, want 630", framePage.CalldataTotalBytes)
 	}
 	if framePage.CalldataAmsterdamFloor != wantFloor || framePage.CalldataFloorGas != wantFloor {
 		t.Fatalf("frame floor = (%d, %d), want %d", framePage.CalldataAmsterdamFloor, framePage.CalldataFloorGas, wantFloor)
@@ -118,7 +118,7 @@ func TestFinalizeTransactionPageEvaluatesFloorAfterBlockdbReceiptOrder(t *testin
 		NonceSeq: 1,
 		Sender:   common.HexToAddress("0x5555555555555555555555555555555555555555"),
 		Frames: []*txtypes.Frame{
-			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01"), common.Hash{}, pqSig, 1_000),
+			txtypes.ProofFrame(common.HexToAddress("0x6666666666666666666666666666666666666666"), common.HexToHash("0x01").Bytes(), make([]byte, 32), pqSig, 1_000),
 			{Mode: txtypes.FrameModeVerify, Flags: txtypes.ApproveExecutionAndPayment, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: make([]byte, 64)},
 			{Mode: txtypes.FrameModeSender, Limits: txtypes.FrameLimits{Execution: 100_000}, Value: uint256.NewInt(0), Data: nil},
 		},
