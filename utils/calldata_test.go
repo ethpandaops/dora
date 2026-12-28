@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -36,5 +37,132 @@ func TestShouldSkipSignatureLookupPQSystemContracts(t *testing.T) {
 	// Regular contract addresses must not skip signature lookup.
 	if skip, _ := ShouldSkipSignatureLookup(normalAddr.Bytes(), false, sysContracts); skip {
 		t.Fatalf("normal contract should not skip signature lookup")
+	}
+}
+
+func TestDecodePQRegistrationInput(t *testing.T) {
+	pubkey := bytes.Repeat([]byte{0xaa}, 48)
+	pqPubkey := bytes.Repeat([]byte{0xbb}, 40)
+	vrfRoot := bytes.Repeat([]byte{0xcc}, 40)
+	target := bytes.Repeat([]byte{0xdd}, 48)
+	signature := bytes.Repeat([]byte{0xee}, 2264)
+
+	pubkeyHex := "0x" + string(bytes.Repeat([]byte("aa"), 48))
+	pqPubkeyHex := "0x" + string(bytes.Repeat([]byte("bb"), 40))
+	vrfRootHex := "0x" + string(bytes.Repeat([]byte("cc"), 40))
+	targetHex := "0x" + string(bytes.Repeat([]byte("dd"), 48))
+
+	concat := func(parts ...[]byte) []byte {
+		return bytes.Join(parts, nil)
+	}
+
+	tests := []struct {
+		name    string
+		builder bool
+		input   []byte
+		want    []DecodedCalldataParam
+	}{
+		{
+			name:  "validator registration with sweep threshold",
+			input: concat(pubkey, pqPubkey, vrfRoot, []byte{0x00, 0x08}, signature),
+			want: []DecodedCalldataParam{
+				{Name: "request_kind", Type: "string", Value: "Validator PQ registration"},
+				{Name: "validator_pubkey", Type: "bytes48", Value: pubkeyHex},
+				{Name: "pq_pubkey", Type: "bytes40", Value: pqPubkeyHex},
+				{Name: "vrf_root", Type: "bytes40", Value: vrfRootHex},
+				{Name: "sweep_threshold", Type: "uint16", Value: "2048 ETH"},
+				{Name: "signature_size", Type: "uint", Value: "2264 bytes"},
+			},
+		},
+		{
+			name:  "validator registration without sweep threshold",
+			input: concat(pubkey, pqPubkey, vrfRoot, []byte{0x00, 0x00}, signature),
+			want: []DecodedCalldataParam{
+				{Name: "request_kind", Type: "string", Value: "Validator PQ registration"},
+				{Name: "validator_pubkey", Type: "bytes48", Value: pubkeyHex},
+				{Name: "pq_pubkey", Type: "bytes40", Value: pqPubkeyHex},
+				{Name: "vrf_root", Type: "bytes40", Value: vrfRootHex},
+				{Name: "signature_size", Type: "uint", Value: "2264 bytes"},
+			},
+		},
+		{
+			name:  "validator consolidation registration",
+			input: concat(pubkey, make([]byte, 32), target),
+			want: []DecodedCalldataParam{
+				{Name: "request_kind", Type: "string", Value: "PQ consolidation registration"},
+				{Name: "validator_pubkey", Type: "bytes48", Value: pubkeyHex},
+				{Name: "target_pubkey", Type: "bytes48", Value: targetHex},
+			},
+		},
+		{
+			name:  "validator consolidation registration with non-zero prefix",
+			input: concat(pubkey, bytes.Repeat([]byte{0x01}, 32), target),
+		},
+		{
+			name:  "validator registration too short",
+			input: concat(pubkey, pqPubkey, vrfRoot, []byte{0x00, 0x08}, signature[:2263]),
+		},
+		{
+			name:  "validator registration too long",
+			input: concat(pubkey, pqPubkey, vrfRoot, []byte{0x00, 0x08}, signature, []byte{0x00}),
+		},
+		{
+			name:  "validator contract with builder length",
+			input: concat(pubkey, pqPubkey, signature),
+		},
+		{
+			name: "validator fee getter",
+		},
+		{
+			name:    "builder registration",
+			builder: true,
+			input:   concat(pubkey, pqPubkey, signature),
+			want: []DecodedCalldataParam{
+				{Name: "request_kind", Type: "string", Value: "Builder PQ registration"},
+				{Name: "builder_pubkey", Type: "bytes48", Value: pubkeyHex},
+				{Name: "pq_pubkey", Type: "bytes40", Value: pqPubkeyHex},
+				{Name: "signature_size", Type: "uint", Value: "2264 bytes"},
+			},
+		},
+		{
+			name:    "builder registration too short",
+			builder: true,
+			input:   concat(pubkey, pqPubkey, signature[:2263]),
+		},
+		{
+			name:    "builder contract with validator length",
+			builder: true,
+			input:   concat(pubkey, pqPubkey, vrfRoot, []byte{0x00, 0x08}, signature),
+		},
+		{
+			name:    "builder contract with consolidation length",
+			builder: true,
+			input:   concat(pubkey, make([]byte, 32), target),
+		},
+		{
+			name:    "builder fee getter",
+			builder: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []*DecodedCalldataParam
+			if tt.builder {
+				got = DecodeBuilderPQRegistrationInput(tt.input)
+			} else {
+				got = DecodeValidatorPQRegistrationInput(tt.input)
+			}
+
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %d params, want %d", len(got), len(tt.want))
+			}
+
+			for i, want := range tt.want {
+				if *got[i] != want {
+					t.Errorf("param %d: got %+v, want %+v", i, *got[i], want)
+				}
+			}
+		})
 	}
 }

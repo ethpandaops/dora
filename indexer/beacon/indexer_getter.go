@@ -8,6 +8,9 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
+	"github.com/ethpandaops/dora/types"
+
 	btypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/db"
@@ -18,6 +21,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
@@ -387,7 +391,7 @@ func (indexer *Indexer) GetActivationExitQueueLengths(epoch phase0.Epoch, overri
 // Validators projected from the pending_deposits queue resolve too, from a separate
 // in-memory map: their index is an estimate that changes as the queue drains, so it must
 // never be written to the persistent pubkey cache.
-func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	if index, found := indexer.pubkeyCache.Get(pubkey); found {
 		return index, true
 	}
@@ -395,9 +399,60 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phas
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
 }
 
+// DepositPubkey returns the key a deposit processed in the given epoch is for: from Izar on a
+// legacy BLS key maps to an XMSS key derived from it and the withdrawal credentials.
+func (indexer *Indexer) DepositPubkey(epoch phase0.Epoch, pubkey types.PubKey, withdrawalCredentials []byte) types.PubKey {
+	if pubkey.IsXMSS() {
+		return pubkey
+	}
+
+	if specs := indexer.consensusPool.GetChainState().GetSpecs(); specs == nil || !specs.IsIzarActive(epoch) {
+		return pubkey
+	}
+
+	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey), withdrawalCredentials))
+}
+
+// DepositPubkeys returns the keys a deposit naming pubkey can be for, in the order they apply.
+// On an Izar chain a legacy BLS key names the validator or builder that held it before the
+// fork, by that key or by the XMSS key the fork derived from it, and otherwise the key bound
+// to the withdrawal credentials.
+func (indexer *Indexer) DepositPubkeys(pubkey types.PubKey, withdrawalCredentials []byte) []types.PubKey {
+	depositPubkey := indexer.DepositPubkey(indexer.consensusPool.GetChainState().CurrentEpoch(), pubkey, withdrawalCredentials)
+	if depositPubkey == pubkey {
+		return []types.PubKey{pubkey}
+	}
+
+	legacyPubkey := types.PubKey(statetransition.ComputeLegacyXMSSPubkey(phase0.BLSPubKey(pubkey)).DepositPubKey())
+
+	return []types.PubKey{pubkey, legacyPubkey, depositPubkey}
+}
+
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
+func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	for _, key := range indexer.DepositPubkeys(pubkey, withdrawalCredentials) {
+		if index, found := indexer.GetValidatorIndexByPubkey(key); found {
+			return index, true
+		}
+	}
+
+	return 0, false
+}
+
+// GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
+func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (gloas.BuilderIndex, bool) {
+	for _, key := range indexer.DepositPubkeys(pubkey, withdrawalCredentials) {
+		if index, found := indexer.GetBuilderIndexByPubkey(key); found {
+			return index, true
+		}
+	}
+
+	return 0, false
+}
+
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
 // Builders have a dedicated pubkey cache, separate from validators.
-func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey phase0.BLSPubKey) (gloas.BuilderIndex, bool) {
+func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
 	idx, found := indexer.builderPubkeyCache.Get(pubkey)
 	return gloas.BuilderIndex(idx), found
 }
@@ -484,22 +539,21 @@ func (indexer *Indexer) GetRecentValidatorBalances(overrideForkId *ForkKey) []ph
 	return state.validatorBalances
 }
 
-// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
-// for a validator from the most recent loaded epoch state, if present.
-func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) ([72]byte, bool) {
+// GetValidatorPQRegistration returns the PQ registration (EIP-8483) of a validator
+// from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex, overrideForkId *ForkKey) (heze.ValidatorPQRegistration, bool) {
 	state := indexer.getRecentEpochState(overrideForkId)
 	if state == nil || len(state.validatorPQRegistrations) == 0 {
-		return [72]byte{}, false
+		return heze.ValidatorPQRegistration{}, false
 	}
 
-	pqData, ok := state.validatorPQRegistrations[validatorIndex]
-	return pqData, ok
+	registration, ok := state.validatorPQRegistrations[validatorIndex]
+	return registration, ok
 }
 
-// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
-// for a batch of validator indices from the most recent loaded epoch state,
-// resolving the epoch state once.
-func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex][72]byte {
+// GetValidatorPQRegistrations returns the PQ registrations (EIP-8483) of a batch of
+// validator indices from the most recent loaded epoch state, resolving the epoch state once.
+func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex, overrideForkId *ForkKey) map[phase0.ValidatorIndex]heze.ValidatorPQRegistration {
 	if len(indices) == 0 {
 		return nil
 	}
@@ -509,26 +563,37 @@ func (indexer *Indexer) GetValidatorPQRegistrations(indices []phase0.ValidatorIn
 		return nil
 	}
 
-	result := make(map[phase0.ValidatorIndex][72]byte)
+	result := make(map[phase0.ValidatorIndex]heze.ValidatorPQRegistration, len(indices))
 	for _, idx := range indices {
-		if pqData, ok := state.validatorPQRegistrations[idx]; ok {
-			result[idx] = pqData
+		if registration, ok := state.validatorPQRegistrations[idx]; ok {
+			result[idx] = registration
 		}
 	}
 
 	return result
 }
 
-// GetBuilderPQRegistration returns the registered 36-byte PQ data (EIP-8483)
-// for a builder pubkey from the most recent loaded epoch state, if present.
-func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) ([36]byte, bool) {
+// GetBuilderPQRegistration returns the PQ registration (EIP-8483) of a builder pubkey
+// from the most recent loaded epoch state, if present.
+func (indexer *Indexer) GetBuilderPQRegistration(builderPubkey phase0.BLSPubKey, overrideForkId *ForkKey) (heze.BuilderPQRegistration, bool) {
 	state := indexer.getRecentEpochState(overrideForkId)
 	if state == nil || len(state.builderPQRegistrations) == 0 {
-		return [36]byte{}, false
+		return heze.BuilderPQRegistration{}, false
 	}
 
-	pqData, ok := state.builderPQRegistrations[builderPubkey]
-	return pqData, ok
+	registration, ok := state.builderPQRegistrations[builderPubkey]
+	return registration, ok
+}
+
+// GetPQRegistrationCounts returns the number of validator and builder PQ registrations (EIP-8483)
+// in the most recent loaded epoch state.
+func (indexer *Indexer) GetPQRegistrationCounts(overrideForkId *ForkKey) (uint64, uint64) {
+	state := indexer.getRecentEpochState(overrideForkId)
+	if state == nil {
+		return 0, 0
+	}
+
+	return uint64(len(state.validatorPQRegistrations)), uint64(len(state.builderPQRegistrations))
 }
 
 // GetFullValidatorByIndex returns the full validator set entry for a given validator index, including balances and validator status.
@@ -787,6 +852,8 @@ func (indexer *Indexer) GetRecentBuilderBalances(overrideForkId *ForkKey) []phas
 // applyBuilderBalanceChanges extracts withdrawals and deposit requests from a
 // cached block body and applies the corresponding builder balance changes.
 func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phase0.Gwei, isEip7732 bool) {
+	epoch := indexer.consensusPool.GetChainState().EpochOfSlot(block.Slot)
+
 	// Apply withdrawals (decrease builder balances).
 	if isEip7732 {
 		payload := block.GetExecutionPayload(indexer.ctx)
@@ -808,7 +875,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(epoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

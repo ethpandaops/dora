@@ -46,6 +46,15 @@ func FormatETHAddCommasFromGwei(gwei uint64) template.HTML {
 	return FormatAddCommas(uint64(float64(gwei) / math.Pow10(9)))
 }
 
+// FormatEthWholeFromGwei formats a gwei amount as whole ETH with thousands separators, and with four decimals when it is not a whole number of ETH.
+func FormatEthWholeFromGwei(gwei uint64) template.HTML {
+	if gwei%1_000_000_000 != 0 {
+		return template.HTML(FormatETHFromGwei(gwei))
+	}
+
+	return FormatAddCommas(gwei/1_000_000_000) + " ETH"
+}
+
 func FormatFloat(num float64, precision int) string {
 	p := message.NewPrinter(language.English)
 	f := fmt.Sprintf("%%.%vf", precision)
@@ -607,6 +616,26 @@ func FormatEthTransactionLink(hash []byte, width uint64) template.HTML {
 	}
 
 	return template.HTML(fmt.Sprintf(`<span data-bs-toggle="tooltip" title="%s">%s</span>`, txhash, caption))
+}
+
+// ParsePubKeyFilter decodes a hex public key filter. A complete 40-byte XMSS key is
+// returned in the 48-byte form keys are stored in.
+func ParsePubKeyFilter(value string) []byte {
+	keyBytes := common.FromHex(value)
+	if key, ok := types.PubKeyFromBytes(keyBytes); ok {
+		return key.Bytes()
+	}
+
+	return keyBytes
+}
+
+// FormatPubKey returns a public key as hex in its own length: 40 bytes for XMSS, 48 for BLS.
+func FormatPubKey(pubkey []byte) string {
+	if key, ok := types.PubKeyFromBytes(pubkey); ok {
+		return fmt.Sprintf("%x", key.Native())
+	}
+
+	return fmt.Sprintf("%x", pubkey)
 }
 
 func FormatEthAddress(address []byte) template.HTML {

@@ -5,10 +5,14 @@ import (
 	"math"
 	"slices"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
 	"github.com/ethpandaops/dora/utils"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
@@ -60,7 +64,10 @@ type stateSimulatorState struct {
 	// replay. The builder set the replay starts from is read from the cache, but builders added
 	// within the replayed epoch only exist here, and they turn every later deposit for the same
 	// pubkey into a top-up.
-	registeredBuilders map[phase0.BLSPubKey]bool
+	registeredBuilders map[types.PubKey]bool
+
+	pqRegistry            *simPQRegistry
+	pqRegistryUnavailable bool
 }
 
 func newStateSimulator(indexer *Indexer, epochStats *EpochStats) *stateSimulator {
@@ -554,17 +561,8 @@ func (sim *stateSimulator) getValidator(index phase0.ValidatorIndex) *all.Valida
 	var validator *all.Validator
 
 	if sim.validatorSet != nil && len(sim.validatorSet) > int(index) {
-		valdata := sim.validatorSet[index]
-		validator = &all.Validator{
-			PublicKey:                  valdata.PublicKey,
-			WithdrawalCredentials:      valdata.WithdrawalCredentials,
-			EffectiveBalance:           valdata.EffectiveBalance,
-			Slashed:                    valdata.Slashed,
-			ActivationEligibilityEpoch: valdata.ActivationEligibilityEpoch,
-			ActivationEpoch:            valdata.ActivationEpoch,
-			ExitEpoch:                  valdata.ExitEpoch,
-			WithdrawableEpoch:          valdata.WithdrawableEpoch,
-		}
+		valdata := *sim.validatorSet[index]
+		validator = &valdata
 	} else {
 		validator = sim.indexer.validatorCache.getValidatorByIndexAndRoot(index, sim.prevState.epochRoot)
 	}
@@ -580,13 +578,16 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 	// this follows the spec logic:
 	// https://github.com/ethereum/consensus-specs/blob/dev/specs/electra/beacon-chain.md#new-process_consolidation_request
 
-	sourceIndice, sourceFound := sim.indexer.pubkeyCache.Get(consolidation.SourcePubkey)
-	if !sourceFound {
+	// Izar: requests naming a BLS key are ignored
+	ignoreLegacy := chainSpec.IsIzarActive(sim.epochStats.epoch)
+
+	sourceIndice, sourceFound := sim.indexer.pubkeyCache.Get(types.PubKey(consolidation.SourcePubkey))
+	if !sourceFound || (ignoreLegacy && !types.PubKey(consolidation.SourcePubkey).IsXMSS()) {
 		return dbtypes.ConsolidationRequestResultSrcNotFound
 	}
 
-	targetIndice, targetFound := sim.indexer.pubkeyCache.Get(consolidation.TargetPubkey)
-	if !targetFound {
+	targetIndice, targetFound := sim.indexer.pubkeyCache.Get(types.PubKey(consolidation.TargetPubkey))
+	if !targetFound || (ignoreLegacy && !types.PubKey(consolidation.TargetPubkey).IsXMSS()) {
 		return dbtypes.ConsolidationRequestResultTgtNotFound
 	}
 
@@ -600,17 +601,23 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 		return dbtypes.ConsolidationRequestResultTgtNotFound
 	}
 
-	srcWithdrawalCreds := srcValidator.WithdrawalCredentials
-	if srcWithdrawalCreds[0] == 0x00 {
+	// Izar validators have an execution address instead of withdrawal credentials
+	isIzar := srcValidator.Version == spec.DataVersionIzar
+
+	if isIzar && srcValidator == tgtValidator {
+		return dbtypes.ConsolidationRequestResultSameValidator
+	}
+
+	srcAddress, srcHasAddress := types.ValidatorWithdrawalAddress(srcValidator)
+	if !srcHasAddress {
 		return dbtypes.ConsolidationRequestResultSrcInvalidCredentials
 	}
 
-	if !bytes.Equal(srcWithdrawalCreds[12:], consolidation.SourceAddress[:]) {
+	if !bytes.Equal(srcAddress, consolidation.SourceAddress[:]) {
 		return dbtypes.ConsolidationRequestResultSrcInvalidSender
 	}
 
-	tgtWithdrawalCreds := tgtValidator.WithdrawalCredentials
-	if tgtWithdrawalCreds[0] == 0x00 {
+	if !isIzar && types.ValidatorCredType(tgtValidator) == types.CredTypeBLS {
 		return dbtypes.ConsolidationRequestResultTgtInvalidCredentials
 	}
 
@@ -629,16 +636,26 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 		return dbtypes.ConsolidationRequestResultQueueFull
 	}
 
-	if tgtValidator.WithdrawalCredentials[0] != 0x02 {
+	if !isIzar && tgtValidator.WithdrawalCredentials[0] != 0x02 {
 		return dbtypes.ConsolidationRequestResultTgtNotCompounding
 	}
 
 	// get_consolidation_churn_limit
-	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.EffectiveBalance))
+	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.VotingBalance()))
 
 	// check consolidationChurnLimit
 	if consolidationChurnLimit <= chainSpec.MinActivationBalance {
 		return dbtypes.ConsolidationRequestResultTotalBalanceTooLow
+	}
+
+	// Izar: the target may end up at most one increment above its maximum effective balance (epoch start balances)
+	if dependentState := sim.epochStats.dependentState; isIzar && dependentState != nil {
+		balances := dependentState.validatorBalances
+		if int(sourceIndice) < len(balances) && int(targetIndice) < len(balances) {
+			if balances[sourceIndice]+balances[targetIndice] > tgtValidator.MaxEffectiveBalance+phase0.Gwei(chainSpec.EffectiveBalanceIncrement) {
+				return dbtypes.ConsolidationRequestResultTgtBalanceTooHigh
+			}
+		}
 	}
 
 	if srcValidator.ActivationEpoch == FarFutureEpoch || srcValidator.ActivationEpoch > sim.epochStats.epoch || srcValidator.ExitEpoch < FarFutureEpoch {
@@ -682,8 +699,11 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultQueueFull
 	}
 
-	validatorIndice, validatorFound := sim.indexer.pubkeyCache.Get(withdrawal.ValidatorPubkey)
-	if !validatorFound {
+	// Izar: requests naming a BLS key are ignored
+	ignoreLegacy := chainSpec.IsIzarActive(sim.epochStats.epoch)
+
+	validatorIndice, validatorFound := sim.indexer.pubkeyCache.Get(types.PubKey(withdrawal.ValidatorPubkey))
+	if !validatorFound || (ignoreLegacy && !types.PubKey(withdrawal.ValidatorPubkey).IsXMSS()) {
 		return dbtypes.WithdrawalRequestResultValidatorNotFound
 	}
 
@@ -692,12 +712,12 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultValidatorNotFound
 	}
 
-	srcWithdrawalCreds := validator.WithdrawalCredentials
-	if srcWithdrawalCreds[0] == 0x00 {
+	srcAddress, srcHasAddress := types.ValidatorWithdrawalAddress(validator)
+	if !srcHasAddress {
 		return dbtypes.WithdrawalRequestResultValidatorInvalidCredentials
 	}
 
-	if !bytes.Equal(srcWithdrawalCreds[12:], withdrawal.SourceAddress[:]) {
+	if !bytes.Equal(srcAddress, withdrawal.SourceAddress[:]) {
 		return dbtypes.WithdrawalRequestResultValidatorInvalidSender
 	}
 
@@ -726,7 +746,7 @@ func (sim *stateSimulator) applyWithdrawal(withdrawal *electra.WithdrawalRequest
 		return dbtypes.WithdrawalRequestResultSuccess
 	}
 
-	if validator.WithdrawalCredentials[0] != 0x02 {
+	if types.ValidatorCredType(validator) != types.CredTypeCompounding {
 		return dbtypes.WithdrawalRequestResultValidatorNotCompounding
 	}
 
@@ -893,7 +913,8 @@ func (sim *stateSimulator) applyBlock(block *Block, applyPayload bool) [][]uint8
 
 // applyExecutionRequests simulates the execution requests of a block and returns the
 // per-request results ([0] = withdrawal requests, [1] = consolidation requests,
-// [2] = builder deposit requests). When process is false the requests are not applied to the
+// [2] = builder deposit requests, [3] = validator PQ registration requests,
+// [4] = builder PQ registration requests). When process is false the requests are not applied to the
 // simulated state (their results stay unknown), but the result slices are still sized so
 // callers can index them per request.
 func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequests, process bool) [][]uint8 {
@@ -901,10 +922,12 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 		return nil
 	}
 
-	results := make([][]uint8, 3)
+	results := make([][]uint8, 5)
 	results[0] = make([]uint8, len(requests.Withdrawals))
 	results[1] = make([]uint8, len(requests.Consolidations))
 	results[2] = make([]uint8, len(requests.BuilderDeposits))
+	results[3] = make([]uint8, len(requests.ValidatorPQRegistrations))
+	results[4] = make([]uint8, len(requests.BuilderPQRegistrations))
 
 	if !process {
 		return results
@@ -919,6 +942,16 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 	}
 
 	sim.applyBuilderDeposits(requests.BuilderDeposits, results[2])
+
+	if !sim.indexer.consensusPool.GetChainState().GetSpecs().IsIzarActive(sim.epochStats.epoch) {
+		for i, registration := range requests.ValidatorPQRegistrations {
+			results[3][i] = sim.applyValidatorPQRegistration(registration)
+		}
+
+		for i, registration := range requests.BuilderPQRegistrations {
+			results[4][i] = sim.applyBuilderPQRegistration(registration)
+		}
+	}
 
 	return results
 }
@@ -937,10 +970,22 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 	}
 
 	if sim.prevState.registeredBuilders == nil {
-		sim.prevState.registeredBuilders = make(map[phase0.BLSPubKey]bool)
+		sim.prevState.registeredBuilders = make(map[types.PubKey]bool)
+	}
+
+	// Izar builder deposits carry no signature, and a legacy BLS key maps to a derived key
+	chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
+	isIzar := chainSpec.IsIzarActive(sim.epochStats.epoch)
+	builderKey := func(deposit *gloas.BuilderDepositRequest) types.PubKey {
+		if isIzar {
+			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials))
+		}
+
+		return types.PubKey(deposit.Pubkey)
 	}
 
 	isTopUp := make([]bool, len(deposits))
+	sigValid := make([]bool, len(deposits))
 	toVerify := make([]depositsig.Input, 0, len(deposits))
 	toVerifyIdx := make([]int, 0, len(deposits))
 
@@ -949,8 +994,13 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 			continue
 		}
 
-		if sim.prevState.registeredBuilders[deposit.Pubkey] || sim.isRegisteredBuilder(deposit.Pubkey) {
+		if sim.prevState.registeredBuilders[builderKey(deposit)] || sim.isRegisteredBuilder(builderKey(deposit)) {
 			isTopUp[i] = true
+			continue
+		}
+
+		if isIzar {
+			sigValid[i] = true
 			continue
 		}
 
@@ -963,9 +1013,7 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		toVerifyIdx = append(toVerifyIdx, i)
 	}
 
-	sigValid := make([]bool, len(deposits))
 	if len(toVerify) > 0 {
-		chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
 		domain := depositsig.BuilderDomain(chainSpec.GenesisForkVersion)
 		for j, valid := range depositsig.VerifyBatch(toVerify, domain) {
 			sigValid[toVerifyIdx[j]] = valid
@@ -981,13 +1029,13 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		}
 
 		switch {
-		case isTopUp[i] || sim.prevState.registeredBuilders[deposit.Pubkey]:
+		case isTopUp[i] || sim.prevState.registeredBuilders[builderKey(deposit)]:
 			results[i] = dbtypes.BuilderDepositRequestResultTopUp
 		case !sigValid[i]:
 			results[i] = dbtypes.BuilderDepositRequestResultInvalidSignature
 		default:
 			results[i] = dbtypes.BuilderDepositRequestResultNewBuilder
-			sim.prevState.registeredBuilders[deposit.Pubkey] = true
+			sim.prevState.registeredBuilders[builderKey(deposit)] = true
 		}
 	}
 }
@@ -998,14 +1046,14 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 // Builders registered within the epoch being replayed are deliberately excluded: the cached set
 // tracks the chain head, so it would already contain a builder that one of the requests in this
 // very replay creates, and that deposit would be misread as a top-up.
-func (sim *stateSimulator) isRegisteredBuilder(pubkey phase0.BLSPubKey) bool {
+func (sim *stateSimulator) isRegisteredBuilder(pubkey types.PubKey) bool {
 	index, found := sim.indexer.builderPubkeyCache.Get(pubkey)
 	if !found {
 		return false
 	}
 
 	builder := sim.indexer.builderCache.getBuilderByIndexAndRoot(gloas.BuilderIndex(index), sim.epochStats.dependentRoot)
-	if builder == nil || phase0.BLSPubKey(builder.PublicKey) != pubkey {
+	if builder == nil || types.BuilderKey(builder) != pubkey {
 		// no builder at that index on this branch, or the index was reused by another pubkey
 		return false
 	}

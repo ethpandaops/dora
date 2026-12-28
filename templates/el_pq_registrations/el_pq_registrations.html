@@ -1,0 +1,305 @@
+{{ define "page" }}
+  {{ $basePath := "/validators" }}
+  {{ $owner := "Validator" }}
+  {{ if .IsBuilder }}
+    {{ $basePath = "/builders" }}
+    {{ $owner = "Builder" }}
+  {{ end }}
+  <div class="container mt-2">
+    <div class="d-md-flex py-2 justify-content-md-between">
+      <h1 class="h4 mb-1 mb-md-0">
+        <i class="fas fa-key mx-2"></i>{{ $owner }} PQ Registration Requests
+      </h1>
+      <nav aria-label="breadcrumb">
+        <ol class="breadcrumb font-size-1 mb-0" style="padding:0; background-color:transparent;">
+          <li class="breadcrumb-item"><a href="/" title="Home">Home</a></li>
+          <li class="breadcrumb-item"><a href="{{ $basePath }}" title="{{ $owner }}s">{{ $owner }}s</a></li>
+          <li class="breadcrumb-item active" aria-current="page">PQ Registration Requests</li>
+        </ol>
+      </nav>
+    </div>
+
+    <div class="d-flex justify-content-between align-items-center mt-2">
+      <ul class="nav nav-tabs">
+        <li class="nav-item"><a class="nav-link" href="{{ $basePath }}/pq_registrations">Included Requests</a></li>
+        <li class="nav-item"><a class="nav-link active" href="{{ $basePath }}/el_pq_registrations">Request Transactions</a></li>
+      </ul>
+    </div>
+
+    <form action="{{ $basePath }}/el_pq_registrations" method="get" id="pqRegistrationsFilterForm">
+      <input type="hidden" name="f">
+      <div class="card mt-2">
+        <div class="card-header">PQ Registration Filters</div>
+        <div class="card-body p-2">
+          <div class="row">
+            <div class="col-sm-12 col-md-6">
+              <div class="container">
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">Block Number</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8 d-flex">
+                    <div class="flex-grow-1">
+                      <input name="f.minb" type="number" class="form-control" placeholder="Min Block" value="{{ if gt .FilterMinBlock 0 }}{{ .FilterMinBlock }}{{ end }}">
+                    </div>
+                    <div class="text-center filter-amount-separator">-</div>
+                    <div class="flex-grow-1">
+                      <input name="f.maxb" type="number" class="form-control" placeholder="Max Block" value="{{ if gt .FilterMaxBlock 0 }}{{ .FilterMaxBlock }}{{ end }}">
+                    </div>
+                  </div>
+                </div>
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">{{ $owner }} Index</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8 d-flex">
+                    <div class="flex-grow-1">
+                      <input name="f.mini" type="number" class="form-control" placeholder="Min Index" value="{{ if gt .FilterMinIndex 0 }}{{ .FilterMinIndex }}{{ end }}">
+                    </div>
+                    <div class="text-center filter-amount-separator">-</div>
+                    <div class="flex-grow-1">
+                      <input name="f.maxi" type="number" class="form-control" placeholder="Max Index" value="{{ if gt .FilterMaxIndex 0 }}{{ .FilterMaxIndex }}{{ end }}">
+                    </div>
+                  </div>
+                </div>
+                {{ if not .IsBuilder }}
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">Validator Name</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.name" type="text" class="form-control" placeholder="Validator Name" value="{{ .FilterName }}">
+                  </div>
+                </div>
+                {{ end }}
+              </div>
+            </div>
+            <div class="col-sm-12 col-md-6">
+              <div class="container">
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">Public Key</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.pubkey" type="text" class="form-control" placeholder="0x..." value="{{ .FilterPubKey }}">
+                  </div>
+                </div>
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">{{ if .IsBuilder }}Builder{{ else }}Validator{{ end }} Index</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.owner" type="number" min="0" class="form-control" value="{{ .FilterOwner }}">
+                  </div>
+                </div>
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">Source Address</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.source" type="text" class="form-control" placeholder="0x..." value="{{ .FilterSourceAddr }}">
+                  </div>
+                </div>
+                {{ if not .IsBuilder }}
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4"><span data-bs-toggle="tooltip" data-bs-title="Consolidation registrations into this validator (index or public key)">Consolidation Target</span></div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <input name="f.target" type="text" class="form-control" placeholder="index or 0x..." value="{{ .FilterTarget }}">
+                  </div>
+                </div>
+                {{ end }}
+                <div class="row mt-1">
+                  <div class="col-sm-12 col-md-6 col-lg-4">Orphaned</div>
+                  <div class="col-sm-12 col-md-6 col-lg-8">
+                    <select name="f.orphaned" class="form-control">
+                      <option value="0" {{ if eq .FilterOrphaned 0 }}selected{{ end }}>Hide orphaned</option>
+                      <option value="1" {{ if eq .FilterOrphaned 1 }}selected{{ end }}>Show all</option>
+                      <option value="2" {{ if eq .FilterOrphaned 2 }}selected{{ end }}>Orphaned only</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="row mt-3">
+            <div class="col-8 col-md-6 table-pagesize">
+              <label class="px-2">
+                <span>Show </span>
+                <select name="c" class="custom-select custom-select-sm form-control form-control-sm">
+                  <option value="{{ .PageSize }}" selected>{{ .PageSize }}</option>
+                  <option value="10">10</option>
+                  <option value="25">25</option>
+                  <option value="50">50</option>
+                  <option value="100">100</option>
+                </select>
+                <span> entries per page</span>
+              </label>
+            </div>
+            <div class="col-4 col-md-6">
+              <div class="container text-end">
+                <button type="submit" class="btn btn-primary">Apply Filter</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </form>
+    <script type="text/javascript">
+      $('#pqRegistrationsFilterForm').submit(function () {
+        $(this).find('input[type="text"],input[type="number"]').filter(function () { return !this.value; }).prop('name', '');
+      });
+    </script>
+
+    <div class="card mt-2">
+      <div class="card-body px-0 py-3">
+        <div class="table-responsive px-0 py-1">
+          <table class="table table-nobr" id="elPqRegistrations">
+            <thead>
+              <tr>
+                <th>Block</th>
+                <th>Time</th>
+                <th>Transaction</th>
+                <th>{{ $owner }}</th>
+                <th class="d-none d-md-table-cell">Sender</th>
+                <th class="d-none d-lg-table-cell">PQ Data</th>
+                <th class="d-none d-md-table-cell">Fee</th>
+                <th>Incl. Slot</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            {{ if gt .RequestCount 0 }}
+              <tbody>
+                {{ range $i, $req := .Requests }}
+                  <tr>
+                    <td>{{ ethBlockLink $req.BlockNumber }}</td>
+                    <td>
+                      <span data-timer="{{ $req.BlockTime.Unix }}" data-bs-toggle="tooltip" data-bs-title="{{ $req.BlockTime }}">{{ formatRecentTimeShort $req.BlockTime }}</span>
+                    </td>
+                    <td>
+                      <div class="d-flex">
+                        <span class="flex-grow-1 text-truncate" style="max-width: 150px;">{{ ethTransactionLink $req.TransactionHash 0 }}</span>
+                        <div>
+                          <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $req.TransactionHash }}"></i>
+                        </div>
+                        {{ if $req.TransactionDetails }}
+                        <div>
+                          <i class="fa fa-info-circle text-muted ml-2 p-1 nojs-hide tx-details-btn" role="button" data-txdetails="{{ includeJSON $req.TransactionDetails true }}"></i>
+                        </div>
+                        {{ end }}
+                        {{ if $req.TransactionOrphaned }}<span class="badge rounded-pill text-bg-info ms-1">Orphaned</span>{{ end }}
+                      </div>
+                    </td>
+                    <td>
+                      {{ if $req.HasOwner }}
+                        {{ if $.IsBuilder }}
+                          {{ formatBuilderWithIndex $req.OwnerIndex $req.OwnerName }}
+                        {{ else }}
+                          {{ formatValidatorWithIndex $req.OwnerIndex $req.OwnerName }}
+                        {{ end }}
+                      {{ else }}
+                        <span class="text-truncate d-inline-block" style="max-width: 150px;" data-bs-toggle="tooltip" data-bs-title="0x{{ formatPubKey $req.PublicKey }}">0x{{ formatPubKey $req.PublicKey }}</span>
+                      {{ end }}
+                    </td>
+                    <td class="d-none d-md-table-cell">{{ ethAddressLink $req.SourceAddress }}</td>
+                    <td class="d-none d-lg-table-cell">
+                      {{ if $req.IsConsolidation }}
+                        <span class="badge rounded-pill text-bg-secondary" data-bs-toggle="tooltip" data-bs-title="Consolidation registration: the validator is consolidated into the target at the Izar fork">Consolidate</span>
+                        {{ if $req.HasTarget }}
+                          {{ formatValidatorWithIndex $req.TargetIndex $req.TargetName }}
+                        {{ else }}
+                          <span class="text-truncate d-inline-block" style="max-width: 150px;" data-bs-toggle="tooltip" data-bs-title="0x{{ printf "%x" $req.TargetPublicKey }}">0x{{ printf "%x" $req.TargetPublicKey }}</span>
+                        {{ end }}
+                      {{ else }}
+                      <div class="d-flex">
+                        <span class="flex-grow-1 text-truncate" style="max-width: 150px;">0x{{ printf "%x" $req.PQData }}</span>
+                        <div><i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $req.PQData }}"></i></div>
+                      </div>
+                        {{ if gt $req.SweepThreshold 0 }}<div class="text-muted small">Sweep threshold: {{ $req.SweepThreshold }} ETH</div>{{ end }}
+                      {{ end }}
+                    </td>
+                    <td class="d-none d-md-table-cell">
+                      {{ if $req.HasFee }}{{ formatWeiAmount (printf "%d" $req.Fee) }}{{ else }}<span class="text-muted">-</span>{{ end }}
+                    </td>
+                    <td>
+                      {{ if $req.IsIncluded }}
+                        {{ if $req.RequestOrphaned }}
+                          <a href="/slot/0x{{ printf "%x" $req.SlotRoot }}">{{ formatAddCommas $req.SlotNumber }}</a>
+                        {{ else }}
+                          <a href="/slot/{{ $req.SlotNumber }}">{{ formatAddCommas $req.SlotNumber }}</a>
+                        {{ end }}
+                      {{ else }}
+                        <span class="text-muted">-</span>
+                      {{ end }}
+                    </td>
+                    <td>
+                      {{ if not $req.IsIncluded }}
+                        {{ if $req.IsQueued }}
+                          <span class="badge rounded-pill text-bg-secondary">Queued</span>
+                        {{ else }}
+                          <span class="badge rounded-pill text-bg-warning" data-bs-toggle="tooltip" data-bs-title="Dequeued, but no matching consensus request found">Not matched</span>
+                        {{ end }}
+                      {{ else if $req.RequestOrphaned }}
+                        <span class="badge rounded-pill text-bg-info">Orphaned</span>
+                      {{ else if $req.IsApplied }}
+                        <span class="badge rounded-pill text-bg-success" data-bs-toggle="tooltip" data-bs-title="{{ $req.ResultMessage }}">Applied</span>
+                      {{ else if $req.IsRejected }}
+                        <span class="badge rounded-pill text-bg-danger" data-bs-toggle="tooltip" data-bs-title="{{ $req.ResultMessage }}">Rejected</span>
+                      {{ else }}
+                        <span class="badge rounded-pill text-bg-secondary" data-bs-toggle="tooltip" data-bs-title="{{ $req.ResultMessage }}">Included</span>
+                      {{ end }}
+                    </td>
+                  </tr>
+                {{ end }}
+              </tbody>
+            {{ else }}
+              <tbody>
+                <tr style="height: 430px;">
+                  <td class="d-none d-md-table-cell"></td>
+                  <td style="vertical-align: middle;" colspan="10">
+                    <div class="img-fluid mx-auto p-3 d-flex align-items-center" style="max-height: 400px; max-width: 400px; overflow: hidden;">
+                      {{ template "professor_svg" }}
+                    </div>
+                  </td>
+                  <td class="d-none d-md-table-cell"></td>
+                </tr>
+              </tbody>
+            {{ end }}
+          </table>
+        </div>
+        {{ if gt .TotalPages 1 }}
+          <div class="row">
+            <div class="col-sm-12 col-md-5 table-metainfo">
+              <div class="px-2">
+                <div class="table-meta" role="status" aria-live="polite">Showing PQ registration requests from block {{ .FirstIndex }} to {{ .LastIndex }}</div>
+              </div>
+            </div>
+            <div class="col-sm-12 col-md-7 table-paging">
+              <div class="d-inline-block px-2">
+                <ul class="pagination">
+                  <li class="first paginate_button page-item {{ if lt .PrevPageIndex 1 }}disabled{{ end }}">
+                    <a class="page-link" href="{{ .FirstPageLink }}">First</a>
+                  </li>
+                  <li class="previous paginate_button page-item {{ if eq .PrevPageIndex 0 }}disabled{{ end }}">
+                    <a class="page-link" href="{{ .PrevPageLink }}"><i class="fas fa-chevron-left"></i></a>
+                  </li>
+                  <li class="page-item disabled">
+                    <a class="page-link" style="background-color: transparent;">{{ .CurrentPageIndex }} of {{ .TotalPages }}</a>
+                  </li>
+                  <li class="next paginate_button page-item {{ if eq .NextPageIndex 0 }}disabled{{ end }}">
+                    <a class="page-link" href="{{ .NextPageLink }}"><i class="fas fa-chevron-right"></i></a>
+                  </li>
+                  <li class="last paginate_button page-item {{ if or (eq .LastPageIndex 0) (ge .CurrentPageIndex .LastPageIndex) }}disabled{{ end }}">
+                    <a class="page-link" href="{{ .LastPageLink }}">Last</a>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        {{ end }}
+      </div>
+      <div id="footer-placeholder" style="height:71px;"></div>
+    </div>
+    {{ template "txDetailsModal" . }}
+  </div>
+{{ end }}
+{{ define "js" }}
+{{ template "txDetailsModal-js" . }}
+{{ end }}
+{{ define "css" }}
+<style>
+.filter-amount-separator {
+  padding-top: 6px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+</style>
+{{ template "txDetailsModal-css" . }}
+{{ end }}

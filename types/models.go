@@ -56,6 +56,7 @@ type NavigationLink struct {
 	Icon          string
 	IsHidden      bool
 	IsHighlighted bool
+	Badge         string
 }
 
 // Meta is a struct to hold metadata about the page

@@ -1167,6 +1167,128 @@ const docTemplate = `{
                 }
             }
         },
+        "/v1/pq_registration_requests": {
+            "get": {
+                "description": "Returns a list of EIP-8483 validator or builder PQ registration requests (EL triggered) that were included in beacon blocks, with detailed information and filtering options. Pending requests (transactions not yet dequeued into a beacon block) are not part of this list.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "pq_registration_requests"
+                ],
+                "summary": "Get PQ registration requests list",
+                "operationId": "getPQRegistrationRequests",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Number of PQ registration requests to return (max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset for pagination",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Registration type (validator or builder, default validator)",
+                        "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum slot number",
+                        "name": "min_slot",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum slot number",
+                        "name": "max_slot",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by source address",
+                        "name": "source_address",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Minimum validator or builder index",
+                        "name": "min_index",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Maximum validator or builder index",
+                        "name": "max_index",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by validator name (validator type only)",
+                        "name": "validator_name",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter consolidation registrations by target validator index or public key (validator type only)",
+                        "name": "target",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by result (applied, rejected or unknown)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Include orphaned requests (2=orphaned only, 1=include all, 0=exclude orphaned)",
+                        "name": "with_orphaned",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by public key",
+                        "name": "public_key",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/api.APIPQRegistrationRequestsResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid parameters",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal server error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/v1/slashings": {
             "get": {
                 "description": "Returns a list of slashings with detailed information and filtering options",
@@ -4453,6 +4575,142 @@ const docTemplate = `{
                 }
             }
         },
+        "api.APIPQRegistrationRequestInfo": {
+            "type": "object",
+            "properties": {
+                "is_consolidation": {
+                    "type": "boolean"
+                },
+                "orphaned": {
+                    "type": "boolean"
+                },
+                "owner_index": {
+                    "type": "integer"
+                },
+                "owner_name": {
+                    "type": "string"
+                },
+                "owner_valid": {
+                    "type": "boolean"
+                },
+                "pq_data": {
+                    "type": "string"
+                },
+                "pq_public_key": {
+                    "type": "string"
+                },
+                "public_key": {
+                    "type": "string"
+                },
+                "result": {
+                    "type": "integer"
+                },
+                "result_message": {
+                    "type": "string"
+                },
+                "slot_number": {
+                    "type": "integer"
+                },
+                "slot_root": {
+                    "type": "string"
+                },
+                "source_address": {
+                    "type": "string"
+                },
+                "sweep_threshold": {
+                    "type": "integer"
+                },
+                "target_public_key": {
+                    "type": "string"
+                },
+                "target_validator_index": {
+                    "type": "integer"
+                },
+                "target_validator_name": {
+                    "type": "string"
+                },
+                "target_validator_valid": {
+                    "type": "boolean"
+                },
+                "time": {
+                    "type": "integer"
+                },
+                "transaction_details": {
+                    "$ref": "#/definitions/api.APIPQRegistrationRequestTxDetails"
+                },
+                "transaction_hash": {
+                    "type": "string"
+                },
+                "tx_status": {
+                    "description": "0=unknown, 1=confirmed, 2=orphaned",
+                    "type": "integer"
+                },
+                "type": {
+                    "description": "validator or builder",
+                    "type": "string"
+                },
+                "vrf_root": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.APIPQRegistrationRequestTxDetails": {
+            "type": "object",
+            "properties": {
+                "block_hash": {
+                    "type": "string"
+                },
+                "block_number": {
+                    "type": "integer"
+                },
+                "block_time": {
+                    "type": "integer"
+                },
+                "dequeue_block": {
+                    "type": "integer"
+                },
+                "fee": {
+                    "type": "integer"
+                },
+                "tx_hash": {
+                    "type": "string"
+                },
+                "tx_origin": {
+                    "type": "string"
+                },
+                "tx_target": {
+                    "type": "string"
+                }
+            }
+        },
+        "api.APIPQRegistrationRequestsData": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "pq_registration_requests": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/api.APIPQRegistrationRequestInfo"
+                    }
+                },
+                "total_requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "api.APIPQRegistrationRequestsResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "$ref": "#/definitions/api.APIPQRegistrationRequestsData"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "api.APIQueueStats": {
             "type": "object",
             "properties": {
@@ -5075,6 +5333,9 @@ const docTemplate = `{
                 "graffiti_text": {
                     "type": "string"
                 },
+                "izar": {
+                    "$ref": "#/definitions/api.APISlotIzarData"
+                },
                 "parentroot": {
                     "type": "string"
                 },
@@ -5101,6 +5362,26 @@ const docTemplate = `{
                 },
                 "withdrawalcount": {
                     "type": "integer"
+                }
+            }
+        },
+        "api.APISlotIzarData": {
+            "type": "object",
+            "properties": {
+                "attestation_signatures": {
+                    "type": "integer"
+                },
+                "vrf_leaf": {
+                    "type": "string"
+                },
+                "vrf_proof": {
+                    "type": "string"
+                },
+                "xmss_leaf_index": {
+                    "type": "integer"
+                },
+                "xmss_signature": {
+                    "type": "string"
                 }
             }
         },

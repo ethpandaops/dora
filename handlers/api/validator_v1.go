@@ -7,6 +7,7 @@ import (
 
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
+	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -105,8 +106,8 @@ func getApiValidator(w http.ResponseWriter, r *http.Request) {
 	for _, validator := range relevantValidators {
 		isOnline := services.GlobalBeaconService.GetValidatorLiveness(validator.Index, 3) > 0
 		var pqDataHex string
-		if pqData, ok := pqRegistrations[validator.Index]; ok {
-			pqDataHex = fmt.Sprintf("0x%x", pqData[:])
+		if registration, ok := pqRegistrations[validator.Index]; ok {
+			pqDataHex = fmt.Sprintf("0x%x", registration.PQData[:])
 		}
 		data = append(data, &ApiValidatorResponseV1{
 			Activationeligibilityepoch: uint64(validator.Validator.ActivationEligibilityEpoch),
@@ -116,12 +117,12 @@ func getApiValidator(w http.ResponseWriter, r *http.Request) {
 			Exitepoch:                  uint64(validator.Validator.ExitEpoch),
 			Isonline:                   isOnline,
 			Name:                       services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			Pubkey:                     phase0.BLSPubKey(validator.Validator.PublicKey).String(),
+			Pubkey:                     types.ValidatorKey(validator.Validator).String(),
 			Slashed:                    validator.Validator.Slashed,
 			Status:                     validator.Status.String(),
 			Validatorindex:             uint64(validator.Index),
 			Withdrawableepoch:          uint64(validator.Validator.WithdrawableEpoch),
-			Withdrawalcredentials:      fmt.Sprintf("0x%x", validator.Validator.WithdrawalCredentials),
+			Withdrawalcredentials:      fmt.Sprintf("0x%x", types.ValidatorCredentials(validator.Validator)),
 			PQData:                     pqDataHex,
 		})
 	}

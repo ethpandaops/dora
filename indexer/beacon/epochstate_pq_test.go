@@ -10,10 +10,10 @@ import (
 )
 
 func TestEpochStateProcessStatePreservesPQRegistrations(t *testing.T) {
-	valPQ := [72]byte{0x11, 0x22}
+	valPQ := [80]byte{0x11, 0x22}
 	valPQ[71] = 0x33
 	bldPubkey := phase0.BLSPubKey{0xb1}
-	bldPQ := [36]byte{0x44, 0x55}
+	bldPQ := [40]byte{0x44, 0x55}
 	bldPQ[35] = 0x66
 
 	hezeState := &all.BeaconState{
@@ -36,16 +36,16 @@ func TestEpochStateProcessStatePreservesPQRegistrations(t *testing.T) {
 	}
 
 	gotVal, ok := es.validatorPQRegistrations[7]
-	if !ok || gotVal != valPQ {
-		t.Fatalf("validator PQ registration = (%x, %v), want (%x, true)", gotVal, ok, valPQ)
+	if !ok || gotVal.PQData != valPQ {
+		t.Fatalf("validator PQ registration = (%x, %v), want (%x, true)", gotVal.PQData, ok, valPQ)
 	}
 	if _, ok := es.validatorPQRegistrations[8]; ok {
 		t.Fatalf("unexpected PQ registration for validator 8")
 	}
 
 	gotBld, ok := es.builderPQRegistrations[bldPubkey]
-	if !ok || gotBld != bldPQ {
-		t.Fatalf("builder PQ registration = (%x, %v), want (%x, true)", gotBld, ok, bldPQ)
+	if !ok || gotBld.PQData != bldPQ {
+		t.Fatalf("builder PQ registration = (%x, %v), want (%x, true)", gotBld.PQData, ok, bldPQ)
 	}
 
 	// Pre-Heze state must not populate PQ registration maps.

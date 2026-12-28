@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 
@@ -57,6 +58,8 @@ type ChainSpecConfig struct {
 	GloasForkEpoch       *uint64        `yaml:"GLOAS_FORK_EPOCH"       check-if-fork:"GloasForkEpoch"`
 	HezeForkVersion      phase0.Version `yaml:"HEZE_FORK_VERSION"      check-if-fork:"HezeForkEpoch"`
 	HezeForkEpoch        *uint64        `yaml:"HEZE_FORK_EPOCH"        check-if-fork:"HezeForkEpoch"`
+	IzarForkVersion      phase0.Version `yaml:"IZAR_FORK_VERSION"        check-if-fork:"IzarForkEpoch"`
+	IzarForkEpoch        *uint64        `yaml:"IZAR_FORK_EPOCH"          check-if-fork:"IzarForkEpoch"`
 
 	// Time parameters
 	SlotDurationMs                  uint64 `yaml:"SLOT_DURATION_MS"`
@@ -140,6 +143,11 @@ type ChainSpecConfig struct {
 	BuilderPaymentThresholdDenominator   uint64 `yaml:"BUILDER_PAYMENT_THRESHOLD_DENOMINATOR"      check-if-fork:"GloasForkEpoch"`
 	PayloadDueBps                        uint64 `yaml:"PAYLOAD_DUE_BPS"                            check-if-fork:"GloasForkEpoch"`
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
+
+	// Izar
+	CoreSize                                  uint64 `yaml:"CORE_SIZE"                                    check-if-fork:"IzarForkEpoch"`
+	OrbitSize                                 uint64 `yaml:"ORBIT_SIZE"                                   check-if-fork:"IzarForkEpoch"`
+	UnregisteredValidatorWithdrawabilityDelay uint64 `yaml:"UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY" check-if-fork:"IzarForkEpoch"`
 }
 
 type ChainSpecPreset struct {
@@ -241,6 +249,11 @@ type ChainSpecPreset struct {
 	// Heze
 	MaxValidatorPQRegistrationRequestsPerPayload uint64 `yaml:"MAX_VALIDATOR_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD" check-if-fork:"HezeForkEpoch" check-severity:"warning"`
 	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch" check-severity:"warning"`
+
+	// Izar
+	PtcSizeIzar             uint64 `yaml:"PTC_SIZE_IZAR"              check-if-fork:"IzarForkEpoch"`
+	MaxEffectiveBalanceIzar uint64 `yaml:"MAX_EFFECTIVE_BALANCE_IZAR" check-if-fork:"IzarForkEpoch"`
+	AttestingSetEpochs      uint64 `yaml:"ATTESTING_SET_EPOCHS"       check-if-fork:"IzarForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {
@@ -381,6 +394,14 @@ func (chain *ChainSpec) CheckMismatch(chain2 *ChainSpec) ([]SpecMismatch, error)
 						Severity: checkSeverity,
 					})
 				}
+			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem().Kind() == reflect.Uint64 {
+				// an unset list on chain side is allowed
+				if len(fieldV.Interface().([]uint64)) > 0 && !slices.Equal(fieldV.Interface().([]uint64), field2V.Interface().([]uint64)) {
+					mismatches = append(mismatches, SpecMismatch{
+						Name:     chainT.Type().Field(i).Name,
+						Severity: checkSeverity,
+					})
+				}
 			} else if fieldV.Type().Kind() == reflect.Slice && fieldV.Type().Elem() == reflect.TypeOf(BlobScheduleEntry{}) {
 				// compare blob schedule entries
 				blobScheduleA := fieldV.Interface().([]BlobScheduleEntry)
@@ -476,4 +497,28 @@ func (chain *ChainSpec) Clone() *ChainSpec {
 	}
 
 	return res
+}
+
+// IsIzarActive reports whether the Izar fork is active at the given epoch.
+func (chain *ChainSpec) IsIzarActive(epoch phase0.Epoch) bool {
+	return chain.IzarForkEpoch != nil && uint64(epoch) >= *chain.IzarForkEpoch
+}
+
+// PtcSizeAt returns the size of the payload timeliness committee at the given epoch.
+func (chain *ChainSpec) PtcSizeAt(epoch phase0.Epoch) uint64 {
+	if chain.IsIzarActive(epoch) && chain.PtcSizeIzar > 0 {
+		return chain.PtcSizeIzar
+	}
+
+	return chain.PtcSize
+}
+
+// MaxSelectionBalanceAt returns the effective balance that is always selected by the
+// balance weighted selection (Electra+) at the given epoch.
+func (chain *ChainSpec) MaxSelectionBalanceAt(epoch phase0.Epoch) uint64 {
+	if chain.IsIzarActive(epoch) && chain.MaxEffectiveBalanceIzar > 0 {
+		return chain.MaxEffectiveBalanceIzar
+	}
+
+	return chain.MaxEffectiveBalanceElectra
 }

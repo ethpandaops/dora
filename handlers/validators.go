@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 
@@ -285,7 +287,7 @@ func buildValidatorsPageData(ctx context.Context, pageNumber uint64, pageSize ui
 			Index:            uint64(validator.Index),
 			ProjectedIndex:   beacon.IsProjectedValidator(validator.Validator),
 			Name:             services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			PublicKey:        validator.Validator.PublicKey[:],
+			PublicKey:        types.ValidatorKey(validator.Validator).Bytes(),
 			Balance:          uint64(validator.Balance),
 			EffectiveBalance: uint64(validator.Validator.EffectiveBalance),
 		}
@@ -323,9 +325,9 @@ func buildValidatorsPageData(ctx context.Context, pageNumber uint64, pageSize ui
 			validatorData.ExitEpoch = uint64(validator.Validator.ExitEpoch)
 			validatorData.ExitTs = chainState.EpochToTime(validator.Validator.ExitEpoch)
 		}
-		if validator.Validator.WithdrawalCredentials[0] == 0x01 || validator.Validator.WithdrawalCredentials[0] == 0x02 {
+		if types.ValidatorCredType(validator.Validator) != types.CredTypeBLS {
 			validatorData.ShowWithdrawAddress = true
-			validatorData.WithdrawAddress = validator.Validator.WithdrawalCredentials[12:]
+			validatorData.WithdrawAddress = types.ValidatorCredentials(validator.Validator)[12:]
 		}
 
 		pageData.Validators = append(pageData.Validators, validatorData)

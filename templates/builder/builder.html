@@ -130,8 +130,8 @@
         <div class="row border-bottom p-2 mx-0">
           <div class="col-md-2"><span data-bs-toggle="tooltip" data-bs-placement="top" title="Represents the public key for this builder">Public Key:</span></div>
           <div class="col-md-10 text-monospace">
-            0x{{ printf "%x" .PublicKey }}
-            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PublicKey }}"></i>
+            0x{{ formatPubKey .PublicKey }}
+            <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey .PublicKey }}"></i>
           </div>
         </div>
         <div class="row border-bottom p-2 mx-0">
@@ -146,6 +146,7 @@
           <div class="col-md-10 text-monospace text-break">
             0x{{ printf "%x" .PQData }}
             <i class="fa fa-copy text-muted p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" .PQData }}"></i>
+            <div class="text-muted font-sans-serif">Registered in <a href="/slot/{{ .PQSlot }}">slot {{ .PQSlot }}</a></div>
           </div>
         </div>
         {{ end }}
@@ -244,6 +245,13 @@
           <i class="fa fa-arrow-down me-2"></i> Withdrawals
         </a>
       </li>
+      {{ if .ShowPQRegistrations }}
+      <li class="nav-item">
+        <a class="nav-link{{ if eq .TabView "pqregistrations" }} active{{ end }}" id="pqRegistrations-tab" data-lazy-tab="pqRegistrations" data-bs-toggle="tab" data-bs-target="#pqRegistrations" href="?v=pqregistrations" role="tab" aria-controls="pqRegistrations" aria-selected="{{ if eq .TabView "pqregistrations" }}true{{ else }}false{{ end }}">
+          <i class="fa fa-key me-2"></i> PQ Registrations
+        </a>
+      </li>
+      {{ end }}
     </ul>
 
     <div class="tab-content" id="tabContent">
@@ -267,6 +275,13 @@
           {{ template "builderWithdrawals" . }}
         {{ end }}
       </div>
+      {{ if .ShowPQRegistrations }}
+      <div class="tab-pane fade{{ if eq .TabView "pqregistrations" }} show active{{ end }}" id="pqRegistrations" role="tabpanel" aria-labelledby="pqRegistrations-tab" data-loaded="{{ if eq .TabView "pqregistrations" }}true{{ else }}false{{ end }}">
+        {{ if eq .TabView "pqregistrations" }}
+          {{ template "pqRegistrations" . }}
+        {{ end }}
+      </div>
+      {{ end }}
     </div>
 
   </div>
@@ -281,6 +296,8 @@
     {{ template "recentDeposits" . }}
   {{ else if eq .TabView "withdrawals" }}
     {{ template "builderWithdrawals" . }}
+  {{ else if eq .TabView "pqregistrations" }}
+    {{ template "pqRegistrations" . }}
   {{ else }}
     Unknown tab
   {{ end }}

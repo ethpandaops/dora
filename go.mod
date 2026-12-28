@@ -9,8 +9,8 @@ require (
 	github.com/ethereum/go-ethereum v1.17.11
 	github.com/ethpandaops/eth-das-guardian v0.1.1
 	github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c
-	github.com/ethpandaops/go-eth2-client v0.1.14
-	github.com/ethpandaops/spamoor v1.2.6
+	github.com/ethpandaops/go-eth2-client v0.1.16-0.20261228204654-f3e111fc2743
+	github.com/ethpandaops/spamoor v1.2.7-0.20261228205906-eef52121371e
 	github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8
 	github.com/ethpandaops/xatu/v2 v2.1.3
 	github.com/go-redis/redis/v8 v8.11.5
@@ -26,7 +26,7 @@ require (
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/mitchellh/mapstructure v1.5.0
-	github.com/pk910/dynamic-ssz v1.4.0
+	github.com/pk910/dynamic-ssz v1.5.0
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/protolambda/bls12-381-util v0.1.0
 	github.com/protolambda/zrnt v0.34.1

@@ -18,6 +18,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/capella"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/golang/snappy"
@@ -56,10 +57,11 @@ var supportedForks = map[string]spec.DataVersion{
 	"fulu":  spec.DataVersionFulu,
 	"gloas": spec.DataVersionGloas,
 	"heze":  spec.DataVersionHeze,
+	"izar":  spec.DataVersionIzar,
 }
 
 // defaultForks are the fork directories run when SPEC_TESTS_FORK is unset.
-var defaultForks = []string{"fulu", "gloas", "heze"}
+var defaultForks = []string{"fulu", "gloas", "heze", "izar"}
 
 // unsupportedSuites lists the runner/handler combinations this package does not
 // implement, with the reason. Anything not listed is expected to pass.
@@ -142,7 +144,8 @@ func TestSpecVectors(t *testing.T) {
 
 	for _, preset := range listDirs(t, testsDir, os.Getenv("SPEC_TESTS_PRESET")) {
 		t.Run(preset, func(t *testing.T) {
-			specs, flatSpec := loadSpecConfig(t, configsDir, preset)
+			specs, flatSpec, specValues := loadSpecConfig(t, configsDir, preset)
+			caseSpecs := &caseSpecLoader{base: specs, values: specValues, cache: make(map[string]*consensus.ChainSpec, 8)}
 
 			// dynssz resolves the dynamic list limits from the preset, so the specs
 			// have to be installed before any type descriptor is built.
@@ -160,7 +163,7 @@ func TestSpecVectors(t *testing.T) {
 				}
 
 				t.Run(fork, func(t *testing.T) {
-					runForkSuites(t, filepath.Join(testsDir, preset, fork), fork, version, specs, ds, stats)
+					runForkSuites(t, filepath.Join(testsDir, preset, fork), fork, version, caseSpecs, ds, stats)
 				})
 			}
 		})
@@ -181,7 +184,7 @@ func TestSpecVectors(t *testing.T) {
 
 // runForkSuites walks <fork>/<runner>/<handler>/<suite>/<case> and dispatches
 // every case directory to the runner that handles it.
-func runForkSuites(t *testing.T, forkDir, fork string, version spec.DataVersion, specs *consensus.ChainSpec, ds *dynssz.DynSsz, stats *specTestStats) {
+func runForkSuites(t *testing.T, forkDir, fork string, version spec.DataVersion, caseSpecs *caseSpecLoader, ds *dynssz.DynSsz, stats *specTestStats) {
 	runnerFilter := os.Getenv("SPEC_TESTS_RUNNER")
 	caseFilter := os.Getenv("SPEC_TESTS_CASE")
 
@@ -211,11 +214,11 @@ func runForkSuites(t *testing.T, forkDir, fork string, version spec.DataVersion,
 						name:    name,
 						fork:    fork,
 						version: version,
-						specs:   specs,
 						dynSsz:  ds,
 					}
 
 					t.Run(runner+"/"+handler+"/"+name, func(t *testing.T) {
+						testCase.specs = caseSpecs.load(t, testCase)
 						runCase(t, runner, handler, testCase, stats)
 					})
 				}
@@ -330,7 +333,7 @@ func (tc *specTestCase) runOperation(t *testing.T, handler string) error {
 		tc.readSSZ(t, "proposer_slashing", slashing)
 		processProposerSlashing(s, slashing)
 
-	case "voluntary_exit":
+	case "voluntary_exit", "voluntary_exit_churn":
 		exit := &phase0.SignedVoluntaryExit{}
 		tc.readSSZ(t, "voluntary_exit", exit)
 		processVoluntaryExit(s, exit)
@@ -364,6 +367,33 @@ func (tc *specTestCase) runOperation(t *testing.T, handler string) error {
 		request := &heze.BuilderPQRegistrationRequest{}
 		tc.readSSZ(t, "builder_pq_registration_request", request)
 		processBuilderPQRegistrationRequest(s, request)
+
+	case "builder_deposit_request":
+		request := &gloas.BuilderDepositRequest{}
+		tc.readSSZ(t, "builder_deposit_request", request)
+		processBuilderDepositRequest(s, request)
+
+	case "builder_exit_request":
+		request := &gloas.BuilderExitRequest{}
+		tc.readSSZ(t, "builder_exit_request", request)
+		processBuilderExitRequest(s, request)
+
+	case "randao":
+		body := &all.BeaconBlockBody{Version: tc.version}
+		tc.readSSZ(t, "body", body)
+		processRandao(s, tc.wrapBody(body))
+
+	case "parent_execution_payload":
+		block := &all.BeaconBlock{Version: tc.version}
+		tc.readSSZ(t, "block", block)
+		processParentExecutionPayload(s, &all.SignedBeaconBlock{Version: tc.version, Message: block})
+
+	case "execution_payload_bid":
+		bid := &all.SignedExecutionPayloadBid{Version: tc.version}
+		tc.readSSZ(t, "execution_payload_bid", bid)
+		block := tc.wrapBody(&all.BeaconBlockBody{Version: tc.version, SignedExecutionPayloadBid: bid})
+		block.Message.ProposerIndex = s.getProposerIndex()
+		processExecutionPayloadBid(s, block)
 
 	case "sync_aggregate":
 		aggregate := &altair.SyncAggregate{}
@@ -407,6 +437,7 @@ var epochHandlers = map[string]func(s *stateAccessor) error{
 	"registry_updates":               processRegistryUpdates,
 	"slashings":                      processSlashings,
 	"pending_deposits":               processPendingDeposits,
+	"pending_deposits_churn":         processPendingDeposits,
 	"eth1_data_reset":                func(s *stateAccessor) error { processEth1DataReset(s); return nil },
 	"pending_consolidations":         func(s *stateAccessor) error { processPendingConsolidations(s); return nil },
 	"effective_balance_updates":      func(s *stateAccessor) error { processEffectiveBalanceUpdates(s); return nil },
@@ -418,6 +449,7 @@ var epochHandlers = map[string]func(s *stateAccessor) error{
 	"proposer_lookahead":             func(s *stateAccessor) error { processProposerLookahead(s); return nil },
 	"builder_pending_payments":       func(s *stateAccessor) error { processBuilderPendingPayments(s); return nil },
 	"ptc_window":                     func(s *stateAccessor) error { processPtcWindow(s); return nil },
+	"attesting_set_update":           func(s *stateAccessor) error { processAttestingSetUpdate(s); return nil },
 }
 
 // runEpochProcessing runs a single epoch transition step.
@@ -462,6 +494,11 @@ var forkUpgrades = map[string]forkUpgrade{
 		preVersion:   spec.DataVersionGloas,
 		upgrade:      upgradeToHeze,
 		setForkEpoch: func(specs *consensus.ChainSpec, epoch *uint64) { specs.HezeForkEpoch = epoch },
+	},
+	"izar": {
+		preVersion:   spec.DataVersionHeze,
+		upgrade:      upgradeToIzar,
+		setForkEpoch: func(specs *consensus.ChainSpec, epoch *uint64) { specs.IzarForkEpoch = epoch },
 	},
 }
 
@@ -774,7 +811,7 @@ func (tc *specTestCase) metaBool(t *testing.T, key string, fallback bool) bool {
 // preset and config files. Every value is handed over as a string so it goes
 // through the same parser as the /eth/v1/config/spec response, which is what the
 // chain spec is written against.
-func loadSpecConfig(t *testing.T, configsDir, preset string) (*consensus.ChainSpec, map[string]any) {
+func loadSpecConfig(t *testing.T, configsDir, preset string) (*consensus.ChainSpec, map[string]any, map[string]any) {
 	values := map[string]any{}
 	for key, value := range specDomainTypes {
 		values[key] = value
@@ -795,16 +832,55 @@ func loadSpecConfig(t *testing.T, configsDir, preset string) (*consensus.ChainSp
 		}
 	}
 
+	specs, parsed := parseSpecValues(t, values)
+
+	return specs, parsed, values
+}
+
+// parseSpecValues builds a chain spec from raw spec values.
+func parseSpecValues(t *testing.T, values map[string]any) (*consensus.ChainSpec, map[string]any) {
 	parsed := utils.ParseSpecMap(values)
 	specs := &consensus.ChainSpec{}
 	if err := specs.ParseAdditive(parsed); err != nil {
-		t.Fatalf("failed to parse spec for preset %v: %v", preset, err)
+		t.Fatalf("failed to parse spec: %v", err)
 	}
 	if specs.SlotsPerEpoch == 0 {
-		t.Fatalf("incomplete spec for preset %v (SlotsPerEpoch=0)", preset)
+		t.Fatalf("incomplete spec (SlotsPerEpoch=0)")
 	}
 
 	return specs, parsed
+}
+
+// caseSpecLoader resolves the chain spec of a case: the preset's, with the case's
+// config.yaml applied on top when the case carries one.
+type caseSpecLoader struct {
+	base   *consensus.ChainSpec
+	values map[string]any
+	cache  map[string]*consensus.ChainSpec
+}
+
+func (l *caseSpecLoader) load(t *testing.T, tc *specTestCase) *consensus.ChainSpec {
+	if !tc.hasFile("config.yaml") {
+		return l.base
+	}
+
+	config := tc.readFile(t, "config.yaml")
+	if specs, ok := l.cache[config]; ok {
+		return specs
+	}
+
+	values := make(map[string]any, len(l.values))
+	for key, value := range l.values {
+		values[key] = value
+	}
+	for key, value := range parseFlatYaml(config) {
+		values[key] = value
+	}
+
+	specs, _ := parseSpecValues(t, values)
+	l.cache[config] = specs
+
+	return specs
 }
 
 // parseFlatYaml reads the `KEY: value` lines of a flat yaml document. The preset,

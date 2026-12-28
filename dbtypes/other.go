@@ -192,6 +192,37 @@ type ConsolidationRequestFilter struct {
 	WithOrphaned     uint8
 }
 
+type PQRegistrationFilter struct {
+	Builder       bool
+	MinSlot       uint64
+	MaxSlot       uint64
+	PublicKey     []byte
+	SourceAddress []byte
+	MinIndex      uint64
+	MaxIndex      uint64
+	OwnerName     string
+	OwnerIndex    *uint64
+	TargetIndex   *uint64
+	PQData        []byte
+	Results       []uint8
+	WithOrphaned  uint8
+}
+
+type PQRegistrationTxFilter struct {
+	Builder       bool
+	MinBlock      uint64
+	MaxBlock      uint64
+	PublicKey     []byte
+	SourceAddress []byte
+	MinIndex      uint64
+	MaxIndex      uint64
+	OwnerName     string
+	OwnerIndex    *uint64
+	TargetIndex   *uint64
+	PQData        []byte
+	WithOrphaned  uint8
+}
+
 type ConsolidationRequestTxFilter struct {
 	MinDequeue       uint64
 	MaxDequeue       uint64

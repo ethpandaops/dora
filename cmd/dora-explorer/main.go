@@ -273,6 +273,8 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/validators/activity", handlers.ValidatorsActivity).Methods("GET")
 	router.HandleFunc("/validators/withdrawal-dashboard", handlers.ValidatorsWithdrawalDashboard).Methods("GET")
 	router.HandleFunc("/validators/offline", handlers.ValidatorsOffline).Methods("GET")
+	router.HandleFunc("/validators/attesting_sets", handlers.ValidatorsAttestingSets).Methods("GET")
+	router.HandleFunc("/validators/attesting_sets/data", handlers.ValidatorsAttestingSetsData).Methods("GET")
 	router.HandleFunc("/validators/deposits", handlers.Deposits).Methods("GET")
 	router.HandleFunc("/validators/deposits/submit", handlers.SubmitDeposit).Methods("GET", "POST")
 	router.HandleFunc("/validators/initiated_deposits", handlers.InitiatedDeposits).Methods("GET")
@@ -288,6 +290,8 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/validators/consolidations", handlers.Consolidations).Methods("GET")
 	router.HandleFunc("/validators/queued_consolidations", handlers.QueuedConsolidations).Methods("GET")
 	router.HandleFunc("/validators/el_consolidations", handlers.ElConsolidations).Methods("GET")
+	router.HandleFunc("/validators/pq_registrations", handlers.ValidatorPQRegistrations).Methods("GET")
+	router.HandleFunc("/validators/el_pq_registrations", handlers.ElValidatorPQRegistrations).Methods("GET")
 	router.HandleFunc("/validators/submit_consolidations", handlers.SubmitConsolidation).Methods("GET")
 	router.HandleFunc("/validators/submit_withdrawals", handlers.SubmitWithdrawal).Methods("GET")
 	router.HandleFunc("/validator/{idxOrPubKey}", handlers.Validator).Methods("GET")
@@ -295,6 +299,8 @@ func startFrontend(router *mux.Router) {
 	router.HandleFunc("/builders", handlers.Builders).Methods("GET")
 	router.HandleFunc("/builders/deposits", handlers.BuilderDeposits).Methods("GET")
 	router.HandleFunc("/builders/exits", handlers.BuilderExits).Methods("GET")
+	router.HandleFunc("/builders/pq_registrations", handlers.BuilderPQRegistrations).Methods("GET")
+	router.HandleFunc("/builders/el_pq_registrations", handlers.ElBuilderPQRegistrations).Methods("GET")
 	router.HandleFunc("/builders/submit_deposit", handlers.SubmitBuilderDeposit).Methods("GET")
 	router.HandleFunc("/builders/submit_exit", handlers.SubmitBuilderExit).Methods("GET")
 	router.HandleFunc("/builder/{idxOrPubKey}", handlers.BuilderDetail).Methods("GET")
@@ -401,6 +407,7 @@ func startApi(router *mux.Router) {
 		{"/v1/voluntary_exits", api.APIVoluntaryExitsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/withdrawal_requests", api.APIWithdrawalRequestsV1, []string{"GET", "OPTIONS"}, 1},
 		{"/v1/consolidation_requests", api.APIConsolidationRequestsV1, []string{"GET", "OPTIONS"}, 1},
+		{"/v1/pq_registration_requests", api.APIPQRegistrationRequestsV1, []string{"GET", "OPTIONS"}, 1},
 
 		// MEV APIs
 		{"/v1/mev_blocks", api.APIMevBlocksV1, []string{"GET", "OPTIONS"}, 1},

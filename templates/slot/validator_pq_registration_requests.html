@@ -7,6 +7,7 @@
           <th class="border-0">Validator</th>
           <th class="border-0">Validator PubKey</th>
           <th class="border-0">PQ Data</th>
+          <th class="border-0">Sweep Threshold</th>
         </tr>
       </thead>
       <tbody>
@@ -31,12 +32,24 @@
               </div>
               0x{{ printf "%x" $req.PublicKey }}
             </td>
+            {{- if $req.IsConsolidation }}
+            <td>
+              Consolidate into
+              {{ if $req.TargetExists }}
+                {{ formatValidatorWithIndex $req.TargetIndex $req.TargetName }}
+              {{ else }}
+                <span class="text-monospace">0x{{ printf "%x" $req.TargetPublicKey }}</span>
+              {{ end }}
+            </td>
+            {{- else }}
             <td class="text-monospace">
               <div class="ellipsis-copy-btn">
                 <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $req.PQData }}"></i>
               </div>
               0x{{ printf "%x" $req.PQData }}
             </td>
+            {{- end }}
+            <td>{{ if $req.SweepThreshold }}{{ $req.SweepThreshold }} ETH{{ else }}<span class="text-muted">-</span>{{ end }}</td>
           </tr>
         {{ end }}
       </tbody>

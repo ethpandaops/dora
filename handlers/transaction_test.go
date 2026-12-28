@@ -425,12 +425,15 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 	contractVerifier := common.HexToAddress("0x4444444444444444444444444444444444444444")
 	explicit := common.HexToHash("0xabcd")
 
-	p256Frame, err := txtypes.ProtocolProofFrame(txtypes.P256Verifier, common.BytesToHash(paymaster.Bytes()), explicit)
+	payerFrame, err := txtypes.ProtocolProofFrame(txtypes.Secp256k1Verifier, common.BytesToHash(paymaster.Bytes()).Bytes(), explicit.Bytes())
 	if err != nil {
-		t.Fatalf("P256 proof frame: %v", err)
+		t.Fatalf("paymaster proof frame: %v", err)
 	}
 
-	sphincsFrame, err := txtypes.ProtocolProofFrame(txtypes.LeanSphincsVerifier, common.HexToHash("0x1122"), common.Hash{})
+	sphincsKey := make([]byte, txtypes.LeanSphincsPublicKeyLength)
+	sphincsKey[0] = 0x11
+
+	sphincsFrame, err := txtypes.ProtocolProofFrame(txtypes.LeanSphincsVerifier, sphincsKey, make([]byte, txtypes.LeanSphincsMessageLength))
 	if err != nil {
 		t.Fatalf("leanSPHINCS proof frame: %v", err)
 	}
@@ -438,9 +441,9 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 	frameTx := frameTestTx()
 	frameTx.Frames = append([]*txtypes.Frame{
 		txtypes.Secp256k1ProofFrame(frameTestSender),
-		p256Frame,
+		payerFrame,
 		sphincsFrame,
-		txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99"), common.Hash{}, []byte("witness"), 50_000),
+		txtypes.ProofFrame(contractVerifier, common.HexToHash("0x99").Bytes(), make([]byte, 32), []byte("witness"), 50_000),
 	}, frameTx.Frames...)
 
 	pageData := &models.TransactionPageData{
@@ -466,11 +469,11 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 		t.Errorf("entry 0: msg %x, %d parts, want the signature hash and v/r/s", sender.Msg, len(sender.Parts))
 	}
 
-	if payer.SchemeName != "P256" || payer.Role != "the paymaster, agreeing to be charged" || !bytes.Equal(payer.Msg, explicit.Bytes()) {
+	if payer.SchemeName != "secp256k1" || payer.Role != "the paymaster, agreeing to be charged" || !bytes.Equal(payer.Msg, explicit.Bytes()) {
 		t.Errorf("entry 1 = %+v, want the paymaster's over an explicit digest", payer)
 	}
 
-	// A leanSPHINCS key is a public key's hash and a contract verifier's key is its own
+	// A leanSPHINCS key is a public key and a contract verifier's key is its own
 	// business: neither names an account, so the key is shown as it is.
 	for _, entry := range []*models.TransactionPageDataSignature{sphincs, contract} {
 		if entry.HasSigner || len(entry.Parts) == 0 || entry.Parts[0].Name != "key" {
@@ -479,9 +482,10 @@ func TestFrameProofsAreNamedForWhatTheyAuthorise(t *testing.T) {
 
 	}
 
-	// A leanSPHINCS proof leads with the public key its claim hashes.
-	if len(sphincs.Parts) != 2 || sphincs.Parts[1].Name != "pk" || len(sphincs.Parts[1].Value) != txtypes.LeanSphincsPublicKeyLength {
-		t.Errorf("leanSPHINCS parts = %+v, want the key and the public key", sphincs.Parts)
+	// A leanSPHINCS claim carries the 40-byte public key and a 40-byte zero msg stands
+	// for the wide signature hash.
+	if len(sphincs.Parts) != 1 || len(sphincs.Parts[0].Value) != txtypes.LeanSphincsPublicKeyLength || len(sphincs.Msg) != 0 {
+		t.Errorf("leanSPHINCS parts = %+v, msg %x, want the public key over the signature hash", sphincs.Parts, sphincs.Msg)
 	}
 
 	if len(contract.Parts) != 1 {
@@ -601,25 +605,6 @@ func TestSecp256k1SignatureSplitsIntoVRS(t *testing.T) {
 		if got.Value[0] != want.first || got.Value[len(got.Value)-1] != want.last {
 			t.Errorf("part %q spans the wrong bytes: %x…%x", got.Name, got.Value[0], got.Value[len(got.Value)-1])
 		}
-	}
-}
-
-// A P256 proof carries the public key alongside the signature, which is what the signer
-// address is derived from.
-func TestP256SignatureSplitsIntoRSAndPublicKey(t *testing.T) {
-	parts := decodeFrameSignature(txtypes.P256Verifier, make([]byte, 128))
-
-	names := make([]string, 0, len(parts))
-	for _, part := range parts {
-		names = append(names, part.Name)
-
-		if len(part.Value) != 32 {
-			t.Errorf("part %q is %d bytes, want 32", part.Name, len(part.Value))
-		}
-	}
-
-	if strings.Join(names, ",") != "r,s,qx,qy" {
-		t.Errorf("parts = %v, want r,s,qx,qy", names)
 	}
 }
 

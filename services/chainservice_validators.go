@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
@@ -16,6 +18,8 @@ import (
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
+	"github.com/ethpandaops/go-eth2-client/spec/heze"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -24,8 +28,13 @@ func (bs *ChainService) GetValidatorByIndex(index phase0.ValidatorIndex, withBal
 	return bs.beaconIndexer.GetFullValidatorByIndex(index, currentEpoch, nil, withBalance)
 }
 
-func (bs *ChainService) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (bs *ChainService) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	return bs.beaconIndexer.GetValidatorIndexByPubkey(pubkey)
+}
+
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
+func (bs *ChainService) GetValidatorIndexByDepositPubkey(pubkey types.PubKey, withdrawalCredentials []byte) (phase0.ValidatorIndex, bool) {
+	return bs.beaconIndexer.GetValidatorIndexByDepositPubkey(pubkey, withdrawalCredentials)
 }
 
 // IsProjectedValidatorIndex reports whether the given index currently resolves to a
@@ -69,7 +78,16 @@ func (bs *ChainService) GetValidatorInclusionDistance(validatorIndex phase0.Vali
 }
 
 func (bs *ChainService) GetValidatorLiveness(validatorIndex phase0.ValidatorIndex, lookbackEpochs phase0.Epoch) uint64 {
-	validatorActivity, _ := bs.beaconIndexer.GetValidatorActivityCount(validatorIndex, bs.livenessStartEpoch(lookbackEpochs))
+	startEpoch := bs.livenessStartEpoch(lookbackEpochs)
+	validatorActivity, _ := bs.beaconIndexer.GetValidatorActivityCount(validatorIndex, startEpoch)
+
+	// epochs outside the attesting set had no duty to miss
+	for _, values := range bs.attestingSetsSince(startEpoch) {
+		if !values.IsAttesting(validatorIndex) {
+			validatorActivity++
+		}
+	}
+
 	if validatorActivity > uint64(lookbackEpochs) {
 		validatorActivity = uint64(lookbackEpochs)
 	}
@@ -82,7 +100,24 @@ func (bs *ChainService) GetValidatorLiveness(validatorIndex phase0.ValidatorInde
 // index. It walks the activity cache once and is meant for callers that iterate the
 // whole validator set; read it with ValidatorLivenessAt.
 func (bs *ChainService) GetValidatorLivenessCounts(lookbackEpochs phase0.Epoch) []uint8 {
-	counts := bs.beaconIndexer.GetValidatorActivityCounts(bs.livenessStartEpoch(lookbackEpochs))
+	startEpoch := bs.livenessStartEpoch(lookbackEpochs)
+	counts := bs.beaconIndexer.GetValidatorActivityCounts(startEpoch)
+
+	// epochs outside the attesting set had no duty to miss
+	if attestingSets := bs.attestingSetsSince(startEpoch); len(attestingSets) > 0 {
+		dutyCounts := make([]uint8, len(counts))
+		for _, values := range attestingSets {
+			for _, position := range values.AttestingIndices {
+				if index := values.ActiveIndices[position]; uint64(index) < uint64(len(dutyCounts)) {
+					dutyCounts[index]++
+				}
+			}
+		}
+		for i, count := range counts {
+			counts[i] = uint8(min(uint64(lookbackEpochs), uint64(count)+uint64(len(attestingSets))-uint64(dutyCounts[i])))
+		}
+	}
+
 	for i, count := range counts {
 		if uint64(count) > uint64(lookbackEpochs) {
 			counts[i] = uint8(lookbackEpochs)
@@ -90,6 +125,42 @@ func (bs *ChainService) GetValidatorLivenessCounts(lookbackEpochs phase0.Epoch) 
 	}
 
 	return counts
+}
+
+// attestingSetsSince returns the loaded attesting sets of the completed Izar epochs since startEpoch.
+func (bs *ChainService) attestingSetsSince(startEpoch phase0.Epoch) []*beacon.EpochStatsValues {
+	chainState := bs.consensusPool.GetChainState()
+	currentEpoch := chainState.CurrentEpoch()
+	if !chainState.GetSpecs().IsIzarActive(currentEpoch) {
+		return nil
+	}
+
+	bs.attestingSetsMutex.Lock()
+	defer bs.attestingSetsMutex.Unlock()
+
+	if bs.attestingSetsComplete && bs.attestingSetsEpoch == currentEpoch && bs.attestingSetsStart == startEpoch {
+		return bs.attestingSets
+	}
+
+	// duties of the current epoch are still open
+	attestingSets := make([]*beacon.EpochStatsValues, 0, 4)
+	complete := true
+	for epoch := startEpoch; epoch < currentEpoch; epoch++ {
+		var values *beacon.EpochStatsValues
+		if epochStats := bs.beaconIndexer.GetEpochStats(epoch, nil); epochStats != nil {
+			values = epochStats.GetValues(false)
+		}
+
+		if values != nil && values.AttestingIndices != nil {
+			attestingSets = append(attestingSets, values)
+		} else if chainState.GetSpecs().IsIzarActive(epoch) {
+			complete = false
+		}
+	}
+
+	bs.attestingSets, bs.attestingSetsEpoch, bs.attestingSetsStart, bs.attestingSetsComplete = attestingSets, currentEpoch, startEpoch, complete
+
+	return attestingSets
 }
 
 // ValidatorLivenessAt reads a validator's liveness from a GetValidatorLivenessCounts
@@ -370,6 +441,17 @@ type ValidatorWithIndex struct {
 	Validator *all.Validator
 }
 
+// pubkeyFilterPrefix returns a pubkey filter as a prefix of the stored key form: on an Izar
+// chain an XMSS key prefix is preceded by the zero bytes the stored form starts with.
+func (bs *ChainService) pubkeyFilterPrefix(prefix []byte) []byte {
+	chainState := bs.consensusPool.GetChainState()
+	if len(prefix) > izar.XMSSPubKeySize || !chainState.GetSpecs().IsIzarActive(chainState.CurrentEpoch()) {
+		return prefix
+	}
+
+	return append(make([]byte, izar.DepositPrefixSize, izar.DepositPrefixSize+len(prefix)), prefix...)
+}
+
 // balanceAt returns the balance at the given validator index, or 0 if the index is
 // beyond the balances slice. Projected (pending-deposit) validators live at indexes
 // past the on-chain balances array and always have a zero balance, so falling back to
@@ -390,27 +472,42 @@ func sortsByCurrentBalance(orderBy dbtypes.ValidatorOrder, balances []phase0.Gwe
 	return orderBy == dbtypes.ValidatorOrderBalanceAsc || orderBy == dbtypes.ValidatorOrderBalanceDesc
 }
 
-// GetValidatorPQRegistration returns the registered 72-byte PQ data (EIP-8483)
-// for a validator from the most recent loaded epoch state, if present.
-func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) ([72]byte, bool) {
+// GetValidatorPQRegistration returns the PQ registration (EIP-8483) of a validator
+// from the most recent loaded epoch state, if present.
+func (bs *ChainService) GetValidatorPQRegistration(validatorIndex phase0.ValidatorIndex) (heze.ValidatorPQRegistration, bool) {
 	if bs.beaconIndexer == nil {
-		return [72]byte{}, false
+		return heze.ValidatorPQRegistration{}, false
 	}
 	return bs.beaconIndexer.GetValidatorPQRegistration(validatorIndex, nil)
 }
 
-// GetValidatorPQRegistrations returns the registered 72-byte PQ data (EIP-8483)
-// for a batch of validator indices from the most recent loaded epoch state.
-func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex][72]byte {
+// GetValidatorPQRegistrations returns the PQ registrations (EIP-8483) of a batch of
+// validator indices from the most recent loaded epoch state.
+func (bs *ChainService) GetValidatorPQRegistrations(indices []phase0.ValidatorIndex) map[phase0.ValidatorIndex]heze.ValidatorPQRegistration {
 	if bs.beaconIndexer == nil {
 		return nil
 	}
 	return bs.beaconIndexer.GetValidatorPQRegistrations(indices, nil)
 }
 
+// GetPQRegistrationCounts returns the number of validator and builder PQ registrations (EIP-8483)
+// in the most recent loaded epoch state.
+func (bs *ChainService) GetPQRegistrationCounts() (uint64, uint64) {
+	if bs == nil || bs.beaconIndexer == nil {
+		return 0, 0
+	}
+	return bs.beaconIndexer.GetPQRegistrationCounts(nil)
+}
+
 // GetFilteredValidatorSet returns the validators matching the filter in the requested
 // order, merged from the beacon cache and the db, together with the total match count.
 func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbtypes.ValidatorFilter, withBalance bool) ([]v1all.Validator, uint64) {
+	if len(filter.PubKey) > 0 {
+		normalized := *filter
+		normalized.PubKey = bs.pubkeyFilterPrefix(filter.PubKey)
+		filter = &normalized
+	}
+
 	var overrideForkId *beacon.ForkKey
 
 	canonicalHead := bs.beaconIndexer.GetCanonicalHead(overrideForkId)
@@ -467,25 +564,22 @@ func (bs *ChainService) GetFilteredValidatorSet(ctx context.Context, filter *dbt
 			if pubkeylen > 48 {
 				pubkeylen = 48
 			}
-			if !bytes.Equal(validator.PublicKey[:pubkeylen], filter.PubKey) {
+			pubkey := types.ValidatorKey(validator)
+			if !bytes.Equal(pubkey[:pubkeylen], filter.PubKey) {
 				return nil
 			}
 		}
 		if filter.WithdrawalAddress != nil {
-			if validator.WithdrawalCredentials[0] != 0x01 && validator.WithdrawalCredentials[0] != 0x02 {
-				return nil
-			}
-			if !bytes.Equal(validator.WithdrawalCredentials[12:], filter.WithdrawalAddress[:]) {
+			address, hasAddress := types.ValidatorWithdrawalAddress(validator)
+			if !hasAddress || !bytes.Equal(address, filter.WithdrawalAddress[:]) {
 				return nil
 			}
 		}
-		if filter.WithdrawalCreds != nil && !bytes.Equal(validator.WithdrawalCredentials, filter.WithdrawalCreds) {
+		if filter.WithdrawalCreds != nil && !bytes.Equal(types.ValidatorCredentials(validator), filter.WithdrawalCreds) {
 			return nil
 		}
-		if len(filter.WithdrawalCredTypes) > 0 {
-			if len(validator.WithdrawalCredentials) == 0 || !slices.Contains(filter.WithdrawalCredTypes, validator.WithdrawalCredentials[0]) {
-				return nil
-			}
+		if len(filter.WithdrawalCredTypes) > 0 && !slices.Contains(filter.WithdrawalCredTypes, types.ValidatorCredType(validator)) {
+			return nil
 		}
 		if filter.ValidatorName != "" {
 			vname := bs.validatorNames.GetValidatorName(uint64(index))

@@ -24,14 +24,14 @@ func TestSignedHeaderRoundTripsInBothEncodings(t *testing.T) {
 	}
 
 	blsHeader := &all.SignedBeaconBlockHeader{Version: spec.DataVersionGloas, Message: message}
-	pqHeader := &all.SignedBeaconBlockHeader{Version: spec.DataVersionPQ, Message: message}
+	izarHeader := &all.SignedBeaconBlockHeader{Version: spec.DataVersionIzar, Message: message}
 
 	for i := range phase0.SignatureLength {
 		blsHeader.Signature[i] = byte(i + 1)
 	}
 
-	for i := range pqHeader.Signature {
-		pqHeader.Signature[i] = byte(i%251 + 1)
+	for i := range izarHeader.Signature {
+		izarHeader.Signature[i] = byte(i%251 + 1)
 	}
 
 	for _, tc := range []struct {
@@ -41,7 +41,7 @@ func TestSignedHeaderRoundTripsInBothEncodings(t *testing.T) {
 		wantSize    int
 	}{
 		{"bls", blsHeader, headerVersionBLS, signedHeaderSizeBLS},
-		{"pq", pqHeader, headerVersionPQ, signedHeaderSizePQ},
+		{"izar", izarHeader, headerVersionIzar, signedHeaderSizeIzar},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			version, ssz, err := MarshalSignedBeaconBlockHeaderSSZ(tc.header)
@@ -103,9 +103,9 @@ func TestSignedHeaderRoundTripsInBothEncodings(t *testing.T) {
 func TestSignedExecutionPayloadEnvelopeRoundTripsByVersion(t *testing.T) {
 	ds := dynssz.GetGlobalDynSsz()
 
-	var valPQ [72]byte
+	var valPQ [80]byte
 	valPQ[0], valPQ[63] = 0xaa, 0xbb
-	var bldPQ [36]byte
+	var bldPQ [40]byte
 	bldPQ[0], bldPQ[31] = 0xcc, 0xdd
 
 	makeEnvelope := func(version spec.DataVersion) *all.SignedExecutionPayloadEnvelope {
@@ -185,9 +185,9 @@ func TestSignedExecutionPayloadEnvelopeRoundTripsByVersion(t *testing.T) {
 
 func TestHezeSignedBeaconBlockRoundTrip(t *testing.T) {
 	ds := dynssz.GetGlobalDynSsz()
-	var valPQ [72]byte
+	var valPQ [80]byte
 	valPQ[0] = 0xab
-	var bldPQ [36]byte
+	var bldPQ [40]byte
 	bldPQ[0] = 0xcd
 
 	block := &all.SignedBeaconBlock{

@@ -224,7 +224,7 @@ func onboardBuildersFromPendingDeposits(s *stateAccessor) []*electra.PendingDepo
 
 	validatorPubkeys := make(map[phase0.BLSPubKey]bool, len(s.Validators))
 	for _, v := range s.Validators {
-		validatorPubkeys[phase0.BLSPubKey(v.PublicKey)] = true
+		validatorPubkeys[validatorKey(v)] = true
 	}
 
 	sigValid := batchVerifyOnboardingSignatures(s)

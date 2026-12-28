@@ -402,8 +402,8 @@ type TransactionPageDataFrame struct {
 	MethodID []byte  `json:"method_id"`
 
 	// A PROOF frame (EIP-8141) asserts the claim (verifier, key, msg): its target is the
-	// verifier and its data is key || msg || proof. ProofMsgIsSigHash marks a zero msg,
-	// which stands for the transaction's signature hash.
+	// verifier and its data is len(key) || len(msg) || key || msg || proof.
+	// ProofMsgIsSigHash marks a zero msg, which stands for the transaction's signature hash.
 	IsProof           bool   `json:"is_proof"`
 	ProofVerifierName string `json:"proof_verifier_name"`
 	ProofKey          []byte `json:"proof_key"`

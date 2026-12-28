@@ -18,9 +18,10 @@ func InsertValidator(ctx context.Context, tx *sqlx.Tx, validator *dbtypes.Valida
 			INSERT INTO validators (
 				validator_index, pubkey, withdrawal_credentials, effective_balance,
 				slashed, activation_eligibility_epoch, activation_epoch,
-				exit_epoch, withdrawable_epoch, cred_type
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+				exit_epoch, withdrawable_epoch, cred_type, vrf_root, max_effective_balance
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			ON CONFLICT (validator_index) DO UPDATE SET
+				pubkey = excluded.pubkey,
 				withdrawal_credentials = excluded.withdrawal_credentials,
 				effective_balance = excluded.effective_balance,
 				slashed = excluded.slashed,
@@ -28,13 +29,15 @@ func InsertValidator(ctx context.Context, tx *sqlx.Tx, validator *dbtypes.Valida
 				activation_epoch = excluded.activation_epoch,
 				exit_epoch = excluded.exit_epoch,
 				withdrawable_epoch = excluded.withdrawable_epoch,
-				cred_type = excluded.cred_type`,
+				cred_type = excluded.cred_type,
+				vrf_root = excluded.vrf_root,
+				max_effective_balance = excluded.max_effective_balance`,
 		dbtypes.DBEngineSqlite: `
 			INSERT OR REPLACE INTO validators (
 				validator_index, pubkey, withdrawal_credentials, effective_balance,
 				slashed, activation_eligibility_epoch, activation_epoch,
-				exit_epoch, withdrawable_epoch, cred_type
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				exit_epoch, withdrawable_epoch, cred_type, vrf_root, max_effective_balance
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 	}),
 		validator.ValidatorIndex,
 		validator.Pubkey,
@@ -45,7 +48,9 @@ func InsertValidator(ctx context.Context, tx *sqlx.Tx, validator *dbtypes.Valida
 		validator.ActivationEpoch,
 		validator.ExitEpoch,
 		validator.WithdrawableEpoch,
-		validator.CredType)
+		validator.CredType,
+		validator.VrfRoot,
+		validator.MaxEffectiveBalance)
 
 	if err != nil {
 		return fmt.Errorf("error inserting validator: %v", err)
@@ -59,14 +64,14 @@ func InsertValidatorBatch(ctx context.Context, tx *sqlx.Tx, validators []*dbtype
 		return nil
 	}
 
-	valueArgs := make([]interface{}, 0, len(validators)*10)
+	valueArgs := make([]interface{}, 0, len(validators)*12)
 	var values strings.Builder
 	for i, validator := range validators {
 		if i > 0 {
 			values.WriteByte(',')
 		}
 		values.WriteByte('(')
-		appendDollarPlaceholders(&values, i*10+1, 10, ", ")
+		appendDollarPlaceholders(&values, i*12+1, 12, ", ")
 		values.WriteByte(')')
 		valueArgs = append(valueArgs,
 			validator.ValidatorIndex,
@@ -78,7 +83,9 @@ func InsertValidatorBatch(ctx context.Context, tx *sqlx.Tx, validators []*dbtype
 			validator.ActivationEpoch,
 			validator.ExitEpoch,
 			validator.WithdrawableEpoch,
-			validator.CredType)
+			validator.CredType,
+			validator.VrfRoot,
+			validator.MaxEffectiveBalance)
 	}
 
 	stmt := fmt.Sprintf(EngineQuery(map[dbtypes.DBEngineType]string{
@@ -86,9 +93,10 @@ func InsertValidatorBatch(ctx context.Context, tx *sqlx.Tx, validators []*dbtype
 			INSERT INTO validators (
 				validator_index, pubkey, withdrawal_credentials, effective_balance,
 				slashed, activation_eligibility_epoch, activation_epoch,
-				exit_epoch, withdrawable_epoch, cred_type
+				exit_epoch, withdrawable_epoch, cred_type, vrf_root, max_effective_balance
 			) VALUES %s
 			ON CONFLICT (validator_index) DO UPDATE SET
+				pubkey = excluded.pubkey,
 				withdrawal_credentials = excluded.withdrawal_credentials,
 				effective_balance = excluded.effective_balance,
 				slashed = excluded.slashed,
@@ -96,12 +104,14 @@ func InsertValidatorBatch(ctx context.Context, tx *sqlx.Tx, validators []*dbtype
 				activation_epoch = excluded.activation_epoch,
 				exit_epoch = excluded.exit_epoch,
 				withdrawable_epoch = excluded.withdrawable_epoch,
-				cred_type = excluded.cred_type`,
+				cred_type = excluded.cred_type,
+				vrf_root = excluded.vrf_root,
+				max_effective_balance = excluded.max_effective_balance`,
 		dbtypes.DBEngineSqlite: `
 			INSERT OR REPLACE INTO validators (
 				validator_index, pubkey, withdrawal_credentials, effective_balance,
 				slashed, activation_eligibility_epoch, activation_epoch,
-				exit_epoch, withdrawable_epoch, cred_type
+				exit_epoch, withdrawable_epoch, cred_type, vrf_root, max_effective_balance
 			) VALUES %s`,
 	}), values.String())
 
@@ -361,7 +371,7 @@ func StreamValidatorsByIndexes(ctx context.Context, indexes []uint64, cb func(va
 		SELECT
 			validator_index, pubkey, withdrawal_credentials, effective_balance,
 			slashed, activation_eligibility_epoch, activation_epoch,
-			exit_epoch, withdrawable_epoch
+			exit_epoch, withdrawable_epoch, vrf_root, max_effective_balance
 		FROM validators
 		WHERE validator_index in (`)
 
@@ -398,6 +408,8 @@ func StreamValidatorsByIndexes(ctx context.Context, indexes []uint64, cb func(va
 				&validator.ActivationEpoch,
 				&validator.ExitEpoch,
 				&validator.WithdrawableEpoch,
+				&validator.VrfRoot,
+				&validator.MaxEffectiveBalance,
 			)
 			if err != nil {
 				return fmt.Errorf("error scanning validator: %v", err)

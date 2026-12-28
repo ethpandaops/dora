@@ -75,7 +75,7 @@
           <tr>
             <td>{{ formatValidatorWithIndex $blschange.ValidatorIndex $blschange.ValidatorName }}</td>
             <td>0x{{ printf "%x" $blschange.Signature }}</td>
-            <td>0x{{ printf "%x" $blschange.BlsPubkey }}</td>
+            <td>0x{{ formatPubKey $blschange.BlsPubkey }}</td>
             <td>{{ ethAddressLink $blschange.Address }}</td>
           </tr>
         {{ end }}

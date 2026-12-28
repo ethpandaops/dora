@@ -264,7 +264,7 @@ func buildNetworkOverviewData(ctx context.Context) (*APINetworkOverviewData, tim
 	if recentEpochStatsValues != nil {
 		validatorStats.ActiveValidatorCount = recentEpochStatsValues.ActiveValidators
 		validatorStats.TotalActiveBalance = uint64(recentEpochStatsValues.ActiveBalance)
-		validatorStats.TotalEligibleEther = uint64(recentEpochStatsValues.EffectiveBalance)
+		validatorStats.TotalEligibleEther = uint64(recentEpochStatsValues.VotingBalance())
 		if recentEpochStatsValues.ActiveValidators > 0 {
 			validatorStats.AverageBalance = uint64(recentEpochStatsValues.ActiveBalance) / recentEpochStatsValues.ActiveValidators
 		}

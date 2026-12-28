@@ -146,7 +146,7 @@ func APIEpochsV1(w http.ResponseWriter, r *http.Request) {
 			if epochStatsValues != nil {
 				epochInfo.Validators = epochStatsValues.ActiveValidators
 				epochInfo.ValidatorBalance = uint64(epochStatsValues.ActiveBalance)
-				epochInfo.EligibleEther = uint64(epochStatsValues.EffectiveBalance)
+				epochInfo.EligibleEther = uint64(epochStatsValues.VotingBalance())
 			}
 		}
 

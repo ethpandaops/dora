@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
@@ -151,7 +153,7 @@ func APIValidatorNamesV1(w http.ResponseWriter, r *http.Request) {
 
 		if validator != nil {
 			validatorInfo.Name = services.GlobalBeaconService.GetValidatorName(index)
-			validatorInfo.PublicKey = fmt.Sprintf("0x%x", validator.Validator.PublicKey[:])
+			validatorInfo.PublicKey = types.ValidatorKey(validator.Validator).String()
 		}
 
 		validatorNames = append(validatorNames, validatorInfo)
@@ -164,17 +166,14 @@ func APIValidatorNamesV1(w http.ResponseWriter, r *http.Request) {
 
 		// Decode hex string
 		pubkeyBytes, err := hex.DecodeString(pubkeyStr)
-		if err != nil || len(pubkeyBytes) != 48 {
+		pubkey, isPubKey := types.PubKeyFromBytes(pubkeyBytes)
+		if err != nil || !isPubKey {
 			validatorNames = append(validatorNames, &APIValidatorNameInfo{
 				PublicKey: "0x" + pubkeyStr,
 				Found:     false,
 			})
 			continue
 		}
-
-		// Convert to BLS public key
-		var pubkey phase0.BLSPubKey
-		copy(pubkey[:], pubkeyBytes)
 
 		// Look up validator by public key
 		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey)

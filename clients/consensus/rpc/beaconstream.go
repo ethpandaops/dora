@@ -14,6 +14,8 @@ import (
 	"time"
 
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
+	"github.com/ethpandaops/go-eth2-client/spec"
+	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
@@ -510,11 +512,19 @@ func (bs *BeaconStream) processExecutionPayloadAvailableEvent(evt eventstream.St
 	}
 }
 
-// parseExecutionPayloadBidEvent decodes an execution_payload_bid stream event.
-// Most clients wrap the event in a versioned envelope ({"version":"gloas","data":{...}}),
-// but Nimbus sends the bare SignedExecutionPayloadBid container. The envelope is
-// unwrapped when present, otherwise the raw payload is decoded directly.
-func parseExecutionPayloadBidEvent(data []byte) (*gloas.SignedExecutionPayloadBid, error) {
+// parseExecutionPayloadBidEvent decodes an execution_payload_bid stream event, with or
+// without the versioned envelope.
+func parseExecutionPayloadBidEvent(data []byte) (*all.SignedExecutionPayloadBid, error) {
+	parsed := &all.SignedExecutionPayloadBid{}
+
+	versioned := &spec.VersionedSignedExecutionPayloadBid{}
+	if err := json.Unmarshal(data, versioned); err == nil {
+		if err := parsed.FromVersioned(versioned); err == nil {
+			return parsed, nil
+		}
+	}
+
+	// envelope without a usable version: read the bid as a Gloas one
 	var envelope struct {
 		Data json.RawMessage `json:"data"`
 	}
@@ -522,10 +532,15 @@ func parseExecutionPayloadBidEvent(data []byte) (*gloas.SignedExecutionPayloadBi
 		data = envelope.Data
 	}
 
-	parsed := &gloas.SignedExecutionPayloadBid{}
-	if err := json.Unmarshal(data, parsed); err != nil {
+	bid := &gloas.SignedExecutionPayloadBid{}
+	if err := json.Unmarshal(data, bid); err != nil {
 		return nil, err
 	}
+
+	if err := parsed.FromView(bid); err != nil {
+		return nil, err
+	}
+
 	return parsed, nil
 }
 

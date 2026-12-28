@@ -25,10 +25,19 @@ func processJustificationAndFinalization(s *stateAccessor) error {
 		s.JustificationBits[0] = (s.JustificationBits[0] << 1) & 0x0F
 	}
 
-	totalActiveBalance := s.getTotalActiveBalance()
+	// Modified in Izar (EIP-8558): only target votes of the core count, against the core's stake.
+	var totalActiveBalance, previousTargetBalance, currentTargetBalance phase0.Gwei
+	if s.isIzar() {
+		totalActiveBalance = s.getTotalCoreBalance()
+		previousTargetBalance = s.getCoreTargetBalance(previousEpoch)
+		currentTargetBalance = s.getCoreTargetBalance(currentEpoch)
+	} else {
+		totalActiveBalance = s.getTotalActiveBalance()
+		previousTargetBalance = s.getUnslashedParticipatingBalance(TimelyTargetFlagIndex, previousEpoch)
+		currentTargetBalance = s.getUnslashedParticipatingBalance(TimelyTargetFlagIndex, currentEpoch)
+	}
 
 	// Previous epoch justification
-	previousTargetBalance := s.getUnslashedParticipatingBalance(TimelyTargetFlagIndex, previousEpoch)
 	if previousTargetBalance*3 >= totalActiveBalance*2 {
 		s.CurrentJustifiedCheckpoint = &phase0.Checkpoint{
 			Epoch: previousEpoch,
@@ -40,7 +49,6 @@ func processJustificationAndFinalization(s *stateAccessor) error {
 	}
 
 	// Current epoch justification
-	currentTargetBalance := s.getUnslashedParticipatingBalance(TimelyTargetFlagIndex, currentEpoch)
 	if currentTargetBalance*3 >= totalActiveBalance*2 {
 		s.CurrentJustifiedCheckpoint = &phase0.Checkpoint{
 			Epoch: currentEpoch,

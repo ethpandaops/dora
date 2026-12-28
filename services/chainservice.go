@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -34,8 +35,14 @@ import (
 )
 
 type ChainService struct {
-	ctx                   context.Context
-	logger                logrus.FieldLogger
+	ctx    context.Context
+	logger logrus.FieldLogger
+
+	attestingSetsMutex    sync.Mutex
+	attestingSets         []*beacon.EpochStatsValues
+	attestingSetsEpoch    phase0.Epoch
+	attestingSetsStart    phase0.Epoch
+	attestingSetsComplete bool
 	consensusPool         *consensus.Pool
 	executionPool         *execution.Pool
 	beaconIndexer         *beacon.Indexer
@@ -48,6 +55,8 @@ type ChainService struct {
 	withdrawalIndexer     *syscontracts.WithdrawalIndexer
 	builderDepositIndexer *syscontracts.BuilderDepositIndexer
 	builderExitIndexer    *syscontracts.BuilderExitIndexer
+	validatorPQRegIndexer *syscontracts.PQRegistrationIndexer
+	builderPQRegIndexer   *syscontracts.PQRegistrationIndexer
 	mevRelayIndexer       *mevrelay.MevIndexer
 	snooperManager        *snooper.SnooperManager
 	txIndexer             *txindexer.TxIndexer
@@ -405,6 +414,8 @@ func (cs *ChainService) StartService() error {
 	cs.withdrawalIndexer = syscontracts.NewWithdrawalIndexer(executionIndexerCtx)
 	cs.builderDepositIndexer = syscontracts.NewBuilderDepositIndexer(executionIndexerCtx)
 	cs.builderExitIndexer = syscontracts.NewBuilderExitIndexer(executionIndexerCtx)
+	cs.validatorPQRegIndexer = syscontracts.NewValidatorPQRegistrationIndexer(executionIndexerCtx)
+	cs.builderPQRegIndexer = syscontracts.NewBuilderPQRegistrationIndexer(executionIndexerCtx)
 
 	// start EL transaction indexer if enabled
 	if utils.Config.ExecutionIndexer.Enabled {
@@ -481,6 +492,13 @@ func (bs *ChainService) GetBuilderDepositIndexer() *syscontracts.BuilderDepositI
 
 func (bs *ChainService) GetBuilderExitIndexer() *syscontracts.BuilderExitIndexer {
 	return bs.builderExitIndexer
+}
+
+func (bs *ChainService) GetPQRegistrationIndexer(builder bool) *syscontracts.PQRegistrationIndexer {
+	if builder {
+		return bs.builderPQRegIndexer
+	}
+	return bs.validatorPQRegIndexer
 }
 
 func (bs *ChainService) GetSnooperManager() *snooper.SnooperManager {
@@ -656,7 +674,7 @@ func (bs *ChainService) GetBuilderName(builderIndex uint64) string {
 
 // GetBuilderNameByPubkey returns the configured name of the builder with the given pubkey,
 // including builders whose index has been reused since.
-func (bs *ChainService) GetBuilderNameByPubkey(pubkey phase0.BLSPubKey) string {
+func (bs *ChainService) GetBuilderNameByPubkey(pubkey types.PubKey) string {
 	return bs.builderNames.GetBuilderNameByPubkey(pubkey)
 }
 

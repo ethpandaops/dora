@@ -18,7 +18,7 @@ func TestProofFrameBytesCountAsWitness(t *testing.T) {
 	}
 
 	_, frameData, witness := ExtractFrameTxDataChunks(tx)
-	if frameData != txtypes.ProofClaimLength+3 || witness != txtypes.Secp256k1ProofLength {
+	if frameData != txtypes.Secp256k1ClaimLength+3 || witness != txtypes.Secp256k1ProofLength {
 		t.Fatalf("frame data %d, witness %d", frameData, witness)
 	}
 }
