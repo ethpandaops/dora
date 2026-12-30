@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
@@ -199,7 +202,7 @@ func buildFilteredIncludedDepositsPageData(ctx context.Context, pageIdx uint64, 
 		Filter: &dbtypes.DepositTxFilter{
 			MinIndex:            minIndex,
 			MaxIndex:            maxIndex,
-			PublicKey:           common.FromHex(publickey),
+			PublicKey:           utils.ParsePubKeyFilter(publickey),
 			ValidatorName:       vname,
 			MinAmount:           minAmount,
 			MaxAmount:           maxAmount,
@@ -248,7 +251,7 @@ func buildFilteredIncludedDepositsPageData(ctx context.Context, pageIdx uint64, 
 		}
 
 		// Add validator status
-		owner := resolveDepositPubkeyOwner(phase0.BLSPubKey(deposit.PublicKey()))
+		owner := resolveDepositPubkeyOwner(types.PubKey(deposit.PublicKey()))
 		switch {
 		case owner.Validator != nil:
 			depositData.ValidatorExists = true

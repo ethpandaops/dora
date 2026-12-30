@@ -16,9 +16,10 @@ import (
 // grouped by the epoch's first slot to allow efficient range deletion.
 const (
 	// Duties key record types (stored at byte offset 10).
-	DutiesRecordMeta       uint8 = 0 // per-epoch header
-	DutiesRecordCommittees uint8 = 1 // per-slot attester committees
-	DutiesRecordPtc        uint8 = 2 // per-slot PTC members
+	DutiesRecordMeta        uint8 = 0 // per-epoch header
+	DutiesRecordCommittees  uint8 = 1 // per-slot attester committees
+	DutiesRecordPtc         uint8 = 2 // per-slot PTC members
+	DutiesRecordAggregators uint8 = 3 // per-slot aggregation committees
 
 	// DutiesKeyLen: [ns:2][firstSlot:8][type:1][slotIndex:2] = 13 bytes
 	DutiesKeyLen = 2 + 8 + 1 + 2
@@ -110,6 +111,20 @@ func (e *PebbleEngine) addDuties(duties *types.EpochDuties, keyFn func(recordTyp
 		}
 	}
 
+	if duties.AggregatorsPerCommittee > 0 {
+		for slotIndex, aggregators := range duties.Aggregators {
+			blob, err := types.EncodeSlotCommittees(aggregators)
+			if err != nil {
+				return 0, fmt.Errorf("failed to encode slot %d aggregators: %w", slotIndex, err)
+			}
+			key := keyFn(DutiesRecordAggregators, uint16(slotIndex))
+			if err := batch.Set(key, blob, nil); err != nil {
+				return 0, fmt.Errorf("failed to set slot %d aggregators: %w", slotIndex, err)
+			}
+			total += int64(len(key) + len(blob))
+		}
+	}
+
 	if err := batch.Commit(pebble.Sync); err != nil {
 		return 0, fmt.Errorf("failed to commit duties: %w", err)
 	}
@@ -149,19 +164,37 @@ func (e *PebbleEngine) GetEpochDuties(_ context.Context, firstSlot uint64) (*typ
 	}
 
 	d := &types.EpochDuties{
-		FirstSlot:         firstSlot,
-		Epoch:             header.Epoch,
-		ValidatorCount:    header.ValidatorCount,
-		SlotsPerEpoch:     header.SlotsPerEpoch,
-		CommitteesPerSlot: header.CommitteesPerSlot,
-		PtcSize:           header.PtcSize,
-		Committees:        make([][][]uint64, header.SlotsPerEpoch),
+		FirstSlot:               firstSlot,
+		Epoch:                   header.Epoch,
+		ValidatorCount:          header.ValidatorCount,
+		SlotsPerEpoch:           header.SlotsPerEpoch,
+		CommitteesPerSlot:       header.CommitteesPerSlot,
+		PtcSize:                 header.PtcSize,
+		AggregatorsPerCommittee: header.AggregatorsPerCommittee,
+		Committees:              make([][][]uint64, header.SlotsPerEpoch),
 	}
 	if header.PtcSize > 0 {
 		d.Ptc = make([][]uint64, header.SlotsPerEpoch)
 	}
+	if header.AggregatorsPerCommittee > 0 {
+		d.Aggregators = make([][][]uint64, header.SlotsPerEpoch)
+	}
 
 	for slotIndex := range header.SlotsPerEpoch {
+		if header.AggregatorsPerCommittee > 0 {
+			aggBlob, err := e.getDutiesValue(MakeDutiesKey(firstSlot, DutiesRecordAggregators, uint16(slotIndex)))
+			if err != nil {
+				return nil, err
+			}
+			if aggBlob != nil {
+				aggregators, err := types.DecodeSlotCommittees(aggBlob)
+				if err != nil {
+					return nil, err
+				}
+				d.Aggregators[slotIndex] = aggregators
+			}
+		}
+
 		blob, err := e.getDutiesValue(MakeDutiesKey(firstSlot, DutiesRecordCommittees, uint16(slotIndex)))
 		if err != nil {
 			return nil, err
@@ -192,6 +225,16 @@ func (e *PebbleEngine) GetEpochDuties(_ context.Context, firstSlot uint64) (*typ
 func (e *PebbleEngine) GetSlotCommittees(_ context.Context, firstSlot uint64, slot uint64) ([][]uint64, error) {
 	slotIndex := slot - firstSlot
 	blob, err := e.getDutiesValue(MakeDutiesKey(firstSlot, DutiesRecordCommittees, uint16(slotIndex)))
+	if err != nil || blob == nil {
+		return nil, err
+	}
+	return types.DecodeSlotCommittees(blob)
+}
+
+// GetSlotAggregators reads the aggregation committees for a single slot.
+func (e *PebbleEngine) GetSlotAggregators(_ context.Context, firstSlot uint64, slot uint64) ([][]uint64, error) {
+	slotIndex := slot - firstSlot
+	blob, err := e.getDutiesValue(MakeDutiesKey(firstSlot, DutiesRecordAggregators, uint16(slotIndex)))
 	if err != nil || blob == nil {
 		return nil, err
 	}

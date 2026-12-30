@@ -10,10 +10,14 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/sirupsen/logrus"
 )
 
@@ -28,13 +32,18 @@ func parseValidatorParamsToIndices(origParam string, limit int) (indices []phase
 		return nil, fmt.Errorf("only a maximum of %d query parameters are allowed", limit)
 	}
 	for _, param := range params {
-		if strings.Contains(param, "0x") || len(param) == 96 {
-			pubkey, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
+		if strings.Contains(param, "0x") || len(param) == 96 || len(param) == 2*pq.XMSSPubKeySize {
+			keyBytes, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
 			if err != nil {
 				return nil, fmt.Errorf("invalid validator-parameter")
 			}
 
-			indice, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(pubkey))
+			pubkey, ok := types.PubKeyFromBytes(keyBytes)
+			if !ok {
+				return nil, fmt.Errorf("invalid validator-parameter")
+			}
+
+			indice, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey)
 			if !found {
 				return nil, fmt.Errorf("validator pubkey %s not found", param)
 			}
@@ -63,13 +72,12 @@ func parseValidatorParamsToPubkeys(ctx context.Context, origParam string, limit 
 	indicePubkeyPos := map[int]phase0.ValidatorIndex{}
 
 	for _, param := range params {
-		if strings.Contains(param, "0x") || len(param) == 96 {
-			pubkey, err := hex.DecodeString(strings.Replace(param, "0x", "", -1))
-			if err != nil {
+		if strings.Contains(param, "0x") || len(param) == 96 || len(param) == 2*pq.XMSSPubKeySize {
+			if _, err := hex.DecodeString(strings.Replace(param, "0x", "", -1)); err != nil {
 				return nil, fmt.Errorf("invalid validator-parameter")
 			}
 
-			pubkeys = append(pubkeys, pubkey)
+			pubkeys = append(pubkeys, utils.ParsePubKeyFilter(param))
 		} else {
 			index, err := strconv.ParseUint(param, 10, 64)
 			if err != nil {
@@ -96,7 +104,7 @@ func parseValidatorParamsToPubkeys(ctx context.Context, origParam string, limit 
 
 		for i, indice := range indicePubkeyPos {
 			if validator, ok := validatorsMap[indice]; ok {
-				pubkeys[i] = validator.Validator.PublicKey[:]
+				pubkeys[i] = types.ValidatorKey(validator.Validator).Bytes()
 			}
 		}
 	}

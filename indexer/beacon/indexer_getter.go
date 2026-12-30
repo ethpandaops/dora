@@ -8,6 +8,9 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
+	"github.com/ethpandaops/dora/types"
+
 	btypes "github.com/ethpandaops/dora/blockdb/types"
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/db"
@@ -19,6 +22,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
 
@@ -387,7 +391,7 @@ func (indexer *Indexer) GetActivationExitQueueLengths(epoch phase0.Epoch, overri
 // Validators projected from the pending_deposits queue resolve too, from a separate
 // in-memory map: their index is an estimate that changes as the queue drains, so it must
 // never be written to the persistent pubkey cache.
-func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phase0.ValidatorIndex, bool) {
+func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
 	if index, found := indexer.pubkeyCache.Get(pubkey); found {
 		return index, true
 	}
@@ -395,9 +399,47 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey phase0.BLSPubKey) (phas
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
 }
 
+// DepositPubkey returns the key a deposit naming pubkey is for: on a pq chain a legacy BLS
+// key maps to the XMSS key derived from it.
+func (indexer *Indexer) DepositPubkey(pubkey types.PubKey) types.PubKey {
+	if pubkey.IsXMSS() {
+		return pubkey
+	}
+
+	chainState := indexer.consensusPool.GetChainState()
+	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+		return pubkey
+	}
+
+	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey)))
+}
+
+// BuilderExitPubkey returns the key a builder exit request naming pubkey is for: on a pq
+// chain only the XMSS key part is read.
+func (indexer *Indexer) BuilderExitPubkey(pubkey types.PubKey) types.PubKey {
+	chainState := indexer.consensusPool.GetChainState()
+	if specs := chainState.GetSpecs(); specs == nil || !specs.IsPqActive(chainState.CurrentEpoch()) {
+		return pubkey
+	}
+
+	exitKey, _ := types.PubKeyFromBytes(pubkey[pq.DepositPrefixSize:])
+
+	return exitKey
+}
+
+// GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
+func (indexer *Indexer) GetValidatorIndexByDepositPubkey(pubkey types.PubKey) (phase0.ValidatorIndex, bool) {
+	return indexer.GetValidatorIndexByPubkey(indexer.DepositPubkey(pubkey))
+}
+
+// GetBuilderIndexByDepositPubkey returns the builder a deposit naming pubkey is for.
+func (indexer *Indexer) GetBuilderIndexByDepositPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
+	return indexer.GetBuilderIndexByPubkey(indexer.DepositPubkey(pubkey))
+}
+
 // GetBuilderIndexByPubkey returns the builder index for a given pubkey (EIP-8282).
 // Builders have a dedicated pubkey cache, separate from validators.
-func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey phase0.BLSPubKey) (gloas.BuilderIndex, bool) {
+func (indexer *Indexer) GetBuilderIndexByPubkey(pubkey types.PubKey) (gloas.BuilderIndex, bool) {
 	idx, found := indexer.builderPubkeyCache.Get(pubkey)
 	return gloas.BuilderIndex(idx), found
 }
@@ -808,7 +850,7 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

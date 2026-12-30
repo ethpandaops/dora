@@ -281,3 +281,64 @@ func TestIndexListRoundTrip(t *testing.T) {
 		t.Fatalf("index list mismatch: got %v want %v", got, indices)
 	}
 }
+
+func TestEpochDutiesAggregatorsRoundTrip(t *testing.T) {
+	for _, withRoot := range []bool{false, true} {
+		src := buildTestEpochDuties(4096, 32, 2, 16)
+		if withRoot {
+			src.DependentRoot = [32]byte{1}
+		}
+		src.AggregatorsPerCommittee = 4
+		src.Aggregators = make([][][]uint64, src.SlotsPerEpoch)
+		for slotIndex := range src.SlotsPerEpoch {
+			src.Aggregators[slotIndex] = make([][]uint64, src.CommitteesPerSlot)
+			for c := range src.CommitteesPerSlot {
+				members := src.Committees[slotIndex][c][:4]
+				if slotIndex == 3 && c == 1 {
+					members = members[:2]
+				}
+				src.Aggregators[slotIndex][c] = append([]uint64{}, members...)
+			}
+		}
+
+		encoded, err := EncodeEpochDuties(src)
+		if err != nil {
+			t.Fatalf("encode failed: %v", err)
+		}
+
+		got, err := DecodeEpochDuties(src.FirstSlot, encoded)
+		if err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		if got.AggregatorsPerCommittee != 4 || !reflect.DeepEqual(got.Aggregators, src.Aggregators) {
+			t.Fatalf("aggregators mismatch after round-trip")
+		}
+		if !reflect.DeepEqual(got.Ptc, src.Ptc) || !reflect.DeepEqual(got.Committees, src.Committees) {
+			t.Fatalf("ptc or committees changed by the aggregator section")
+		}
+
+		header, err := DecodeDutiesHeader(encoded)
+		if err != nil {
+			t.Fatalf("header decode failed: %v", err)
+		}
+		for slotIndex := range src.SlotsPerEpoch {
+			off, length := header.AggregatorSlotRange(slotIndex)
+			if !reflect.DeepEqual(header.SplitSlotAggregators(encoded[off:off+length]), src.Aggregators[slotIndex]) {
+				t.Fatalf("slot %d aggregators mismatch via ranged access", slotIndex)
+			}
+		}
+	}
+
+	plain := buildTestEpochDuties(4096, 32, 2, 16)
+	encoded, err := EncodeEpochDuties(plain)
+	if err != nil {
+		t.Fatalf("encode failed: %v", err)
+	}
+	got, err := DecodeEpochDuties(plain.FirstSlot, encoded)
+	if err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if got.AggregatorsPerCommittee != 0 || got.Aggregators != nil {
+		t.Fatalf("objects without aggregators must decode without them")
+	}
+}

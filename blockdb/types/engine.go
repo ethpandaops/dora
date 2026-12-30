@@ -138,6 +138,11 @@ type DutiesEngine interface {
 	// indices). Returns nil, nil if not found or the epoch has no PTC.
 	GetSlotPtc(ctx context.Context, firstSlot uint64, slot uint64) ([]uint64, error)
 
+	// GetSlotAggregators returns the aggregation committees of a single slot
+	// (global validator indices in position order). Returns nil, nil if not
+	// found or the epoch has no aggregators.
+	GetSlotAggregators(ctx context.Context, firstSlot uint64, slot uint64) ([][]uint64, error)
+
 	// HasEpochDuties checks if duties exist for an epoch.
 	HasEpochDuties(ctx context.Context, firstSlot uint64) (bool, error)
 

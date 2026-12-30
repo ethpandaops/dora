@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
@@ -233,7 +235,7 @@ func submitConsolidationValidatorToModel(validator v1all.Validator, chainState *
 		validator.Validator.ActivationEpoch+phase0.Epoch(chainSpecs.ShardCommitteePeriod) < chainState.CurrentEpoch()
 	return models.SubmitConsolidationPageDataValidator{
 		Index:          uint64(validator.Index),
-		Pubkey:         phase0.BLSPubKey(validator.Validator.PublicKey).String(),
+		Pubkey:         fmt.Sprintf("0x%x", types.ValidatorKey(validator.Validator).Bytes()),
 		Balance:        uint64(validator.Balance),
 		CredType:       fmt.Sprintf("%02x", validator.Validator.WithdrawalCredentials[0]),
 		Status:         status,

@@ -3,6 +3,7 @@ package beacon
 import (
 	"bytes"
 	"fmt"
+	"github.com/ethpandaops/dora/types"
 	"math"
 
 	"github.com/ethpandaops/dora/clients/consensus"
@@ -265,7 +266,8 @@ func (dbw *dbWriter) persistSyncAssignments(tx *sqlx.Tx, epoch phase0.Epoch, epo
 	if epochStats != nil {
 		epochStatsValues = epochStats.GetValues(true)
 	}
-	if epochStatsValues == nil {
+	if epochStatsValues == nil || len(epochStatsValues.SyncCommitteeDuties) == 0 {
+		// no stats, or a fork without sync committees
 		return nil
 	}
 
@@ -1023,7 +1025,7 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 			Signature:             deposit.Signature[:],
 			BlockNumber:           blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1062,29 +1064,29 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 	// Index the deposit txs of every onboarded pubkey for matching. Top-ups share a pubkey, so
 	// candidates are consumed in order as they are paired to keep the mapping 1:1.
 	pubkeys := make([][]byte, 0, len(onboarded))
-	seenPubkey := make(map[phase0.BLSPubKey]bool, len(onboarded))
+	seenPubkey := make(map[types.PubKey]bool, len(onboarded))
 	for _, deposit := range onboarded {
-		if !seenPubkey[deposit.Pubkey] {
-			seenPubkey[deposit.Pubkey] = true
+		if !seenPubkey[types.PubKey(deposit.Pubkey)] {
+			seenPubkey[types.PubKey(deposit.Pubkey)] = true
 			pubkeys = append(pubkeys, deposit.Pubkey[:])
 		}
 	}
 
-	txsByPubkey := make(map[phase0.BLSPubKey][]*dbtypes.DepositTx, len(pubkeys))
+	txsByPubkey := make(map[types.PubKey][]*dbtypes.DepositTx, len(pubkeys))
 	for _, depositTx := range db.GetDepositTxsByPublicKeys(dbw.indexer.ctx, pubkeys) {
-		key := phase0.BLSPubKey(depositTx.PublicKey)
+		key := types.PubKey(depositTx.PublicKey)
 		txsByPubkey[key] = append(txsByPubkey[key], depositTx)
 	}
 
 	dbDeposits := make([]*dbtypes.BuilderDeposit, 0, len(onboarded))
 	dbDepositTxs := make([]*dbtypes.BuilderDepositTx, 0, len(onboarded))
-	firstSeen := make(map[phase0.BLSPubKey]bool, len(pubkeys))
+	firstSeen := make(map[types.PubKey]bool, len(pubkeys))
 
 	for idx, deposit := range onboarded {
 		// The first deposit of a pubkey registers a new builder, later ones top it up.
 		result := dbtypes.BuilderDepositRequestResultTopUp
-		if !firstSeen[deposit.Pubkey] {
-			firstSeen[deposit.Pubkey] = true
+		if !firstSeen[types.PubKey(deposit.Pubkey)] {
+			firstSeen[types.PubKey(deposit.Pubkey)] = true
 			result = dbtypes.BuilderDepositRequestResultNewBuilder
 		}
 
@@ -1100,7 +1102,7 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 			Signature:             deposit.Signature[:],
 			Result:                result,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(deposit.Pubkey); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(types.PubKey(deposit.Pubkey))); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1146,11 +1148,11 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 
 // consumeMatchingDepositTx returns and removes the first deposit tx that matches the pending
 // deposit by amount and signature, so repeated top-ups of the same pubkey pair to distinct txs.
-func consumeMatchingDepositTx(txsByPubkey map[phase0.BLSPubKey][]*dbtypes.DepositTx, deposit *electra.PendingDeposit) *dbtypes.DepositTx {
-	candidates := txsByPubkey[deposit.Pubkey]
+func consumeMatchingDepositTx(txsByPubkey map[types.PubKey][]*dbtypes.DepositTx, deposit *electra.PendingDeposit) *dbtypes.DepositTx {
+	candidates := txsByPubkey[types.PubKey(deposit.Pubkey)]
 	for i, candidate := range candidates {
 		if candidate.Amount == uint64(deposit.Amount) && bytes.Equal(candidate.Signature, deposit.Signature[:]) {
-			txsByPubkey[deposit.Pubkey] = append(candidates[:i], candidates[i+1:]...)
+			txsByPubkey[types.PubKey(deposit.Pubkey)] = append(candidates[:i], candidates[i+1:]...)
 			return candidate
 		}
 	}
@@ -1190,7 +1192,7 @@ func (dbw *dbWriter) buildDbBuilderExits(block *Block, orphaned bool, overrideFo
 			PublicKey:     exit.Pubkey[:],
 			BlockNumber:   blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(exit.Pubkey); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.BuilderExitPubkey(types.PubKey(exit.Pubkey))); found {
 			resolvedIdx := uint64(builderIdx)
 			dbExit.BuilderIndex = &resolvedIdx
 		}
@@ -1579,11 +1581,11 @@ func (dbw *dbWriter) buildDbConsolidationRequests(block *Block, orphaned bool, o
 		if overrideForkId != nil {
 			dbConsolidation.ForkId = uint64(*overrideForkId)
 		}
-		if sourceIdx, found := dbw.indexer.pubkeyCache.Get(consolidation.SourcePubkey); found {
+		if sourceIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(consolidation.SourcePubkey)); found {
 			sourceIdx := uint64(sourceIdx)
 			dbConsolidation.SourceIndex = &sourceIdx
 		}
-		if targetIdx, found := dbw.indexer.pubkeyCache.Get(consolidation.TargetPubkey); found {
+		if targetIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(consolidation.TargetPubkey)); found {
 			targetIdx := uint64(targetIdx)
 			dbConsolidation.TargetIndex = &targetIdx
 		}
@@ -1653,7 +1655,7 @@ func (dbw *dbWriter) buildDbWithdrawalRequests(block *Block, orphaned bool, over
 		if overrideForkId != nil {
 			dbWithdrawalRequest.ForkId = uint64(*overrideForkId)
 		}
-		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(withdrawalRequest.ValidatorPubkey); found {
+		if validatorIdx, found := dbw.indexer.pubkeyCache.Get(types.PubKey(withdrawalRequest.ValidatorPubkey)); found {
 			validatorIdx := uint64(validatorIdx)
 			dbWithdrawalRequest.ValidatorIndex = &validatorIdx
 		}

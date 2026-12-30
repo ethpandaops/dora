@@ -4,14 +4,16 @@ import (
 	"encoding/hex"
 	"testing"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/stretchr/testify/require"
 )
 
-func testPubkey(seed byte) phase0.BLSPubKey {
-	pubkey := phase0.BLSPubKey{}
+func testPubkey(seed byte) types.PubKey {
+	pubkey := types.PubKey{}
 	for i := range pubkey {
 		pubkey[i] = seed
 	}
@@ -33,17 +35,17 @@ func builderCredentials() []byte {
 	return credentials
 }
 
-func queueEntry(pos uint64, pubkey phase0.BLSPubKey, credentials []byte) *IndexedDepositQueueEntry {
+func queueEntry(pos uint64, pubkey types.PubKey, credentials []byte) *IndexedDepositQueueEntry {
 	return &IndexedDepositQueueEntry{
 		QueuePos: pos,
 		PendingDeposit: &electra.PendingDeposit{
-			Pubkey:                pubkey,
+			Pubkey:                phase0.BLSPubKey(pubkey),
 			WithdrawalCredentials: credentials,
 		},
 	}
 }
 
-func builderDeposit(pubkey phase0.BLSPubKey, queued bool, pos uint64) *ProjectedBuilderDeposit {
+func builderDeposit(pubkey types.PubKey, queued bool, pos uint64) *ProjectedBuilderDeposit {
 	return &ProjectedBuilderDeposit{
 		Deposit:  &dbtypes.DepositWithTx{Deposit: dbtypes.Deposit{PublicKey: pubkey[:]}},
 		IsQueued: queued,

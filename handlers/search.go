@@ -11,8 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 
@@ -120,12 +123,12 @@ func buildSearchResolverResult(ctx context.Context, searchQuery string) (searchR
 
 	hashQuery := strings.Replace(searchQuery, "0x", "", -1)
 	hashQuery = strings.Replace(hashQuery, "0X", "", -1)
-	if len(hashQuery) == 96 {
-		validatorPubkey, err := hex.DecodeString(hashQuery)
-		if err == nil && len(validatorPubkey) == 48 {
-			validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(validatorPubkey))
-			if found {
-				return searchResolverResult{RedirectURL: fmt.Sprintf("/validator/%v", validatorIndex)}, cacheTimeout
+	if len(hashQuery) == 96 || len(hashQuery) == 2*pq.XMSSPubKeySize {
+		if keyBytes, err := hex.DecodeString(hashQuery); err == nil {
+			if pubkey, ok := types.PubKeyFromBytes(keyBytes); ok {
+				if validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey); found {
+					return searchResolverResult{RedirectURL: fmt.Sprintf("/validator/%v", validatorIndex)}, cacheTimeout
+				}
 			}
 		}
 	} else if len(hashQuery) == 64 {
@@ -547,13 +550,18 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 				out.Validators = []models.SearchAheadValidatorResult{
 					{
 						Index:  fmt.Sprintf("%v", validatorIndex),
-						Pubkey: fmt.Sprintf("0x%x", validator.Validator.PublicKey),
+						Pubkey: types.ValidatorKey(validator.Validator).String(),
 						Name:   services.GlobalBeaconService.GetValidatorName(validatorIndex),
 					},
 				}
 			}
 		} else if len(search) >= 2 && len(search) <= 96 {
-			// Search by pubkey prefix
+			// Search by pubkey prefix. On a pq chain stored keys start with the deposit prefix of zero bytes.
+			pubkeyPattern := search
+			if chainState := services.GlobalBeaconService.GetChainState(); len(search) <= 2*pq.XMSSPubKeySize && chainState.GetSpecs().IsPqActive(chainState.CurrentEpoch()) {
+				pubkeyPattern = strings.Repeat("0", 2*pq.DepositPrefixSize) + search
+			}
+
 			validators := &dbtypes.SearchAheadValidatorResult{}
 			err = db.ReaderDb.SelectContext(ctx, validators, db.EngineQuery(map[dbtypes.DBEngineType]string{
 				dbtypes.DBEnginePgsql: `
@@ -568,13 +576,13 @@ func buildSearchAheadResult(ctx context.Context, searchType, search string) (*se
 					WHERE HEX(v.pubkey) LIKE UPPER($1)
 					ORDER BY v.validator_index
 					LIMIT 10`,
-			}), search+"%")
+			}), pubkeyPattern+"%")
 			if err == nil {
 				model := make([]models.SearchAheadValidatorResult, len(*validators))
 				for i, entry := range *validators {
 					model[i] = models.SearchAheadValidatorResult{
 						Index:  fmt.Sprintf("%v", entry.Index),
-						Pubkey: fmt.Sprintf("0x%x", entry.Pubkey),
+						Pubkey: types.PubKey(entry.Pubkey).String(),
 						Name:   services.GlobalBeaconService.GetValidatorName(entry.Index),
 					}
 				}

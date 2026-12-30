@@ -7,6 +7,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+	"github.com/ethpandaops/dora/utils"
+
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
@@ -127,7 +130,7 @@ func APIDepositsIncludedV1(w http.ResponseWriter, r *http.Request) {
 	// Public key filter
 	if pubkeyStr := query.Get("public_key"); pubkeyStr != "" {
 		pubkeyStr = strings.TrimPrefix(pubkeyStr, "0x")
-		if pubkeyBytes := common.FromHex(pubkeyStr); len(pubkeyBytes) == 48 {
+		if pubkeyBytes := utils.ParsePubKeyFilter(pubkeyStr); len(pubkeyBytes) == 48 {
 			depositFilter.PublicKey = pubkeyBytes
 		}
 	}
@@ -219,7 +222,7 @@ func APIDepositsIncludedV1(w http.ResponseWriter, r *http.Request) {
 			depositInfo.Valid = deposit.Transaction.ValidSignature != 0
 		}
 
-		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey()))
+		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey()))
 		if found {
 			depositInfo.ValidatorIndex = int64(validatorIndex)
 			depositInfo.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(uint64(validatorIndex), phase0.Slot(deposit.Request.SlotNumber))

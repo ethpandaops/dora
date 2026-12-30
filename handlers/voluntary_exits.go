@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
@@ -175,7 +177,7 @@ func buildFilteredVoluntaryExitsPageData(ctx context.Context, pageIdx uint64, pa
 		if validator == nil {
 			voluntaryExitData.ValidatorStatus = "Unknown"
 		} else {
-			voluntaryExitData.PublicKey = validator.Validator.PublicKey[:]
+			voluntaryExitData.PublicKey = types.ValidatorKey(validator.Validator).Bytes()
 			voluntaryExitData.WithdrawalCreds = validator.Validator.WithdrawalCredentials
 
 			if strings.HasPrefix(validator.Status.String(), "pending") {

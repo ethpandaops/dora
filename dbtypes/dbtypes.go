@@ -610,6 +610,7 @@ type Validator struct {
 	ExitEpoch                  int64  `db:"exit_epoch"`
 	WithdrawableEpoch          int64  `db:"withdrawable_epoch"`
 	CredType                   uint8  `db:"cred_type"`
+	VrfRoot                    []byte `db:"vrf_root"`
 }
 
 // EL Explorer types

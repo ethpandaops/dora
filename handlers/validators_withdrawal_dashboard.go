@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/templates"
@@ -148,7 +150,7 @@ func buildValidatorsWithdrawalDashboardPageData(query string) (*models.Validator
 		validatorData := &models.ValidatorsWithdrawalDashboardValidator{
 			Index:             uint64(validator.Index),
 			Name:              services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-			PublicKey:         validator.Validator.PublicKey[:],
+			PublicKey:         types.ValidatorKey(validator.Validator).Bytes(),
 			Balance:           uint64(validator.Balance),
 			EffectiveBalance:  uint64(validator.Validator.EffectiveBalance),
 			State:             validatorWithdrawalDashboardState(validator.Status),
@@ -248,7 +250,7 @@ func getWithdrawalDashboardQueuedDepositCount(withdrawalAddress []byte, withdraw
 			continue
 		}
 
-		if _, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(deposit.Pubkey); found {
+		if _, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.Pubkey)); found {
 			continue
 		}
 		newValidators[string(deposit.Pubkey[:])] = true

@@ -126,6 +126,36 @@ func (e *S3Engine) GetSlotCommittees(ctx context.Context, firstSlot uint64, slot
 	return header.SplitSlotCommittees(slotIndex, data)
 }
 
+// GetSlotAggregators reads only the requested slot's aggregation committees.
+func (e *S3Engine) GetSlotAggregators(ctx context.Context, firstSlot uint64, slot uint64) ([][]uint64, error) {
+	key := e.getDutiesKey(firstSlot)
+
+	header, err := e.readDutiesHeader(ctx, key)
+	if err != nil || header == nil {
+		return nil, err
+	}
+	if header.AggregatorsPerCommittee == 0 {
+		return nil, nil
+	}
+
+	slotIndex := slot - firstSlot
+	if slotIndex >= header.SlotsPerEpoch {
+		return nil, fmt.Errorf("slot %d out of range for epoch at %d", slot, firstSlot)
+	}
+
+	off, length := header.AggregatorSlotRange(slotIndex)
+	if length == 0 {
+		return nil, nil
+	}
+
+	data, err := e.rangeRead(ctx, key, off, length)
+	if err != nil || data == nil {
+		return nil, err
+	}
+
+	return header.SplitSlotAggregators(data), nil
+}
+
 // GetSlotPtc reads only the requested slot's PTC members.
 func (e *S3Engine) GetSlotPtc(ctx context.Context, firstSlot uint64, slot uint64) ([]uint64, error) {
 	key := e.getDutiesKey(firstSlot)

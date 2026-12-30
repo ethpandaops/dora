@@ -144,6 +144,14 @@ func (e *TieredEngine) GetSlotPtc(ctx context.Context, firstSlot uint64, slot ui
 	return e.primary.GetSlotPtc(ctx, firstSlot, slot)
 }
 
+// GetSlotAggregators checks the cache first, then S3.
+func (e *TieredEngine) GetSlotAggregators(ctx context.Context, firstSlot uint64, slot uint64) ([][]uint64, error) {
+	if a, err := e.cache.GetSlotAggregators(ctx, firstSlot, slot); err == nil && a != nil {
+		return a, nil
+	}
+	return e.primary.GetSlotAggregators(ctx, firstSlot, slot)
+}
+
 // populateCache fetches the full epoch duties from S3 and stores them in the
 // cache so subsequent per-slot reads are served locally.
 func (e *TieredEngine) populateCache(ctx context.Context, firstSlot uint64) {

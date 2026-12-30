@@ -155,9 +155,11 @@ func buildAttestersNodeData(ctx context.Context, node string, firstSlot, endSlot
 		Node:             node,
 		AttestationDueMs: attestationDeadlineMs(chainState, firstSlot),
 		AggregateDueMs:   aggregateDeadlineMs(chainState, firstSlot),
+		LateMs:           lateAttestationMs(chainState, firstSlot),
 		Total:            uint64(len(validators)),
 		Validators:       make([]*models.AttestersNodeValidator, 0, len(validators)),
 	}
+	response.AggregateSendMs, response.CutoffMs = aggregatorSchedule(chainState, firstSlot)
 
 	for _, validator := range validators {
 		response.Validators = append(response.Validators, validator)

@@ -609,6 +609,26 @@ func FormatEthTransactionLink(hash []byte, width uint64) template.HTML {
 	return template.HTML(fmt.Sprintf(`<span data-bs-toggle="tooltip" title="%s">%s</span>`, txhash, caption))
 }
 
+// ParsePubKeyFilter decodes a hex public key filter. A complete 36-byte XMSS key is
+// returned in the 48-byte form keys are stored in.
+func ParsePubKeyFilter(value string) []byte {
+	keyBytes := common.FromHex(value)
+	if key, ok := types.PubKeyFromBytes(keyBytes); ok {
+		return key.Bytes()
+	}
+
+	return keyBytes
+}
+
+// FormatPubKey returns a public key as hex in its own length: 36 bytes for XMSS, 48 for BLS.
+func FormatPubKey(pubkey []byte) string {
+	if key, ok := types.PubKeyFromBytes(pubkey); ok {
+		return fmt.Sprintf("%x", key.Native())
+	}
+
+	return fmt.Sprintf("%x", pubkey)
+}
+
 func FormatEthAddress(address []byte) template.HTML {
 	caption := common.BytesToAddress(address).String()
 	return template.HTML(caption)

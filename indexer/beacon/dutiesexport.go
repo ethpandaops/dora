@@ -23,7 +23,7 @@ func BuildEpochDuties(specs *consensus.ChainSpec, epoch phase0.Epoch, values *Ep
 
 	slotsPerEpoch := specs.SlotsPerEpoch
 	validatorCount := values.ActiveValidators
-	committeesPerSlot := duties.SlotCommitteeCount(specs, validatorCount)
+	committeesPerSlot := specs.CommitteeCountPerSlot(epoch, validatorCount)
 
 	resolve := func(activeIdx duties.ActiveIndiceIndex) uint64 {
 		if int(activeIdx) < len(values.ActiveIndices) {
@@ -66,7 +66,7 @@ func BuildEpochDuties(specs *consensus.ChainSpec, epoch phase0.Epoch, values *Ep
 
 	// PTC duties are only present for Gloas+ epochs. Encode them only when every
 	// slot has a full PtcSize-length set, otherwise drop the section entirely.
-	ptcSize := specs.PtcSize
+	ptcSize := specs.PtcSizeAt(epoch)
 	var ptc [][]uint64
 	if ptcSize > 0 && values.PtcDuties != nil {
 		ptc = make([][]uint64, slotsPerEpoch)
@@ -91,16 +91,43 @@ func BuildEpochDuties(specs *consensus.ChainSpec, epoch phase0.Epoch, values *Ep
 		ptcSize = 0
 	}
 
+	var aggregatorsPerCommittee uint64
+	var aggregators [][][]uint64
+	if values.AggregatorDuties != nil {
+		aggregators = make([][][]uint64, slotsPerEpoch)
+		for slotIndex := range slotsPerEpoch {
+			slotAggregators := make([][]uint64, committeesPerSlot)
+			for committeeIndex := range committeesPerSlot {
+				var src []duties.ActiveIndiceIndex
+				if int(slotIndex) < len(values.AggregatorDuties) && int(committeeIndex) < len(values.AggregatorDuties[slotIndex]) {
+					src = values.AggregatorDuties[slotIndex][committeeIndex]
+				}
+				members := make([]uint64, len(src))
+				for k, activeIdx := range src {
+					members[k] = resolve(activeIdx)
+				}
+				aggregatorsPerCommittee = max(aggregatorsPerCommittee, uint64(len(members)))
+				slotAggregators[committeeIndex] = members
+			}
+			aggregators[slotIndex] = slotAggregators
+		}
+		if aggregatorsPerCommittee == 0 {
+			aggregators = nil
+		}
+	}
+
 	return &btypes.EpochDuties{
-		FirstSlot:         uint64(epoch) * slotsPerEpoch,
-		Epoch:             uint64(epoch),
-		ValidatorCount:    validatorCount,
-		SlotsPerEpoch:     slotsPerEpoch,
-		CommitteesPerSlot: committeesPerSlot,
-		PtcSize:           ptcSize,
-		Committees:        committees,
-		ProposerDuties:    proposerDuties,
-		Ptc:               ptc,
+		FirstSlot:               uint64(epoch) * slotsPerEpoch,
+		Epoch:                   uint64(epoch),
+		ValidatorCount:          validatorCount,
+		SlotsPerEpoch:           slotsPerEpoch,
+		CommitteesPerSlot:       committeesPerSlot,
+		PtcSize:                 ptcSize,
+		AggregatorsPerCommittee: aggregatorsPerCommittee,
+		Committees:              committees,
+		ProposerDuties:          proposerDuties,
+		Ptc:                     ptc,
+		Aggregators:             aggregators,
 	}
 }
 

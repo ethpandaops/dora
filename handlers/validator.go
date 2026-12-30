@@ -12,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ethpandaops/dora/types"
+
 	"github.com/ethereum/go-ethereum/common"
 	v1 "github.com/ethpandaops/go-eth2-client/api/v1"
 	v1all "github.com/ethpandaops/go-eth2-client/api/v1/all"
+	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
@@ -52,8 +55,12 @@ func Validator(w http.ResponseWriter, r *http.Request) {
 
 	vars := mux.Vars(r)
 	idxOrPubKey := strings.Replace(vars["idxOrPubKey"], "0x", "", -1)
-	validatorPubKey, err := hex.DecodeString(idxOrPubKey)
-	if err != nil || len(validatorPubKey) != 48 {
+	validatorPubKey, isPubKey := types.PubKey{}, false
+	if keyBytes, err := hex.DecodeString(idxOrPubKey); err == nil {
+		validatorPubKey, isPubKey = types.PubKeyFromBytes(keyBytes)
+	}
+
+	if !isPubKey {
 		// search by index^
 		validatorIndex, err := strconv.ParseUint(vars["idxOrPubKey"], 10, 64)
 		if err == nil {
@@ -61,7 +68,7 @@ func Validator(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		// search by pubkey
-		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(validatorPubKey))
+		validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(validatorPubKey)
 		if found {
 			validator = services.GlobalBeaconService.GetValidatorByIndex(validatorIndex, false)
 		}
@@ -136,13 +143,17 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 		Index:               uint64(validator.Index),
 		ProjectedIndex:      beacon.IsProjectedValidator(validator.Validator),
 		Name:                services.GlobalBeaconService.GetValidatorName(uint64(validator.Index)),
-		PublicKey:           validator.Validator.PublicKey[:],
+		PublicKey:           types.ValidatorKey(validator.Validator).Bytes(),
 		Balance:             uint64(validator.Balance),
 		EffectiveBalance:    uint64(validator.Validator.EffectiveBalance),
 		BeaconState:         validator.Status.String(),
 		WithdrawCredentials: validator.Validator.WithdrawalCredentials,
 		TabView:             tabView,
 		ElectraIsActive:     specs.ElectraForkEpoch != nil && uint64(chainState.CurrentEpoch()) >= *specs.ElectraForkEpoch,
+	}
+
+	if validator.Validator.Version == spec.DataVersionPQ {
+		pageData.VRFRoot = validator.Validator.VRFRoot[:]
 	}
 
 	// The actual balance is only available while a recent epoch state is loaded; right
@@ -154,7 +165,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 
 	// Check for queued deposits
 	filteredQueue := services.GlobalBeaconService.GetFilteredQueuedDeposits(ctx, &services.QueuedDepositFilter{
-		PublicKey: validator.Validator.PublicKey[:],
+		PublicKey: types.ValidatorKey(validator.Validator).Bytes(),
 		NoIndex:   true,
 	})
 	pageData.QueuedDepositCount = uint64(len(filteredQueue))
@@ -238,7 +249,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			// Not active yet — sum the validator's queued pending deposits to see how far
 			// the deposit has progressed toward the activation threshold.
 			allQueued := services.GlobalBeaconService.GetFilteredQueuedDeposits(ctx, &services.QueuedDepositFilter{
-				PublicKey: validator.Validator.PublicKey[:],
+				PublicKey: types.ValidatorKey(validator.Validator).Bytes(),
 			})
 			queuedDepositGwei := uint64(0)
 			for _, q := range allQueued {
@@ -451,7 +462,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 
 		depositsData, totalIncludedDeposits := services.GlobalBeaconService.GetDepositRequestsByFilter(ctx, &services.CombinedDepositRequestFilter{
 			Filter: &dbtypes.DepositTxFilter{
-				PublicKey:    validator.Validator.PublicKey[:],
+				PublicKey:    types.ValidatorKey(validator.Validator).Bytes(),
 				WithValid:    1,
 				WithOrphaned: 1,
 			},
@@ -490,7 +501,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			}
 
 			// Add validator status
-			if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(deposit.PublicKey())); !found {
+			if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(deposit.PublicKey())); !found {
 				depositData.ValidatorStatus = "Deposited"
 				depositData.ValidatorExists = false
 			} else {
@@ -553,7 +564,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 	if pageData.TabView == "withdrawalrequests" {
 		dbElWithdrawals, totalPendingWithdrawalTxs, totalWithdrawalReqs := services.GlobalBeaconService.GetWithdrawalRequestsByFilter(ctx, &services.CombinedWithdrawalRequestFilter{
 			Filter: &dbtypes.WithdrawalRequestFilter{
-				PublicKey: validator.Validator.PublicKey[:],
+				PublicKey: types.ValidatorKey(validator.Validator).Bytes(),
 			},
 		}, 0, 10)
 		if totalPendingWithdrawalTxs+totalWithdrawalReqs > 10 {
@@ -629,7 +640,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 	if pageData.TabView == "consolidationrequests" {
 		dbConsolidations, totalPendingConsolidationTxs, totalConsolidationReqs := services.GlobalBeaconService.GetConsolidationRequestsByFilter(ctx, &services.CombinedConsolidationRequestFilter{
 			Filter: &dbtypes.ConsolidationRequestFilter{
-				PublicKey: validator.Validator.PublicKey[:],
+				PublicKey: types.ValidatorKey(validator.Validator).Bytes(),
 			},
 		}, 0, 10)
 		if totalPendingConsolidationTxs+totalConsolidationReqs > 10 {
@@ -840,7 +851,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			// Check for full withdrawal request
 		} else if withdrawals, totalPendingWithdrawalTxs, totalWithdrawalReqs := services.GlobalBeaconService.GetWithdrawalRequestsByFilter(ctx, &services.CombinedWithdrawalRequestFilter{
 			Filter: &dbtypes.WithdrawalRequestFilter{
-				PublicKey:     validator.Validator.PublicKey[:],
+				PublicKey:     types.ValidatorKey(validator.Validator).Bytes(),
 				SourceAddress: pageData.WithdrawAddress,
 				MaxAmount:     &zeroAmount,
 				MaxSlot:       exitSlot,
@@ -865,7 +876,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			// Check for consolidation request
 		} else if consolidations, totalPendingConsolidationTxs, totalConsolidationReqs := services.GlobalBeaconService.GetConsolidationRequestsByFilter(ctx, &services.CombinedConsolidationRequestFilter{
 			Filter: &dbtypes.ConsolidationRequestFilter{
-				PublicKey:     validator.Validator.PublicKey[:],
+				PublicKey:     types.ValidatorKey(validator.Validator).Bytes(),
 				SourceAddress: pageData.WithdrawAddress,
 				MaxSlot:       exitSlot,
 			},

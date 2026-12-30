@@ -23,6 +23,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
+	"github.com/ethpandaops/go-eth2-client/spec/pq"
 	"github.com/gorilla/mux"
 	"github.com/sirupsen/logrus"
 
@@ -60,6 +61,7 @@ func Slot(w http.ResponseWriter, r *http.Request) {
 		"slot/builder_exit_requests.html",
 		"slot/validator_pq_registration_requests.html",
 		"slot/builder_pq_registration_requests.html",
+		"slot/pq_requests.html",
 		"slot/bids.html",
 		"slot/arrival.html",
 		"_shared/arrival_chart.html",
@@ -524,8 +526,6 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		ParentRoot:             blockData.Header.Message.ParentRoot[:],
 		StateRoot:              blockData.Header.Message.StateRoot[:],
 		BodyRoot:               blockData.Header.Message.BodyRoot[:],
-		Signature:              utils.SignatureBytes(blockData.Header.Version, &blockData.Header.Signature),
-		RandaoReveal:           randaoReveal[:],
 		Graffiti:               graffiti[:],
 		ValidatorNames:         make([]models.SlotPageValidatorName, 0),
 		SlotsPerEpoch:          specs.SlotsPerEpoch,
@@ -537,6 +537,26 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		DepositsCount:          uint64(len(deposits)),
 		VoluntaryExitsCount:    uint64(len(voluntaryExits)),
 		SlashingsCount:         uint64(len(proposerSlashings)) + uint64(len(attesterSlashings)),
+	}
+
+	if blockData.Block.Version == spec.DataVersionPQ {
+		signature := blockData.Block.Signature
+		vrfProof := make([]byte, 0, len(body.VRFReveal)*len(body.VRFReveal[0]))
+
+		for i := range body.VRFReveal {
+			vrfProof = append(vrfProof, body.VRFReveal[i][:]...)
+		}
+
+		pageData.PQ = &models.SlotPagePQData{
+			Signature:            signature[:],
+			SignatureLeafIndex:   uint64(signature.LeafIndex()),
+			VRFLeaf:              body.VRFReveal[0][:],
+			VRFProof:             vrfProof,
+			AttestationProofSize: uint64(len(body.Proof)),
+		}
+	} else {
+		pageData.Signature = utils.SignatureBytes(blockData.Header.Version, &blockData.Header.Signature)
+		pageData.RandaoReveal = randaoReveal[:]
 	}
 
 	if eth1Data != nil {
@@ -1047,6 +1067,8 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			getSlotPageBuilderExits(ctx, pageData, requests.BuilderExits)
 			getSlotPageValidatorPQRegistrations(pageData, requests.ValidatorPQRegistrations, blockData.Header.Message.Slot)
 			getSlotPageBuilderPQRegistrations(ctx, pageData, requests.BuilderPQRegistrations)
+			getSlotPagePreregistrations(pageData, requests)
+			getSlotPageVoluntaryExitRequests(pageData, requests.VoluntaryExits, blockData.Header.Message.Slot)
 		}
 	}
 
@@ -1315,7 +1337,7 @@ func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, depositReque
 			Index:           depositRequest.Index,
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(depositRequest.Pubkey)); found {
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(depositRequest.Pubkey)); found {
 			receiptData.Exists = true
 			rawIndex := uint64(validatorIdx)
 			if rawIndex&services.BuilderIndexFlag != 0 {
@@ -1343,7 +1365,7 @@ func getSlotPageWithdrawalRequests(pageData *models.SlotPageBlockData, withdrawa
 			Amount:    uint64(withdrawalRequest.Amount),
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(withdrawalRequest.ValidatorPubkey)); found {
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(withdrawalRequest.ValidatorPubkey)); found {
 			requestData.Exists = true
 			fullIndex := uint64(validatorIdx)
 			if fullIndex&services.BuilderIndexFlag != 0 {
@@ -1371,7 +1393,7 @@ func getSlotPageConsolidationRequests(pageData *models.SlotPageBlockData, consol
 			TargetPubkey: consolidationRequest.TargetPubkey[:],
 		}
 
-		if sourceValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(consolidationRequest.SourcePubkey)); found {
+		if sourceValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(consolidationRequest.SourcePubkey)); found {
 			requestData.SourceFound = true
 			fullIndex := uint64(sourceValidatorIdx)
 			if fullIndex&services.BuilderIndexFlag != 0 {
@@ -1383,7 +1405,7 @@ func getSlotPageConsolidationRequests(pageData *models.SlotPageBlockData, consol
 			requestData.SourceName = services.GlobalBeaconService.GetValidatorNameAt(fullIndex, slot)
 		}
 
-		if targetValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(phase0.BLSPubKey(consolidationRequest.TargetPubkey)); found {
+		if targetValidatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(consolidationRequest.TargetPubkey)); found {
 			requestData.TargetFound = true
 			fullIndex := uint64(targetValidatorIdx)
 			if fullIndex&services.BuilderIndexFlag != 0 {
@@ -1410,7 +1432,7 @@ func getSlotPageBuilderDeposits(ctx context.Context, pageData *models.SlotPageBl
 	resolvedOk := make([]bool, len(builderDeposits))
 	indexes := make([]gloas.BuilderIndex, 0, len(builderDeposits))
 	for i, builderDeposit := range builderDeposits {
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(builderDeposit.Pubkey); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByDepositPubkey(types.PubKey(builderDeposit.Pubkey)); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)
@@ -1427,7 +1449,7 @@ func getSlotPageBuilderDeposits(ctx context.Context, pageData *models.SlotPageBl
 		}
 
 		if resolvedOk[i] {
-			if b := builders[resolvedIdx[i]]; b != nil && bytes.Equal(b.PublicKey[:], builderDeposit.Pubkey[:]) {
+			if b := builders[resolvedIdx[i]]; b != nil && types.BuilderKey(b) == services.GlobalBeaconService.GetBeaconIndexer().DepositPubkey(types.PubKey(builderDeposit.Pubkey)) {
 				requestData.HasBuilderIndex = true
 				requestData.BuilderIndex = uint64(resolvedIdx[i])
 			} else {
@@ -1447,8 +1469,10 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 	resolvedIdx := make([]gloas.BuilderIndex, len(builderExits))
 	resolvedOk := make([]bool, len(builderExits))
 	indexes := make([]gloas.BuilderIndex, 0, len(builderExits))
+	exitKey := services.GlobalBeaconService.GetBeaconIndexer().BuilderExitPubkey
+
 	for i, builderExit := range builderExits {
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(builderExit.Pubkey); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(exitKey(types.PubKey(builderExit.Pubkey))); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)
@@ -1463,7 +1487,7 @@ func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlock
 		}
 
 		if resolvedOk[i] {
-			if b := builders[resolvedIdx[i]]; b != nil && bytes.Equal(b.PublicKey[:], builderExit.Pubkey[:]) {
+			if b := builders[resolvedIdx[i]]; b != nil && types.BuilderKey(b) == exitKey(types.PubKey(builderExit.Pubkey)) {
 				requestData.HasBuilderIndex = true
 				requestData.BuilderIndex = uint64(resolvedIdx[i])
 			} else {
@@ -1491,7 +1515,7 @@ func getSlotPageValidatorPQRegistrations(pageData *models.SlotPageBlockData, reg
 			PQData:        reg.PQData[:],
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(reg.ValidatorPubkey); found {
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(reg.ValidatorPubkey)); found {
 			fullIndex := uint64(validatorIdx)
 			if fullIndex&services.BuilderIndexFlag == 0 {
 				requestData.Exists = true
@@ -1516,7 +1540,7 @@ func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.Slo
 		if reg == nil {
 			continue
 		}
-		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(reg.BuilderPubkey); found {
+		if builderIdx, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(types.PubKey(reg.BuilderPubkey)); found {
 			resolvedIdx[i] = builderIdx
 			resolvedOk[i] = true
 			indexes = append(indexes, builderIdx)
@@ -1549,6 +1573,51 @@ func getSlotPageBuilderPQRegistrations(ctx context.Context, pageData *models.Slo
 	}
 
 	pageData.BuilderPQRegistrationRequestsCount = uint64(len(pageData.BuilderPQRegistrationRequests))
+}
+
+func getSlotPagePreregistrations(pageData *models.SlotPageBlockData, requests *all.ExecutionRequests) {
+	pageData.Preregistrations = make([]*models.SlotPagePreregistration, 0, len(requests.ValidatorPreregistrations)+len(requests.BuilderPreregistrations))
+
+	for _, request := range requests.ValidatorPreregistrations {
+		pubkey := types.PubKey(request.PublicKey.DepositPubKey())
+		pageData.Preregistrations = append(pageData.Preregistrations, &models.SlotPagePreregistration{
+			PublicKey:       pubkey[:],
+			WithdrawalCreds: request.WithdrawalCredentials,
+			VRFRoot:         request.VRFRoot[:],
+		})
+	}
+
+	for _, request := range requests.BuilderPreregistrations {
+		pubkey := types.PubKey(request.PublicKey.DepositPubKey())
+		pageData.Preregistrations = append(pageData.Preregistrations, &models.SlotPagePreregistration{
+			IsBuilder:       true,
+			PublicKey:       pubkey[:],
+			WithdrawalCreds: request.WithdrawalCredentials,
+		})
+	}
+
+	pageData.PreregistrationsCount = uint64(len(pageData.Preregistrations))
+}
+
+func getSlotPageVoluntaryExitRequests(pageData *models.SlotPageBlockData, exitRequests []*pq.VoluntaryExitRequest, blockSlot phase0.Slot) {
+	pageData.VoluntaryExitRequests = make([]*models.SlotPageVoluntaryExitRequest, 0, len(exitRequests))
+
+	for _, request := range exitRequests {
+		pubkey := types.PubKey(request.PublicKey.DepositPubKey())
+		requestData := &models.SlotPageVoluntaryExitRequest{
+			PublicKey: pubkey[:],
+		}
+
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(pubkey); found {
+			requestData.Exists = true
+			requestData.ValidatorIndex = uint64(validatorIdx)
+			requestData.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(uint64(validatorIdx), blockSlot)
+		}
+
+		pageData.VoluntaryExitRequests = append(pageData.VoluntaryExitRequests, requestData)
+	}
+
+	pageData.VoluntaryExitRequestsCount = uint64(len(pageData.VoluntaryExitRequests))
 }
 
 func getSlotPageBids(ctx context.Context, pageData *models.SlotPageBlockData, blockSlot phase0.Slot) {
@@ -1709,7 +1778,7 @@ func getSlotPagePtcVotes(pageData *models.SlotPageBlockData, blockData *services
 	// PTC_SIZE is a spec constant (512). The Bitvector is always PTC_SIZE bits.
 	// On small validator sets, validators appear multiple times in PTC duties
 	// via weighted selection, but voting is tracked by bit position.
-	ptcSize := specs.PtcSize
+	ptcSize := specs.PtcSizeAt(chainState.EpochOfSlot(votedSlot))
 
 	// Build PTC votes structure
 	ptcVotes := &models.SlotPagePtcVotes{

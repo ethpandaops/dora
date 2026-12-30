@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/services"
+	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/sirupsen/logrus"
 )
@@ -183,7 +184,7 @@ func APIConsolidationRequestsV1(w http.ResponseWriter, r *http.Request) {
 			MaxTgtIndex:      maxTgtIndex,
 			TgtValidatorName: tgtValidatorName,
 			WithOrphaned:     withOrphaned,
-			PublicKey:        common.FromHex(pubkey),
+			PublicKey:        utils.ParsePubKeyFilter(pubkey),
 		},
 	}
 

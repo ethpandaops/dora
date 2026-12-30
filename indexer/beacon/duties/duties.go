@@ -222,7 +222,7 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	seed := GetSeed(spec, state, epoch, spec.DomainBeaconAttester)
 
 	validatorCount := state.GetActiveCount()
-	committeesPerSlot := SlotCommitteeCount(spec, validatorCount)
+	committeesPerSlot := spec.CommitteeCountPerSlot(epoch, validatorCount)
 	committeesCount := committeesPerSlot * spec.SlotsPerEpoch
 
 	// Save the shuffled indices in cache, this is only needed once per epoch or once per new committee index.
@@ -260,19 +260,6 @@ func GetAttesterDuties(spec *consensus.ChainSpec, state *BeaconState, epoch phas
 	}
 
 	return attesterDuties, nil
-}
-
-func SlotCommitteeCount(spec *consensus.ChainSpec, activeValidatorCount uint64) uint64 {
-	var committeesPerSlot = activeValidatorCount / spec.SlotsPerEpoch / spec.TargetCommitteeSize
-
-	if committeesPerSlot > spec.MaxCommitteesPerSlot {
-		return spec.MaxCommitteesPerSlot
-	}
-	if committeesPerSlot == 0 {
-		return 1
-	}
-
-	return committeesPerSlot
 }
 
 func ShuffleList(spec *consensus.ChainSpec, input []ActiveIndiceIndex, seed [32]byte) ([]ActiveIndiceIndex, error) {
@@ -367,11 +354,12 @@ func GetPtcDuties(
 	attesterDuties [][]ActiveIndiceIndex,
 	slot phase0.Slot,
 ) ([]ActiveIndiceIndex, error) {
-	if spec.PtcSize == 0 {
+	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
+
+	ptcSize := spec.PtcSizeAt(epoch)
+	if ptcSize == 0 {
 		return nil, nil
 	}
-
-	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
 
 	// Derive PTC seed: hash(get_seed(state, epoch, DOMAIN_PTC_ATTESTER) + uint_to_bytes(slot))
 	seedData := []byte{}
@@ -394,9 +382,9 @@ func GetPtcDuties(
 	// Uses same acceptance logic as GetProposerIndex (Electra-style 16-bit random values)
 	maxRandomValue := uint64(1<<16 - 1)
 	total := uint64(len(indices))
-	selected := make([]ActiveIndiceIndex, 0, spec.PtcSize)
+	selected := make([]ActiveIndiceIndex, 0, ptcSize)
 
-	for i := uint64(0); uint64(len(selected)) < spec.PtcSize; i++ {
+	for i := uint64(0); uint64(len(selected)) < ptcSize; i++ {
 		// No shuffling - traverse indices in order
 		nextIndex := i % total
 		candidateIndex := indices[nextIndex]
@@ -415,4 +403,50 @@ func GetPtcDuties(
 	}
 
 	return selected, nil
+}
+
+// AggregatorsPerCommittee is AGGREGATORS_PER_COMMITTEE.
+const AggregatorsPerCommittee = 4
+
+// GetAggregatorDuties implements compute_aggregation_committee.
+func GetAggregatorDuties(
+	spec *consensus.ChainSpec,
+	state *BeaconState,
+	committee []ActiveIndiceIndex,
+	slot phase0.Slot,
+	committeeIndex uint64,
+) []ActiveIndiceIndex {
+	epoch := phase0.Epoch(slot / phase0.Slot(spec.SlotsPerEpoch))
+	epochSeed := GetSeed(spec, state, epoch, spec.DomainSelectionProof)
+
+	seedData := append([]byte{}, epochSeed[:]...)
+	seedData = append(seedData, UintToBytes(uint64(slot))...)
+	seedData = append(seedData, UintToBytes(committeeIndex)...)
+	seed := Hash(seedData)
+
+	candidates := append([]ActiveIndiceIndex(nil), committee...)
+	aggregators := make([]ActiveIndiceIndex, 0, AggregatorsPerCommittee)
+	maxRandomValue := uint64(1<<16 - 1)
+
+	for len(aggregators) < AggregatorsPerCommittee && len(candidates) > 0 {
+		roundSeed := Hash(append(append([]byte{}, seed[:]...), UintToBytes(uint64(len(aggregators)))...))
+		total := uint64(len(candidates))
+		selected := -1
+
+		for i := uint64(0); selected < 0; i++ {
+			hash := Hash(append(append([]byte{}, roundSeed[:]...), UintToBytes(i/16)...))
+			offset := (i % 16) * 2
+			randomValue := BytesToUint(hash[offset : offset+2])
+			next := i % total
+
+			if uint64(state.GetEffectiveBalance(candidates[next]))*maxRandomValue >= spec.MaxEffectiveBalanceElectra*randomValue {
+				selected = int(next)
+			}
+		}
+
+		aggregators = append(aggregators, candidates[selected])
+		candidates = append(candidates[:selected], candidates[selected+1:]...)
+	}
+
+	return aggregators
 }

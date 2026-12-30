@@ -144,6 +144,7 @@ func GetTemplateFuncs() template.FuncMap {
 		"ethTransactionLinkBase":        FormatEthTransactionLinkBase,
 		"ethTransactionLink":            FormatEthTransactionLink,
 		"formatEthAddress":              FormatEthAddress,
+		"formatPubKey":                  FormatPubKey,
 		"formatEthAddressShort":         FormatEthAddressShort,
 		"formatEthAddressShortLink":     FormatEthAddressShortLink,
 		"formatEthAddressFull":          FormatEthAddressFull,

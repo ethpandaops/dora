@@ -352,8 +352,8 @@ func buildBuilderFilterSql(filter dbtypes.BuilderFilter, currentEpoch uint64, sq
 		filterOp = "AND"
 	}
 	if len(filter.PubKey) > 0 {
-		fmt.Fprintf(sql, " %v pubkey LIKE $%v", filterOp, len(args)+1)
-		args = append(args, append(filter.PubKey, '%'))
+		fmt.Fprintf(sql, " %v SUBSTRING(pubkey, 1, %v) = $%v", filterOp, len(filter.PubKey), len(args)+1)
+		args = append(args, filter.PubKey)
 		filterOp = "AND"
 	}
 	if len(filter.ExecutionAddress) > 0 {

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/ethpandaops/dora/clients/consensus"
+	"github.com/ethpandaops/dora/indexer/beacon/duties"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	blsu "github.com/protolambda/bls12-381-util"
@@ -67,15 +68,7 @@ func (c *committeeCache) put(slot phase0.Slot, index uint64, committee []phase0.
 // getCommitteeCountPerSlot returns the number of committees per slot for the given epoch.
 // https://github.com/ethereum/consensus-specs/blob/master/specs/phase0/beacon-chain.md#get_committee_count_per_slot
 func (s *stateAccessor) getCommitteeCountPerSlot(epoch phase0.Epoch) uint64 {
-	activeCount := uint64(len(s.getActiveValidatorIndices(epoch)))
-	committeesPerSlot := activeCount / s.specs.SlotsPerEpoch / s.specs.TargetCommitteeSize
-	if committeesPerSlot > s.specs.MaxCommitteesPerSlot {
-		committeesPerSlot = s.specs.MaxCommitteesPerSlot
-	}
-	if committeesPerSlot < 1 {
-		committeesPerSlot = 1
-	}
-	return committeesPerSlot
+	return s.specs.CommitteeCountPerSlot(epoch, uint64(len(s.getActiveValidatorIndices(epoch))))
 }
 
 // getBeaconCommittee returns the beacon committee for the given slot and committee index.
@@ -362,4 +355,74 @@ func aggregateBLSPubkeys(pubkeys []phase0.BLSPubKey) (phase0.BLSPubKey, error) {
 	}
 	out := agg.Serialize()
 	return phase0.BLSPubKey(out), nil
+}
+
+// processAggregationCommitteeWindow implements process_aggregation_committee_window.
+func processAggregationCommitteeWindow(s *stateAccessor) {
+	slotsPerEpoch := s.specs.SlotsPerEpoch
+
+	windowLen := uint64(len(s.AggregationCommitteeWindow))
+	if windowLen <= slotsPerEpoch {
+		return
+	}
+
+	copy(s.AggregationCommitteeWindow, s.AggregationCommitteeWindow[slotsPerEpoch:])
+
+	nextEpoch := s.currentEpoch() + phase0.Epoch(s.specs.MinSeedLookahead) + 1
+	startSlot := uint64(nextEpoch) * slotsPerEpoch
+	cc := newCommitteeCache()
+
+	for i := uint64(0); i < slotsPerEpoch; i++ {
+		s.AggregationCommitteeWindow[windowLen-slotsPerEpoch+i] = computeAggregationCommittees(s, phase0.Slot(startSlot+i), cc)
+	}
+}
+
+// computeAggregationCommittees implements compute_aggregation_committees.
+func computeAggregationCommittees(s *stateAccessor, slot phase0.Slot, cc *committeeCache) [][]phase0.ValidatorIndex {
+	epoch := phase0.Epoch(uint64(slot) / s.specs.SlotsPerEpoch)
+	epochSeed := getSeed(s, epoch, s.specs.DomainSelectionProof)
+
+	committeesPerSlot := s.getCommitteeCountPerSlot(epoch)
+	committees := make([][]phase0.ValidatorIndex, committeesPerSlot)
+
+	for index := uint64(0); index < committeesPerSlot; index++ {
+		committees[index] = computeAggregationCommittee(s, epochSeed, slot, index, s.getBeaconCommittee(slot, index, cc))
+	}
+
+	return committees
+}
+
+// computeAggregationCommittee implements compute_aggregation_committee.
+func computeAggregationCommittee(s *stateAccessor, epochSeed phase0.Root, slot phase0.Slot, index uint64, committee []phase0.ValidatorIndex) []phase0.ValidatorIndex {
+	var buf [48]byte
+
+	copy(buf[:32], epochSeed[:])
+	binary.LittleEndian.PutUint64(buf[32:40], uint64(slot))
+	binary.LittleEndian.PutUint64(buf[40:48], index)
+	seed := hash256(buf[:])
+
+	candidates := append([]phase0.ValidatorIndex(nil), committee...)
+	aggregators := make([]phase0.ValidatorIndex, 0, duties.AggregatorsPerCommittee)
+
+	for len(aggregators) < duties.AggregatorsPerCommittee && len(candidates) > 0 {
+		var round [40]byte
+
+		copy(round[:32], seed[:])
+		binary.LittleEndian.PutUint64(round[32:], uint64(len(aggregators)))
+
+		aggregator := computeBalanceWeightedSelection(s, candidates, hash256(round[:]), 1, false)[0]
+		aggregators = append(aggregators, aggregator)
+
+		remaining := candidates[:0]
+
+		for _, candidate := range candidates {
+			if candidate != aggregator {
+				remaining = append(remaining, candidate)
+			}
+		}
+
+		candidates = remaining
+	}
+
+	return aggregators
 }

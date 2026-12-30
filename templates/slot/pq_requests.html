@@ -1,0 +1,61 @@
+{{ define "block_preregistrations" }}
+  <div class="table-ellipsis">
+    <table id="block_preregistrations" class="table table-sm text-left">
+      <thead>
+        <tr>
+          <th class="border-0">Type</th>
+          <th class="border-0">Public Key</th>
+          <th class="border-0">Withdrawal Credentials</th>
+          <th class="border-0">VRF Root</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range $i, $req := .Block.Preregistrations }}
+          <tr>
+            <td>{{ if $req.IsBuilder }}Builder{{ else }}Validator{{ end }}</td>
+            <td class="text-monospace">
+              <div class="ellipsis-copy-btn">
+                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $req.PublicKey }}"></i>
+              </div>
+              0x{{ formatPubKey $req.PublicKey }}
+            </td>
+            <td class="text-monospace">0x{{ printf "%x" $req.WithdrawalCreds }}</td>
+            <td class="text-monospace">{{ if $req.VRFRoot }}0x{{ printf "%x" $req.VRFRoot }}{{ else }}<span class="text-muted">-</span>{{ end }}</td>
+          </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+{{ end }}
+
+{{ define "block_voluntary_exit_requests" }}
+  <div class="table-ellipsis">
+    <table id="block_voluntary_exit_requests" class="table table-sm text-left">
+      <thead>
+        <tr>
+          <th class="border-0">Validator</th>
+          <th class="border-0">Public Key</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range $i, $req := .Block.VoluntaryExitRequests }}
+          <tr>
+            <td>
+              {{- if $req.Exists }}
+                {{ formatValidatorWithIndex $req.ValidatorIndex $req.ValidatorName }}
+              {{- else }}
+                <span class="text-muted">-</span>
+              {{- end }}
+            </td>
+            <td class="text-monospace">
+              <div class="ellipsis-copy-btn">
+                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $req.PublicKey }}"></i>
+              </div>
+              0x{{ formatPubKey $req.PublicKey }}
+            </td>
+          </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+{{ end }}
