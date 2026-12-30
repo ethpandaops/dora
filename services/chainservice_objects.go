@@ -13,9 +13,20 @@ import (
 	"github.com/ethpandaops/dora/indexer/beacon"
 )
 
+// getLastFinalizedSlot returns the last slot whose orphaned flag in the db is final.
+// Blocks pruned before finalization are stored as orphaned, so later slots need a fork id check.
+func (bs *ChainService) getLastFinalizedSlot(finalizedEpoch phase0.Epoch) phase0.Slot {
+	finalizedSlot := bs.consensusPool.GetChainState().EpochToSlot(finalizedEpoch)
+	if finalizedSlot > 0 {
+		finalizedSlot--
+	}
+	return finalizedSlot
+}
+
 func (bs *ChainService) GetVoluntaryExitsByFilter(ctx context.Context, filter *dbtypes.VoluntaryExitFilter, pageIdx uint64, pageSize uint32) ([]*dbtypes.VoluntaryExit, uint64) {
 	chainState := bs.consensusPool.GetChainState()
-	finalizedBlock, prunedEpoch := bs.beaconIndexer.GetBlockCacheState()
+	finalizedEpoch, prunedEpoch := bs.beaconIndexer.GetBlockCacheState()
+	finalizedBlock := bs.getLastFinalizedSlot(finalizedEpoch)
 	idxMinSlot := chainState.EpochToSlot(prunedEpoch)
 	currentSlot := chainState.CurrentSlot()
 	canonicalForkIds := bs.GetCanonicalForkKeys()
@@ -130,7 +141,8 @@ func (bs *ChainService) GetVoluntaryExitsByFilter(ctx context.Context, filter *d
 
 func (bs *ChainService) GetSlashingsByFilter(ctx context.Context, filter *dbtypes.SlashingFilter, pageIdx uint64, pageSize uint32) ([]*dbtypes.Slashing, uint64) {
 	chainState := bs.consensusPool.GetChainState()
-	finalizedBlock, prunedEpoch := bs.beaconIndexer.GetBlockCacheState()
+	finalizedEpoch, prunedEpoch := bs.beaconIndexer.GetBlockCacheState()
+	finalizedBlock := bs.getLastFinalizedSlot(finalizedEpoch)
 	idxMinSlot := chainState.EpochToSlot(prunedEpoch)
 	currentSlot := chainState.CurrentSlot()
 	canonicalForkIds := bs.GetCanonicalForkKeys()
