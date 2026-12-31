@@ -2,101 +2,34 @@ package handlers
 
 import (
 	"fmt"
-	"strings"
+	"reflect"
 	"testing"
-
-	cbtch "github.com/ethpandaops/xatu-cbt/pkg/proto/clickhouse"
+	"time"
 )
 
 // The cbt cluster runs with force_primary_key, and which of slot or
 // slot_start_date_time leads a table's primary key differs between tables and
-// replicas. Every cbt query therefore has to filter on both; a builder that
-// silently dropped one would only fail in production.
-func TestCbtQueriesFilterBothPrimaryKeys(t *testing.T) {
-	slotFilter := &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: 123}}
-	timeFilter := &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: 456}}
+// replicas. Every cbt query therefore has to filter on both; dropping one
+// would only fail in production.
+func TestCbtSlotQueryFiltersBothPrimaryKeys(t *testing.T) {
+	slotTime := time.Unix(1606824143, 0)
 
-	queries := map[string]func() (cbtch.SQLQuery, error){
-		"attestation wave": func() (cbtch.SQLQuery, error) {
-			return cbtch.BuildListFctAttestationFirstSeenChunked50MsQuery(&cbtch.ListFctAttestationFirstSeenChunked50MsRequest{
-				Slot: slotFilter, SlotStartDateTime: timeFilter,
-			})
-		},
-		"column first seen": func() (cbtch.SQLQuery, error) {
-			return cbtch.BuildListFctBlockDataColumnSidecarFirstSeenQuery(&cbtch.ListFctBlockDataColumnSidecarFirstSeenRequest{
-				Slot: slotFilter, SlotStartDateTime: timeFilter,
-			})
-		},
-		"column availability": func() (cbtch.SQLQuery, error) {
-			return cbtch.BuildListFctDataColumnAvailabilityBySlotQuery(&cbtch.ListFctDataColumnAvailabilityBySlotRequest{
-				Slot: slotFilter, SlotStartDateTime: timeFilter,
-			})
-		},
+	query, args := cbtSlotQuery("column_index", "some_table", "column_index", 123, slotTime, "", 0)
+	if want := "SELECT column_index FROM some_table WHERE slot_start_date_time = toDateTime(?) AND slot = ? ORDER BY column_index LIMIT 10000 OFFSET 0"; query != want {
+		t.Errorf("got %q, want %q", query, want)
 	}
 
-	for name, build := range queries {
-		q, err := build()
-		if err != nil {
-			t.Fatalf("%s: build: %v", name, err)
-		}
-
-		for _, column := range []string{"slot =", "slot_start_date_time ="} {
-			if !strings.Contains(q.Query, column) {
-				t.Errorf("%s: missing %q filter in %q", name, column, q.Query)
-			}
-		}
-	}
-}
-
-// The paged reader contract from the raw tables holds for the cbt builders
-// too: a page token is a row offset, and the ceiling matches MaxQueryPageSize.
-func TestCbtPageTokenIsRowOffset(t *testing.T) {
-	const pageSize = 10000
-
-	for page, wantOffset := range map[int]string{0: "", 1: "10000", 2: "20000"} {
-		q, err := cbtch.BuildListFctAttestationFirstSeenChunked50MsQuery(&cbtch.ListFctAttestationFirstSeenChunked50MsRequest{
-			Slot:      &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: 1}},
-			PageSize:  pageSize,
-			PageToken: cbtPageToken(uint32(page * pageSize)),
-		})
-		if err != nil {
-			t.Fatalf("page %d: build: %v", page, err)
-		}
-
-		if !strings.Contains(q.Query, "LIMIT 10000") {
-			t.Errorf("page %d: expected LIMIT 10000 in %q", page, q.Query)
-		}
-
-		if wantOffset == "" {
-			if strings.Contains(q.Query, "OFFSET") {
-				t.Errorf("page 0 should not paginate, got %q", q.Query)
-			}
-
-			continue
-		}
-
-		if !strings.Contains(q.Query, "OFFSET "+wantOffset) {
-			t.Errorf("page %d: expected OFFSET %s, got %q", page, wantOffset, q.Query)
-		}
-	}
-}
-
-func TestCbtMaxPageSizeIsTheCeiling(t *testing.T) {
-	build := func(size int32) error {
-		_, err := cbtch.BuildListFctAttestationFirstSeenChunked50MsQuery(&cbtch.ListFctAttestationFirstSeenChunked50MsRequest{
-			Slot:     &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: 1}},
-			PageSize: size,
-		})
-
-		return err
+	if want := []any{int64(1606824143), uint32(123)}; !reflect.DeepEqual(args, want) {
+		t.Errorf("got args %v, want %v", args, want)
 	}
 
-	if err := build(10000); err != nil {
-		t.Fatalf("page size 10000 must be accepted: %v", err)
+	query, args = cbtSlotQuery("column_index", "some_table", "column_index", 123, slotTime, "0xaa", 20000)
+	if want := "SELECT column_index FROM some_table WHERE slot_start_date_time = toDateTime(?) AND slot = ? AND block_root = ? ORDER BY column_index LIMIT 10000 OFFSET 20000"; query != want {
+		t.Errorf("got %q, want %q", query, want)
 	}
 
-	if err := build(10001); err == nil {
-		t.Fatal("page size 10001 must be rejected")
+	if want := []any{int64(1606824143), uint32(123), "0xaa"}; !reflect.DeepEqual(args, want) {
+		t.Errorf("got args %v, want %v", args, want)
 	}
 }
 
