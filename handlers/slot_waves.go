@@ -21,7 +21,6 @@ import (
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/services"
 	"github.com/ethpandaops/dora/types/models"
-	cbtch "github.com/ethpandaops/xatu-cbt/pkg/proto/clickhouse"
 )
 
 // maxWaveRoots caps how many voted block roots the attestation wave reports
@@ -512,47 +511,64 @@ type waveRoot struct {
 	buckets map[uint32]uint64
 }
 
+// cbtSlotQuery builds one page of a slot's rows from an xatu-cbt table. Both
+// slot and slot_start_date_time are filtered: the cbt cluster rejects queries
+// that cannot use a table's primary key, and which of the two leads the key
+// varies between tables. The columns, table and order come from constants,
+// never from user input.
+func cbtSlotQuery(columns, table, orderBy string, slot phase0.Slot, slotTime time.Time, blockRoot string, pageOffset uint32) (string, []any) {
+	filter := ""
+	args := []any{slotTime.Unix(), uint32(slot)}
+
+	if blockRoot != "" {
+		filter = " AND block_root = ?"
+
+		args = append(args, blockRoot)
+	}
+
+	query := fmt.Sprintf(
+		"SELECT %s FROM %s WHERE slot_start_date_time = toDateTime(?) AND slot = ?%s ORDER BY %s LIMIT %d OFFSET %d",
+		columns, table, filter, orderBy, xatu.MaxQueryPageSize(), pageOffset,
+	)
+
+	return query, args
+}
+
 // loadAttestationWave loads the 50ms attestation first-seen chunks for the
 // slot, grouped by voted block root. The cbt tables hold one network per
 // database, so no network filter is needed. It returns nil when the table has
 // no rows for the slot.
 func loadAttestationWave(ctx context.Context, client *xatu.Client, slot phase0.Slot, slotTime time.Time, settled bool, blockRoot string) (*models.SlotAttestationWave, error) {
-	// Both slot and slot_start_date_time are filtered: the cbt cluster rejects
-	// queries that cannot use a table's primary key, and which of the two
-	// leads the key varies between tables.
-	req := &cbtch.ListFctAttestationFirstSeenChunked50MsRequest{
-		Slot: &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: uint32(slot)}},
-		SlotStartDateTime: &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{
-			Eq: uint32(slotTime.Unix()),
-		}},
-		OrderBy:  "chunk_slot_start_diff",
-		PageSize: xatu.MaxQueryPageSize(),
-	}
-
 	roots := map[string]*waveRoot{}
 	total := uint64(0)
 
 	err := client.QueryPaged(ctx, settled, func(pageOffset uint32) (string, []any, error) {
-		req.PageToken = cbtPageToken(pageOffset)
+		query, args := cbtSlotQuery(
+			"block_root, chunk_slot_start_diff, attestation_count",
+			"fct_attestation_first_seen_chunked_50ms", "chunk_slot_start_diff, block_root",
+			slot, slotTime, "", pageOffset,
+		)
 
-		query, err := cbtch.BuildListFctAttestationFirstSeenChunked50MsQuery(req)
-
-		return query.Query, query.Args, err
+		return query, args, nil
 	}, func(rows driver.Rows) error {
-		var row cbtch.FctAttestationFirstSeenChunked50MsRow
-		if err := rows.ScanStruct(&row); err != nil {
+		var (
+			rowRoot           string
+			chunk, rowCounted uint32
+		)
+
+		if err := rows.Scan(&rowRoot, &chunk, &rowCounted); err != nil {
 			return fmt.Errorf("attestation wave scan: %w", err)
 		}
 
-		root := roots[row.BlockRoot]
+		root := roots[rowRoot]
 		if root == nil {
-			root = &waveRoot{root: row.BlockRoot, buckets: map[uint32]uint64{}}
-			roots[row.BlockRoot] = root
+			root = &waveRoot{root: rowRoot, buckets: map[uint32]uint64{}}
+			roots[rowRoot] = root
 		}
 
-		count := uint64(row.AttestationCount)
+		count := uint64(rowCounted)
 		root.count += count
-		root.buckets[row.ChunkSlotStartDiff] += count
+		root.buckets[chunk] += count
 		total += count
 
 		return nil
@@ -637,52 +653,45 @@ func loadColumnWave(ctx context.Context, client *xatu.Client, slot phase0.Slot, 
 		return entry
 	}
 
-	seenReq := &cbtch.ListFctBlockDataColumnSidecarFirstSeenByNodeRequest{
-		Slot: &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: uint32(slot)}},
-		SlotStartDateTime: &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{
-			Eq: uint32(slotTime.Unix()),
-		}},
-		OrderBy:  "column_index",
-		PageSize: xatu.MaxQueryPageSize(),
-	}
-
-	if blockRoot != "" {
-		seenReq.BlockRoot = &cbtch.StringFilter{Filter: &cbtch.StringFilter_Eq{Eq: blockRoot}}
-	}
-
 	blobCount := uint64(0)
 
 	err := client.QueryPaged(ctx, settled, func(pageOffset uint32) (string, []any, error) {
-		seenReq.PageToken = cbtPageToken(pageOffset)
+		query, args := cbtSlotQuery(
+			"column_index, seen_slot_start_diff, row_count, meta_client_name, meta_client_implementation, meta_client_geo_country_code, meta_consensus_implementation",
+			"fct_block_data_column_sidecar_first_seen_by_node", "column_index, seen_slot_start_diff, meta_client_name",
+			slot, slotTime, blockRoot, pageOffset,
+		)
 
-		query, err := cbtch.BuildListFctBlockDataColumnSidecarFirstSeenByNodeQuery(seenReq)
-
-		return query.Query, query.Args, err
+		return query, args, nil
 	}, func(rows driver.Rows) error {
-		var row cbtch.FctBlockDataColumnSidecarFirstSeenByNodeRow
-		if err := rows.ScanStruct(&row); err != nil {
+		var (
+			index, seenMs, rowCount                                      uint32
+			clientName, clientImplementation, countryCode, consensusImpl string
+		)
+
+		if err := rows.Scan(&index, &seenMs, &rowCount, &clientName, &clientImplementation, &countryCode, &consensusImpl); err != nil {
 			return fmt.Errorf("column sightings scan: %w", err)
 		}
 
-		entry := column(row.ColumnIndex)
-		sightings[row.ColumnIndex] = append(sightings[row.ColumnIndex], row.SeenSlotStartDiff)
+		entry := column(index)
+		sightings[index] = append(sightings[index], seenMs)
 
-		if entry.FirstSeenMs == nil || row.SeenSlotStartDiff < *entry.FirstSeenMs {
-			ms := row.SeenSlotStartDiff
+		if entry.FirstSeenMs == nil || seenMs < *entry.FirstSeenMs {
+			ms := seenMs
 			entry.FirstSeenMs = &ms
 
-			_, _, display := parseSentryName(row.MetaClientName, client.Network())
+			_, _, display := parseSentryName(clientName, client.Network())
 			entry.FirstSeenBy = display
-			entry.CountryCode = row.MetaClientGeoCountryCode
+			entry.CountryCode = countryCode
 
-			entry.Implementation = row.MetaConsensusImplementation
+			entry.Implementation = consensusImpl
 			if entry.Implementation == "" {
-				entry.Implementation = reduceSidecarName(row.MetaClientImplementation)
+				entry.Implementation = reduceSidecarName(clientImplementation)
 			}
 		}
 
-		if uint64(row.RowCount) > blobCount {
-			blobCount = uint64(row.RowCount)
+		if uint64(rowCount) > blobCount {
+			blobCount = uint64(rowCount)
 		}
 
 		return nil
@@ -693,36 +702,33 @@ func loadColumnWave(ctx context.Context, client *xatu.Client, slot phase0.Slot, 
 
 	// Availability is probed per slot and column, not per block root, so it
 	// stays unfiltered even when the page views one specific block.
-	availReq := &cbtch.ListFctDataColumnAvailabilityBySlotRequest{
-		Slot: &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{Eq: uint32(slot)}},
-		SlotStartDateTime: &cbtch.UInt32Filter{Filter: &cbtch.UInt32Filter_Eq{
-			Eq: uint32(slotTime.Unix()),
-		}},
-		OrderBy:  "column_index",
-		PageSize: xatu.MaxQueryPageSize(),
-	}
-
 	err = client.QueryPaged(ctx, settled, func(pageOffset uint32) (string, []any, error) {
-		availReq.PageToken = cbtPageToken(pageOffset)
+		query, args := cbtSlotQuery(
+			"column_index, availability_pct, probe_count, p50_response_time_ms, toUInt32(blob_count)",
+			"fct_data_column_availability_by_slot", "column_index",
+			slot, slotTime, "", pageOffset,
+		)
 
-		query, err := cbtch.BuildListFctDataColumnAvailabilityBySlotQuery(availReq)
-
-		return query.Query, query.Args, err
+		return query, args, nil
 	}, func(rows driver.Rows) error {
-		var row cbtch.FctDataColumnAvailabilityBySlotRow
-		if err := rows.ScanStruct(&row); err != nil {
+		var (
+			index                   uint64
+			pct                     float64
+			probes, p50Ms, rowBlobs uint32
+		)
+
+		if err := rows.Scan(&index, &pct, &probes, &p50Ms, &rowBlobs); err != nil {
 			return fmt.Errorf("column availability scan: %w", err)
 		}
 
-		entry := column(uint32(row.ColumnIndex)) //nolint:gosec // column indexes are 0-127
+		entry := column(uint32(index)) //nolint:gosec // column indexes are 0-127
 
-		pct := row.AvailabilityPct
 		entry.AvailabilityPct = &pct
-		entry.Probes = uint64(row.ProbeCount)
-		entry.P50ResponseMs = row.P50ResponseTimeMs
+		entry.Probes = uint64(probes)
+		entry.P50ResponseMs = p50Ms
 
-		if uint64(row.BlobCount) > blobCount {
-			blobCount = uint64(row.BlobCount)
+		if uint64(rowBlobs) > blobCount {
+			blobCount = uint64(rowBlobs)
 		}
 
 		return nil
