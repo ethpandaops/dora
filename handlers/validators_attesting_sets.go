@@ -663,7 +663,7 @@ func buildAttestingSetsEpochData(ctx context.Context, epoch phase0.Epoch) *model
 	}
 
 	summary := models.AttestingSetsSummary{
-		CoreSize:       specs.CoreSize,
+		CoreSize:       specs.CoreSizeAt(epoch),
 		OrbitSize:      specs.OrbitSize,
 		IsPendingEpoch: epoch+1 >= currentEpoch,
 	}

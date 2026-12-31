@@ -148,6 +148,9 @@ type ChainSpecConfig struct {
 	ActivationChurnLimitQuotientIzar          uint64 `yaml:"ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR" check-if-fork:"IzarForkEpoch"`
 	CoreEntryChurnLimitQuotient               uint64 `yaml:"CORE_ENTRY_CHURN_LIMIT_QUOTIENT" check-if-fork:"IzarForkEpoch"`
 	CoreSize                                  uint64 `yaml:"CORE_SIZE"                                    check-if-fork:"IzarForkEpoch"`
+	CoreSizeMax                               uint64 `yaml:"CORE_SIZE_MAX" check-if-fork:"IzarForkEpoch"`
+	CoreSizeCycleEpochs                       uint64 `yaml:"CORE_SIZE_CYCLE_EPOCHS" check-if-fork:"IzarForkEpoch"`
+	CoreSizeHoldEpochs                        uint64 `yaml:"CORE_SIZE_HOLD_EPOCHS" check-if-fork:"IzarForkEpoch"`
 	OrbitSize                                 uint64 `yaml:"ORBIT_SIZE"                                   check-if-fork:"IzarForkEpoch"`
 	UnregisteredValidatorWithdrawabilityDelay uint64 `yaml:"UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY" check-if-fork:"IzarForkEpoch"`
 }
@@ -516,6 +519,23 @@ func (chain *ChainSpec) IzarActivationChurnLimit(coreBalance uint64) uint64 {
 // IsIzarActive reports whether Izar is active at epoch.
 func (chain *ChainSpec) IsIzarActive(epoch phase0.Epoch) bool {
 	return chain.IzarForkEpoch != nil && uint64(epoch) >= *chain.IzarForkEpoch
+}
+
+// HasCoreSizeSweep reports whether the network enables the Izar measurement cycle.
+func (chain *ChainSpec) HasCoreSizeSweep() bool {
+	return chain.CoreSizeCycleEpochs > 1 && chain.CoreSizeHoldEpochs > 0 && chain.CoreSizeMax >= chain.CoreSize
+}
+
+// CoreSizeAt returns the configured core size for an epoch, rounded in whole
+// validators per slot as the measurement cycle progresses.
+func (chain *ChainSpec) CoreSizeAt(epoch phase0.Epoch) uint64 {
+	if !chain.HasCoreSizeSweep() {
+		return chain.CoreSize
+	}
+	phase := (uint64(epoch) / chain.CoreSizeHoldEpochs) % chain.CoreSizeCycleEpochs
+	spanPerSlot := (chain.CoreSizeMax - chain.CoreSize) / chain.SlotsPerEpoch
+	extraPerSlot := spanPerSlot * phase / (chain.CoreSizeCycleEpochs - 1)
+	return chain.CoreSize + extraPerSlot*chain.SlotsPerEpoch
 }
 
 // BuilderWithdrawalLimit returns the number of queued builder withdrawals that fit in a payload.
