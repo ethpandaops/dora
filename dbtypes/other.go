@@ -116,8 +116,8 @@ type DepositTxFilter struct {
 	WithdrawalAddress   []byte
 	WithdrawalCredTypes []uint8
 	ValidatorName       string
-	MinAmount           uint64
-	MaxAmount           uint64
+	MinAmount           uint64 // in gwei
+	MaxAmount           uint64 // in gwei
 	WithOrphaned        uint8
 	WithValid           uint8
 }
@@ -127,8 +127,8 @@ type DepositFilter struct {
 	MaxIndex      uint64
 	PublicKey     []byte
 	ValidatorName string
-	MinAmount     uint64
-	MaxAmount     uint64
+	MinAmount     uint64 // in gwei
+	MaxAmount     uint64 // in gwei
 	WithOrphaned  uint8
 }
 

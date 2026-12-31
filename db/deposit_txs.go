@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/ethpandaops/dora/dbtypes"
-	"github.com/ethpandaops/dora/utils"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -245,12 +244,12 @@ func GetDepositTxsFiltered(ctx context.Context, offset uint64, limit uint32, can
 		filterOp = "AND"
 	}
 	if filter.MinAmount > 0 {
-		args = append(args, filter.MinAmount*utils.GWEI.Uint64())
+		args = append(args, filter.MinAmount)
 		fmt.Fprintf(&sql, " %v amount >= $%v", filterOp, len(args))
 		filterOp = "AND"
 	}
 	if filter.MaxAmount > 0 {
-		args = append(args, filter.MaxAmount*utils.GWEI.Uint64())
+		args = append(args, filter.MaxAmount)
 		fmt.Fprintf(&sql, " %v amount <= $%v", filterOp, len(args))
 		filterOp = "AND"
 	}

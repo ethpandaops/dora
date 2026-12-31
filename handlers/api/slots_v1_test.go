@@ -99,7 +99,9 @@ func TestAPISlotsV1Pagination(t *testing.T) {
 	}
 }
 
-func setupSlotsPaginationService(t *testing.T) {
+// setupSlotsPaginationService starts the service on the fixed dataset. Seed functions
+// add rows before the indexer restores its block cache from the DB.
+func setupSlotsPaginationService(t *testing.T, seeds ...func(tx *sqlx.Tx) error) {
 	t.Helper()
 	previousConfig, previousService := utils.Config, services.GlobalBeaconService
 	cfg := &types.Config{}
@@ -166,6 +168,11 @@ func setupSlotsPaginationService(t *testing.T) {
 				}
 			}
 		}
+		for _, seed := range seeds {
+			if err := seed(tx); err != nil {
+				return err
+			}
+		}
 		return nil
 	}))
 	ready := make(chan struct{})
@@ -185,7 +192,7 @@ func setupSlotsPaginationService(t *testing.T) {
 		case "/eth/v1/beacon/genesis":
 			data = map[string]any{"genesis_time": fmt.Sprint(genesis), "genesis_validators_root": zeroRoot, "genesis_fork_version": "0x00000000"}
 		case "/eth/v1/config/spec":
-			data = map[string]any{"PRESET_BASE": "mainnet", "CONFIG_NAME": "pagination-test", "SLOTS_PER_EPOCH": "32", "SECONDS_PER_SLOT": "3600", "SLOT_DURATION_MS": "3600000", "GENESIS_FORK_VERSION": "0x00000000", "DEPOSIT_CHAIN_ID": "1", "DEPOSIT_NETWORK_ID": "1", "DEPOSIT_CONTRACT_ADDRESS": "0x" + strings.Repeat("00", 20)}
+			data = map[string]any{"PRESET_BASE": "mainnet", "CONFIG_NAME": "pagination-test", "SLOTS_PER_EPOCH": "32", "SECONDS_PER_SLOT": "3600", "SLOT_DURATION_MS": "3600000", "CHURN_LIMIT_QUOTIENT": "65536", "EFFECTIVE_BALANCE_INCREMENT": "1000000000", "GENESIS_FORK_VERSION": "0x00000000", "DEPOSIT_CHAIN_ID": "1", "DEPOSIT_NETWORK_ID": "1", "DEPOSIT_CONTRACT_ADDRESS": "0x" + strings.Repeat("00", 20)}
 		case "/eth/v1/beacon/headers/head":
 			readyOnce.Do(func() { close(ready) })
 			// Keep client indexing idle; the fixed cache dataset was restored from DB.
