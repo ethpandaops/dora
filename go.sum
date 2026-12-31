@@ -126,8 +126,8 @@ github.com/ethpandaops/eth-das-guardian v0.1.1 h1:RN96h3HSAMyU4XUOCqkj/9+lB+UW7c
 github.com/ethpandaops/eth-das-guardian v0.1.1/go.mod h1:7amdK4bN9N9Zp0b9Y9FcbDm1YrpeGBm8ix8qpiX0WuY=
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c h1:m8eOVv9VFtFg2BAPO5yRBHRF/PnHMFIeshP1zEwHHP0=
 github.com/ethpandaops/ethcore v0.0.0-20261102004625-b3dd8ce5085c/go.mod h1:my+mlolmidi2VzoaGhchtcxDVbp1ZNVQJtnkk3oe6+M=
-github.com/ethpandaops/go-eth2-client v0.1.16-0.20261228204654-f3e111fc2743 h1:KMZbnQbwdMCEELbNATAJOmHouiZf8OJjXbZR18714ws=
-github.com/ethpandaops/go-eth2-client v0.1.16-0.20261228204654-f3e111fc2743/go.mod h1:g93hiwmGAdxaTyc3Igs0l8LtnFZbPFHnRROp87xwZVc=
+github.com/ethpandaops/go-eth2-client v0.1.16-0.20261231140326-500d5ce432da h1:Y4k6cAnLzgIhNWVyIUd0ZGEnWsr92xT2ifFX9i50mpw=
+github.com/ethpandaops/go-eth2-client v0.1.16-0.20261231140326-500d5ce432da/go.mod h1:g93hiwmGAdxaTyc3Igs0l8LtnFZbPFHnRROp87xwZVc=
 github.com/ethpandaops/spamoor v1.2.7-0.20261228205906-eef52121371e h1:tfwut07UZv8nPoO5wfonSIlbWxuSyNua8ieVknKIPyQ=
 github.com/ethpandaops/spamoor v1.2.7-0.20261228205906-eef52121371e/go.mod h1:DoQtclNZ2ooSx6MSQW3iG/X3NCMe4X98CaI3vwkXy74=
 github.com/ethpandaops/xatu-cbt v0.0.0-20260825024339-8eadec716ac8 h1:YfAXAt5fQcEnzPccCfByhXY2Vy9FlGrOp+NxGLx3QNY=
