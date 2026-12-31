@@ -177,19 +177,21 @@ func APIMevBlocksV1(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get blob count information for all blocks
-	blockBlobCountMap := map[string]uint64{}
-	if len(dbMevBlocks) > 0 {
-		blockHashes := make([][]byte, 0, len(dbMevBlocks))
-		for _, mevBlock := range dbMevBlocks {
-			blockHashes = append(blockHashes, mevBlock.BlockHash)
-		}
-		blobCounts := db.GetSlotBlobCountByExecutionHashes(r.Context(), blockHashes)
-		for i, blobCount := range blobCounts {
-			if i < len(blockHashes) && blobCount != nil {
-				blockBlobCountMap[string(blockHashes[i])] = blobCount.BlobCount
+	// Get blob count information for all blocks, blocks in the indexer cache might not be in the slots table yet
+	blockBlobCountMap := make(map[string]uint64, len(dbMevBlocks))
+	dbBlockHashes := make([][]byte, 0, len(dbMevBlocks))
+	beaconIndexer := services.GlobalBeaconService.GetBeaconIndexer()
+	for _, mevBlock := range dbMevBlocks {
+		if blocks := beaconIndexer.GetBlocksByExecutionBlockHash(phase0.Hash32(mevBlock.BlockHash)); len(blocks) > 0 {
+			if blockIndex := blocks[0].GetBlockIndex(r.Context()); blockIndex != nil {
+				blockBlobCountMap[string(mevBlock.BlockHash)] = blockIndex.BlobCount
+				continue
 			}
 		}
+		dbBlockHashes = append(dbBlockHashes, mevBlock.BlockHash)
+	}
+	for _, blobCount := range db.GetSlotBlobCountByExecutionHashes(r.Context(), dbBlockHashes) {
+		blockBlobCountMap[string(blobCount.EthBlockHash)] = blobCount.BlobCount
 	}
 
 	chainState := services.GlobalBeaconService.GetChainState()
