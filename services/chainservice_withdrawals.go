@@ -458,7 +458,8 @@ func (bs *ChainService) GetWithdrawalQueueByFilter(ctx context.Context, filter *
 
 func (bs *ChainService) GetWithdrawalsByFilter(ctx context.Context, filter *dbtypes.WithdrawalFilter, pageIdx uint64, pageSize uint32) ([]*dbtypes.Withdrawal, uint64) {
 	chainState := bs.consensusPool.GetChainState()
-	finalizedBlock, prunedEpoch := bs.beaconIndexer.GetBlockCacheState()
+	finalizedEpoch, prunedEpoch := bs.beaconIndexer.GetBlockCacheState()
+	finalizedBlock := bs.getLastFinalizedSlot(finalizedEpoch)
 	idxMinSlot := chainState.EpochToSlot(prunedEpoch)
 	currentSlot := chainState.CurrentSlot()
 	canonicalForkIds := bs.GetCanonicalForkKeys()
