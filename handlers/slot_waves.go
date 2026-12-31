@@ -658,7 +658,7 @@ func loadColumnWave(ctx context.Context, client *xatu.Client, slot phase0.Slot, 
 	err := client.QueryPaged(ctx, settled, func(pageOffset uint32) (string, []any, error) {
 		query, args := cbtSlotQuery(
 			"column_index, seen_slot_start_diff, row_count, meta_client_name, meta_client_implementation, meta_client_geo_country_code, meta_consensus_implementation",
-			"fct_block_data_column_sidecar_first_seen_by_node", "column_index, seen_slot_start_diff, meta_client_name",
+			"fct_block_data_column_sidecar_first_seen_by_node", "column_index, seen_slot_start_diff, meta_client_name, block_root",
 			slot, slotTime, blockRoot, pageOffset,
 		)
 
