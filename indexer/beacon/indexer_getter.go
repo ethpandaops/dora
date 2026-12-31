@@ -22,6 +22,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
 )
@@ -344,6 +345,15 @@ func (indexer *Indexer) GetLatestDepositQueueByBlockRoot(blockRoot phase0.Root) 
 	return epochState.slotRoot, epochState.stateSlot, epochState.depositBalanceToConsume, epochState.pendingDeposits
 }
 
+// GetLatestIzarDepositQueueByBlockRoot returns the native Izar queue and its core stake snapshot.
+func (indexer *Indexer) GetLatestIzarDepositQueueByBlockRoot(blockRoot phase0.Root) ([]*izar.PendingValidatorDeposit, uint64) {
+	epochState := indexer.epochCache.getLatestReadyEpochStateForBlockRoot(blockRoot)
+	if epochState == nil {
+		return nil, 0
+	}
+	return epochState.pendingValidatorDeposits, epochState.coreBalance
+}
+
 // GetParentForkIds returns the parent fork ids of the given fork.
 func (indexer *Indexer) GetParentForkIds(forkId ForkKey) []ForkKey {
 	return indexer.forkCache.getParentForkIds(forkId)
@@ -399,33 +409,15 @@ func (indexer *Indexer) GetValidatorIndexByPubkey(pubkey types.PubKey) (phase0.V
 	return indexer.validatorCache.getProjectedIndexByPubkey(pubkey)
 }
 
-// DepositPubkey returns the key a deposit processed in the given epoch is for: from Izar on a
-// legacy BLS key maps to an XMSS key derived from it and the withdrawal credentials.
-func (indexer *Indexer) DepositPubkey(epoch phase0.Epoch, pubkey types.PubKey, withdrawalCredentials []byte) types.PubKey {
-	if pubkey.IsXMSS() {
-		return pubkey
-	}
-
-	if specs := indexer.consensusPool.GetChainState().GetSpecs(); specs == nil || !specs.IsIzarActive(epoch) {
-		return pubkey
-	}
-
-	return types.PubKey(statetransition.ComputeDepositPubkey(phase0.BLSPubKey(pubkey), withdrawalCredentials))
-}
-
-// DepositPubkeys returns the keys a deposit naming pubkey can be for, in the order they apply.
-// On an Izar chain a legacy BLS key names the validator or builder that held it before the
-// fork, by that key or by the XMSS key the fork derived from it, and otherwise the key bound
-// to the withdrawal credentials.
-func (indexer *Indexer) DepositPubkeys(pubkey types.PubKey, withdrawalCredentials []byte) []types.PubKey {
-	depositPubkey := indexer.DepositPubkey(indexer.consensusPool.GetChainState().CurrentEpoch(), pubkey, withdrawalCredentials)
-	if depositPubkey == pubkey {
+// DepositPubkeys returns the original key and, after Izar, the XMSS key of a
+// legacy validator or builder migrated at the fork.
+func (indexer *Indexer) DepositPubkeys(pubkey types.PubKey, _ []byte) []types.PubKey {
+	chain := indexer.consensusPool.GetChainState()
+	if pubkey.IsXMSS() || chain.GetSpecs() == nil || !chain.GetSpecs().IsIzarActive(chain.CurrentEpoch()) {
 		return []types.PubKey{pubkey}
 	}
-
 	legacyPubkey := types.PubKey(statetransition.ComputeLegacyXMSSPubkey(phase0.BLSPubKey(pubkey)).DepositPubKey())
-
-	return []types.PubKey{pubkey, legacyPubkey, depositPubkey}
+	return []types.PubKey{pubkey, legacyPubkey}
 }
 
 // GetValidatorIndexByDepositPubkey returns the validator a deposit naming pubkey is for.
@@ -852,8 +844,6 @@ func (indexer *Indexer) GetRecentBuilderBalances(overrideForkId *ForkKey) []phas
 // applyBuilderBalanceChanges extracts withdrawals and deposit requests from a
 // cached block body and applies the corresponding builder balance changes.
 func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phase0.Gwei, isEip7732 bool) {
-	epoch := indexer.consensusPool.GetChainState().EpochOfSlot(block.Slot)
-
 	// Apply withdrawals (decrease builder balances).
 	if isEip7732 {
 		payload := block.GetExecutionPayload(indexer.ctx)
@@ -874,8 +864,13 @@ func (indexer *Indexer) applyBuilderBalanceChanges(block *Block, balances []phas
 
 			// Apply builder deposit requests (increase builder balances).
 			if payload.Message.ExecutionRequests != nil {
+				for _, deposit := range payload.Message.ExecutionRequests.IzarBuilderDeposits {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(types.PubKey(deposit.PublicKey.DepositPubKey())); found && uint64(builderIdx) < uint64(len(balances)) {
+						balances[builderIdx] += deposit.Amount
+					}
+				}
 				for _, deposit := range payload.Message.ExecutionRequests.BuilderDeposits {
-					if builderIdx, found := indexer.builderPubkeyCache.Get(indexer.DepositPubkey(epoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
+					if builderIdx, found := indexer.builderPubkeyCache.Get(types.PubKey(deposit.Pubkey)); found {
 						idx := uint64(builderIdx)
 						if idx < uint64(len(balances)) {
 							balances[idx] += phase0.Gwei(deposit.Amount)

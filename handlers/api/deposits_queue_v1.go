@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ethpandaops/dora/types"
 	"github.com/ethpandaops/dora/utils"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -48,7 +47,10 @@ type APIDepositQueueInfo struct {
 	ValidatorName         string `json:"validator_name,omitempty"`
 	ValidatorStatus       string `json:"validator_status"`
 	Amount                uint64 `json:"amount"`
-	WithdrawalCredentials string `json:"withdrawal_credentials"`
+	WithdrawalCredentials string `json:"withdrawal_credentials,omitempty"`
+	ExecutionAddress      string `json:"execution_address,omitempty"`
+	VRFRoot               string `json:"vrf_root,omitempty"`
+	MaxEffectiveBalance   uint64 `json:"max_effective_balance,omitempty"`
 	Postponed             bool   `json:"postponed"`
 	TxHash                string `json:"tx_hash,omitempty"`
 	TxOrigin              string `json:"tx_origin,omitempty"`
@@ -179,6 +181,7 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 			}
 
 			for i, queueEntry := range queuedDeposits.Queue {
+				publicKey := queueEntry.PublicKey()
 				// Apply filters
 				if minIndex > 0 && queueEntry.DepositIndex != nil && *queueEntry.DepositIndex < minIndex {
 					continue
@@ -186,13 +189,13 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 				if maxIndex > 0 && queueEntry.DepositIndex != nil && *queueEntry.DepositIndex > maxIndex {
 					continue
 				}
-				if minAmount > 0 && uint64(queueEntry.PendingDeposit.Amount) < minAmount {
+				if minAmount > 0 && uint64(queueEntry.Amount()) < minAmount {
 					continue
 				}
-				if maxAmount > 0 && uint64(queueEntry.PendingDeposit.Amount) > maxAmount {
+				if maxAmount > 0 && uint64(queueEntry.Amount()) > maxAmount {
 					continue
 				}
-				if pubkeyBytes != nil && !bytes.Equal(queueEntry.PendingDeposit.Pubkey[:], pubkeyBytes) {
+				if pubkeyBytes != nil && !bytes.Equal(publicKey[:], pubkeyBytes) {
 					continue
 				}
 
@@ -229,6 +232,7 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 
 				for _, item := range selectedEntries {
 					queueEntry := item.entry
+					publicKey := queueEntry.PublicKey()
 
 					// EpochEstimate is the churn-based epoch for normal deposits and the
 					// validator's withdrawable epoch for postponed ones; 0 means unknown.
@@ -238,12 +242,21 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 					}
 
 					depositInfo := &APIDepositQueueInfo{
-						QueuePosition:         queueEntry.QueuePos,
-						EstimatedTime:         estimatedTime,
-						PublicKey:             fmt.Sprintf("0x%x", queueEntry.PendingDeposit.Pubkey[:]),
-						WithdrawalCredentials: fmt.Sprintf("0x%x", queueEntry.PendingDeposit.WithdrawalCredentials[:]),
-						Amount:                uint64(queueEntry.PendingDeposit.Amount),
-						Postponed:             queueEntry.Postponed,
+						QueuePosition: queueEntry.QueuePos,
+						EstimatedTime: estimatedTime,
+						PublicKey:     fmt.Sprintf("0x%x", publicKey[:]),
+
+						Amount:    uint64(queueEntry.Amount()),
+						Postponed: queueEntry.Postponed,
+					}
+
+					if deposit := queueEntry.ValidatorDeposit; deposit != nil {
+						depositInfo.PublicKey = fmt.Sprintf("0x%x", deposit.PublicKey)
+						depositInfo.ExecutionAddress = fmt.Sprintf("0x%x", deposit.ExecutionAddress[:])
+						depositInfo.VRFRoot = fmt.Sprintf("0x%x", deposit.VRFRoot[:])
+						depositInfo.MaxEffectiveBalance = uint64(deposit.MaxEffectiveBalance)
+					} else {
+						depositInfo.WithdrawalCredentials = fmt.Sprintf("0x%x", queueEntry.WithdrawalCredentials())
 					}
 
 					// Set transaction details if available
@@ -267,7 +280,7 @@ func APIDepositsQueueV1(w http.ResponseWriter, r *http.Request) {
 					// points at can actually be loaded — GetValidatorIndexByPubkey also resolves
 					// validators that are merely projected from this very queue, and an index
 					// whose projection has gone away must not be reported as a real validator.
-					validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(queueEntry.PendingDeposit.Pubkey[:]), queueEntry.PendingDeposit.WithdrawalCredentials)
+					validatorIndex, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(queueEntry.PublicKey(), queueEntry.WithdrawalCredentials())
 					validator := (*v1all.Validator)(nil)
 					if found {
 						validator = services.GlobalBeaconService.GetValidatorByIndex(validatorIndex, false)

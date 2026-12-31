@@ -10,12 +10,12 @@ import (
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
-	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
 	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -641,21 +641,15 @@ func (sim *stateSimulator) applyConsolidation(consolidation *electra.Consolidati
 	}
 
 	// get_consolidation_churn_limit
-	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, uint64(sim.epochStatsValues.VotingBalance()))
+	votingBalance := uint64(sim.epochStatsValues.VotingBalance())
+	if isIzar && sim.epochStats.dependentState != nil {
+		votingBalance = sim.epochStats.dependentState.coreBalance
+	}
+	consolidationChurnLimit := chainState.GetConsolidationChurnLimit(sim.epochStats.epoch, votingBalance)
 
 	// check consolidationChurnLimit
 	if consolidationChurnLimit <= chainSpec.MinActivationBalance {
 		return dbtypes.ConsolidationRequestResultTotalBalanceTooLow
-	}
-
-	// Izar: the target may end up at most one increment above its maximum effective balance (epoch start balances)
-	if dependentState := sim.epochStats.dependentState; isIzar && dependentState != nil {
-		balances := dependentState.validatorBalances
-		if int(sourceIndice) < len(balances) && int(targetIndice) < len(balances) {
-			if balances[sourceIndice]+balances[targetIndice] > tgtValidator.MaxEffectiveBalance+phase0.Gwei(chainSpec.EffectiveBalanceIncrement) {
-				return dbtypes.ConsolidationRequestResultTgtBalanceTooHigh
-			}
-		}
 	}
 
 	if srcValidator.ActivationEpoch == FarFutureEpoch || srcValidator.ActivationEpoch > sim.epochStats.epoch || srcValidator.ExitEpoch < FarFutureEpoch {
@@ -806,12 +800,10 @@ func (sim *stateSimulator) applyBlock(block *Block, applyPayload bool) [][]uint8
 				sim.prevState.builderPendingWithdrawals = append(sim.prevState.builderPendingWithdrawals, *parentEntry)
 			}
 
-			// process_withdrawals drains the builder withdrawal queue (up to MAX_WITHDRAWALS_PER_PAYLOAD-1 per spec).
-			if uint64(len(sim.prevState.builderPendingWithdrawals)) > chainSpec.MaxWithdrawalsPerPayload-1 {
-				sim.prevState.builderPendingWithdrawals = sim.prevState.builderPendingWithdrawals[chainSpec.MaxWithdrawalsPerPayload-1:]
-			} else if len(sim.prevState.builderPendingWithdrawals) > 0 {
-				sim.prevState.builderPendingWithdrawals = sim.prevState.builderPendingWithdrawals[:0]
-			}
+			// Drain the queue up to this fork's builder withdrawal limit.
+			limit := chainSpec.BuilderWithdrawalLimit(sim.epochStats.epoch)
+			count := min(uint64(len(sim.prevState.builderPendingWithdrawals)), limit)
+			sim.prevState.builderPendingWithdrawals = sim.prevState.builderPendingWithdrawals[count:]
 
 			// process pending partial withdrawals
 			processedWithdrawals := uint64(0)
@@ -925,7 +917,7 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 	results := make([][]uint8, 5)
 	results[0] = make([]uint8, len(requests.Withdrawals))
 	results[1] = make([]uint8, len(requests.Consolidations))
-	results[2] = make([]uint8, len(requests.BuilderDeposits))
+	results[2] = make([]uint8, len(requests.BuilderDeposits)+len(requests.IzarBuilderDeposits))
 	results[3] = make([]uint8, len(requests.ValidatorPQRegistrations))
 	results[4] = make([]uint8, len(requests.BuilderPQRegistrations))
 
@@ -941,7 +933,11 @@ func (sim *stateSimulator) applyExecutionRequests(requests *all.ExecutionRequest
 		results[1][i] = sim.applyConsolidation(consolidation)
 	}
 
-	sim.applyBuilderDeposits(requests.BuilderDeposits, results[2])
+	if requests.Version == spec.DataVersionIzar {
+		sim.applyIzarBuilderDeposits(requests.IzarBuilderDeposits, results[2])
+	} else {
+		sim.applyBuilderDeposits(requests.BuilderDeposits, results[2])
+	}
 
 	if !sim.indexer.consensusPool.GetChainState().GetSpecs().IsIzarActive(sim.epochStats.epoch) {
 		for i, registration := range requests.ValidatorPQRegistrations {
@@ -973,16 +969,7 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		sim.prevState.registeredBuilders = make(map[types.PubKey]bool)
 	}
 
-	// Izar builder deposits carry no signature, and a legacy BLS key maps to a derived key
 	chainSpec := sim.indexer.consensusPool.GetChainState().GetSpecs()
-	isIzar := chainSpec.IsIzarActive(sim.epochStats.epoch)
-	builderKey := func(deposit *gloas.BuilderDepositRequest) types.PubKey {
-		if isIzar {
-			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials))
-		}
-
-		return types.PubKey(deposit.Pubkey)
-	}
 
 	isTopUp := make([]bool, len(deposits))
 	sigValid := make([]bool, len(deposits))
@@ -994,13 +981,8 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 			continue
 		}
 
-		if sim.prevState.registeredBuilders[builderKey(deposit)] || sim.isRegisteredBuilder(builderKey(deposit)) {
+		if sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)] || sim.isRegisteredBuilder(types.PubKey(deposit.Pubkey)) {
 			isTopUp[i] = true
-			continue
-		}
-
-		if isIzar {
-			sigValid[i] = true
 			continue
 		}
 
@@ -1029,14 +1011,32 @@ func (sim *stateSimulator) applyBuilderDeposits(deposits []*gloas.BuilderDeposit
 		}
 
 		switch {
-		case isTopUp[i] || sim.prevState.registeredBuilders[builderKey(deposit)]:
+		case isTopUp[i] || sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)]:
 			results[i] = dbtypes.BuilderDepositRequestResultTopUp
 		case !sigValid[i]:
 			results[i] = dbtypes.BuilderDepositRequestResultInvalidSignature
 		default:
 			results[i] = dbtypes.BuilderDepositRequestResultNewBuilder
-			sim.prevState.registeredBuilders[builderKey(deposit)] = true
+			sim.prevState.registeredBuilders[types.PubKey(deposit.Pubkey)] = true
 		}
+	}
+}
+
+func (sim *stateSimulator) applyIzarBuilderDeposits(deposits []*izar.BuilderDepositRequest, results []uint8) {
+	if len(deposits) == 0 {
+		return
+	}
+	if sim.prevState.registeredBuilders == nil {
+		sim.prevState.registeredBuilders = make(map[types.PubKey]bool)
+	}
+	for i, deposit := range deposits {
+		key := types.PubKey(deposit.PublicKey.DepositPubKey())
+		if sim.prevState.registeredBuilders[key] || sim.isRegisteredBuilder(key) {
+			results[i] = dbtypes.BuilderDepositRequestResultTopUp
+			continue
+		}
+		sim.prevState.registeredBuilders[key] = true
+		results[i] = dbtypes.BuilderDepositRequestResultNewBuilder
 	}
 }
 
@@ -1174,7 +1174,7 @@ func (sim *stateSimulator) replayWithdrawalState(block *Block) *withdrawalSimRes
 	}
 
 	// Builder payment classification
-	builderCount := min(uint64(len(sim.prevState.builderPendingWithdrawals)), chainSpec.MaxWithdrawalsPerPayload-1)
+	builderCount := min(uint64(len(sim.prevState.builderPendingWithdrawals)), chainSpec.BuilderWithdrawalLimit(sim.epochStats.epoch))
 	result.BuilderPaymentCount = builderCount
 
 	if builderCount > 0 {

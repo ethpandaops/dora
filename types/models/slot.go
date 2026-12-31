@@ -404,15 +404,20 @@ type SlotPageTransaction struct {
 }
 
 type SlotPageDepositRequest struct {
-	PublicKey       []byte `db:"pubkey" ssz-size:"48"`
-	Exists          bool   `db:"exists"`
-	IsBuilder       bool   `db:"is_builder"`
-	ValidatorIndex  uint64 `db:"valindex"`
-	ValidatorName   string `db:"valname"`
-	WithdrawalCreds []byte `db:"withdrawal_creds" ssz-size:"32"`
-	Amount          uint64 `db:"amount"`
-	Signature       []byte `db:"signature" ssz-size:"96"`
-	Index           uint64 `db:"index"`
+	IsIzarDeposit       bool   `json:"is_izar_deposit"`
+	ExecutionAddress    []byte `json:"execution_address" ssz-size:"20"`
+	VRFRoot             []byte `json:"vrf_root" ssz-size:"40"`
+	MaxEffectiveBalance uint64 `json:"max_effective_balance"`
+	IsLegacyDeposit     bool   `json:"is_legacy_deposit"`
+	PublicKey           []byte `db:"pubkey" ssz-size:"48"`
+	Exists              bool   `db:"exists"`
+	IsBuilder           bool   `db:"is_builder"`
+	ValidatorIndex      uint64 `db:"valindex"`
+	ValidatorName       string `db:"valname"`
+	WithdrawalCreds     []byte `db:"withdrawal_creds" ssz-size:"32"`
+	Amount              uint64 `db:"amount"`
+	Signature           []byte `db:"signature" ssz-size:"96"`
+	Index               uint64 `db:"index"`
 }
 
 type SlotPageWithdrawalRequest struct {
@@ -441,6 +446,9 @@ type SlotPageConsolidationRequest struct {
 }
 
 type SlotPageBuilderDepositRequest struct {
+	IsIzarDeposit     bool   `json:"is_izar_deposit"`
+	ExecutionAddress  []byte `json:"execution_address" ssz-size:"20"`
+	IsLegacyDeposit   bool   `json:"is_legacy_deposit"`
 	PublicKey         []byte `json:"pubkey" ssz-size:"48"`
 	WithdrawalCreds   []byte `json:"withdrawal_creds" ssz-size:"32"`
 	Amount            uint64 `json:"amount"`

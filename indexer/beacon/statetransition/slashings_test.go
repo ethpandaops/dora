@@ -253,7 +253,10 @@ func TestChurnLimits(t *testing.T) {
 func newIzarTestState(epoch phase0.Epoch, validatorCount int) *stateAccessor {
 	specs := testSpecs()
 	specs.AttestingSetEpochs = 3
-	specs.CoreSize = 7168
+	specs.CoreSize = 4096
+	specs.ActivationChurnLimitQuotientIzar = 2048
+	specs.CoreEntryChurnLimitQuotient = 32768
+	specs.MaxPendingDepositsPerEpochIzar = 128
 	specs.OrbitSize = 1024
 	specs.MaxEffectiveBalanceIzar = 8192 * uint64(gwei)
 

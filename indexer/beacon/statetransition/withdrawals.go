@@ -31,6 +31,9 @@ func processWithdrawals(s *stateAccessor) {
 		if isBuilderIndex(w.ValidatorIndex) {
 			// Builder withdrawal: decrease builder balance
 			builderIdx := convertValidatorIndexToBuilderIndex(w.ValidatorIndex)
+			if s.isIzar() && builderIdx == BuilderIndexDepositRefund {
+				continue
+			}
 			if int(builderIdx) < len(s.Builders) {
 				builder := s.Builders[builderIdx]
 				amount := phase0.Gwei(w.Amount)
@@ -90,6 +93,9 @@ func processWithdrawals(s *stateAccessor) {
 
 // BuilderIndexFlag separates builder indices from validator indices.
 const BuilderIndexFlag = uint64(1 << 40)
+
+// BuilderIndexDepositRefund identifies a withdrawal funded by a refunded legacy deposit.
+const BuilderIndexDepositRefund = gloas.BuilderIndex(BuilderIndexFlag - 1)
 
 func isBuilderIndex(idx phase0.ValidatorIndex) bool {
 	return uint64(idx)&BuilderIndexFlag != 0
@@ -169,6 +175,9 @@ func getExpectedWithdrawals(s *stateAccessor) *expectedWithdrawals {
 	// 1. Builder pending withdrawals (Gloas-specific)
 	if len(s.BuilderPendingWithdrawals) > 0 {
 		builderLimit := maxWithdrawals - 1
+		if s.isIzar() {
+			builderLimit = maxWithdrawals / 2
+		}
 		for _, bpw := range s.BuilderPendingWithdrawals {
 			if uint64(len(result.withdrawals)) >= builderLimit {
 				break

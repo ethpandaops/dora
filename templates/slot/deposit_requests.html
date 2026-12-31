@@ -7,14 +7,15 @@
           <th>Public Key</th>
           <th>Validator</th>
           <th>Amount</th>
-          <th>Withdrawal Credentials</th>
-          <th>{{ if .Block.Izar }}VRF Root{{ else }}Signature{{ end }}</th>
+          <th>{{ if .Block.Izar }}Withdrawal Address / Credentials{{ else }}Withdrawal Credentials{{ end }}</th>
+          <th>{{ if .Block.Izar }}VRF Root / Signature{{ else }}Signature{{ end }}</th>
+          {{ if .Block.Izar }}<th>Maximum Effective Balance</th>{{ end }}
         </tr>
       </thead>
       <tbody>
         {{ range $i, $deposit := .Block.DepositRequests }}
           <tr>
-            <td>{{ $deposit.Index }}</td>
+            <td>{{ if $deposit.IsIzarDeposit }}—{{ else }}{{ $deposit.Index }}{{ end }}</td>
             <td>
               {{- if $deposit.IsBuilder }}
               <i class="fas fa-hard-hat mr-2"></i>
@@ -25,7 +26,9 @@
               <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ formatPubKey $deposit.PublicKey }}"></i>
             </td>
             <td>
-              {{- if $deposit.Exists }}
+              {{- if $deposit.IsLegacyDeposit }}
+                <span class="text-muted">Legacy deposit</span>
+              {{- else if $deposit.Exists }}
                 {{- if $deposit.IsBuilder }}
                   {{ formatBuilderWithIndex $deposit.ValidatorIndex $deposit.ValidatorName }}
                 {{- else }}
@@ -36,16 +39,17 @@
               {{- end }}
             </td>
             <td>{{ formatFullEthFromGwei $deposit.Amount }}</td>
-            <td>0x{{ printf "%x" $deposit.WithdrawalCreds }}</td>
+            <td>{{ if $deposit.IsIzarDeposit }}{{ ethAddressLink $deposit.ExecutionAddress }}{{ else }}0x{{ printf "%x" $deposit.WithdrawalCreds }}{{ end }}</td>
             <td>
-              {{ if $.Block.Izar }}
-              0x{{ printf "%x" (slice $deposit.Signature 0 40) }}
-              <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" (slice $deposit.Signature 0 40) }}"></i>
+              {{ if $deposit.IsIzarDeposit }}
+              0x{{ printf "%x" $deposit.VRFRoot }}
+              <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $deposit.VRFRoot }}"></i>
               {{ else }}
               0x{{ printf "%x" $deposit.Signature }}
               <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $deposit.Signature }}"></i>
               {{ end }}
             </td>
+            {{ if $.Block.Izar }}<td>{{ if $deposit.IsIzarDeposit }}{{ formatFullEthFromGwei $deposit.MaxEffectiveBalance }}{{ else }}—{{ end }}</td>{{ end }}
           </tr>
         {{ end }}
       </tbody>

@@ -180,10 +180,11 @@ func computeCoreIndicesAndUpdateChurn(s *stateAccessor, epoch phase0.Epoch) []ph
 
 	// no validator enters a non-empty core during an inactivity leak
 	if isInInactivityLeak(s) && len(core) > 0 {
+		slices.Sort(core)
 		return core
 	}
 
-	budget := s.CoreEntryBalance + s.getExitChurnLimit()
+	budget := s.CoreEntryBalance + s.getIzarChurnLimit(s.specs.CoreEntryChurnLimitQuotient)
 
 	eligible := slices.Clone(core)
 	for _, index := range s.getAttestingCandidates(epoch) {
@@ -229,7 +230,10 @@ func computeCoreIndicesAndUpdateChurn(s *stateAccessor, epoch phase0.Epoch) []ph
 		s.CoreEntryBalance = 0
 	}
 
-	return sortByCoreRank(s, epoch, append(staying, admitted...))
+	core = append(staying, admitted...)
+	slices.Sort(core)
+
+	return core
 }
 
 // computeOrbitIndices implements compute_orbit_indices (Izar/EIP-8558).
@@ -309,6 +313,7 @@ func initializeAttestingSets(s *stateAccessor) {
 		core = core[:s.specs.CoreSize]
 	}
 
+	slices.Sort(core)
 	for _, setEpoch := range []phase0.Epoch{epoch, epoch + 1} {
 		sets[uint64(setEpoch)%uint64(len(sets))] = newAttestingSet(s, setEpoch, slices.Clone(core))
 	}

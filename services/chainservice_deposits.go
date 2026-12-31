@@ -15,6 +15,7 @@ import (
 	"github.com/ethpandaops/dora/dbtypes"
 	"github.com/ethpandaops/dora/indexer/beacon"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	"github.com/prysmaticlabs/prysm/v5/container/slice"
 	"github.com/sirupsen/logrus"
@@ -404,15 +405,45 @@ func (bs *ChainService) GetDepositOperationsByFilter(ctx context.Context, filter
 }
 
 type IndexedDepositQueueEntry struct {
-	QueuePos       uint64
-	DepositIndex   *uint64
-	EpochEstimate  phase0.Epoch
-	PendingDeposit *electra.PendingDeposit
+	QueuePos         uint64
+	DepositIndex     *uint64
+	EpochEstimate    phase0.Epoch
+	PendingDeposit   *electra.PendingDeposit
+	ValidatorDeposit *izar.PendingValidatorDeposit
 	// Postponed marks a deposit that process_pending_deposits reorders to the back of
 	// the queue (its validator is exiting), so it no longer follows the queue's
 	// slot<->index order and is resolved by slot rather than by position. Its
 	// EpochEstimate is left unset as it does not flow through the normal churn queue.
 	Postponed bool
+}
+
+// PublicKey returns the queued deposit's lookup key (with the request prefix for XMSS).
+func (e *IndexedDepositQueueEntry) PublicKey() types.PubKey {
+	if e.ValidatorDeposit != nil {
+		return types.PubKey(e.ValidatorDeposit.PublicKey.DepositPubKey())
+	}
+	return types.PubKey(e.PendingDeposit.Pubkey)
+}
+
+// WithdrawalCredentials returns the legacy credentials, if present.
+func (e *IndexedDepositQueueEntry) WithdrawalCredentials() []byte {
+	if e.PendingDeposit == nil {
+		return nil
+	}
+	return e.PendingDeposit.WithdrawalCredentials
+}
+
+// Amount returns the amount deposited by either request version.
+func (e *IndexedDepositQueueEntry) Amount() phase0.Gwei {
+	if e.ValidatorDeposit != nil {
+		return e.ValidatorDeposit.Amount
+	}
+	return e.PendingDeposit.Amount
+}
+
+// ActivationChurnPerEpoch returns the estimated queue processing budget in gwei.
+func (q *IndexedDepositQueue) ActivationChurnPerEpoch() uint64 {
+	return uint64(q.activationExitChurnLimit)
 }
 
 type IndexedDepositQueue struct {
@@ -517,21 +548,39 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 
 	forkId := headBlock.GetForkId()
 	queueBlockRoot, queueSlot, queueBalance, queue := bs.beaconIndexer.GetLatestDepositQueueByBlockRoot(headBlock.Root)
+	chainState := bs.consensusPool.GetChainState()
+	specs := chainState.GetSpecs()
+	queueEpoch := chainState.EpochOfSlot(queueSlot)
+	isIzar := specs.IsIzarActive(queueEpoch)
+	var izarQueue []*izar.PendingValidatorDeposit
+	var coreBalance uint64
+	if isIzar {
+		izarQueue, coreBalance = bs.beaconIndexer.GetLatestIzarDepositQueueByBlockRoot(headBlock.Root)
+	}
 
 	indexedQueue := &IndexedDepositQueue{
-		Queue: make([]*IndexedDepositQueueEntry, len(queue)),
+		Queue: make([]*IndexedDepositQueueEntry, len(queue)+len(izarQueue)),
 	}
 	for idx := range queue {
 		indexedQueue.Queue[idx] = &IndexedDepositQueueEntry{
 			PendingDeposit: queue[idx],
 		}
 	}
+	for idx, deposit := range izarQueue {
+		key := types.PubKey(deposit.PublicKey.DepositPubKey())
+		var postponed bool
+		if validatorIndex, found := bs.beaconIndexer.GetValidatorIndexByPubkey(key); found {
+			validator := bs.GetValidatorByIndex(validatorIndex, false)
+			postponed = validator != nil && validator.Validator != nil && validator.Validator.ExitEpoch < beacon.FarFutureEpoch
+		}
+		indexedQueue.Queue[len(queue)+idx] = &IndexedDepositQueueEntry{ValidatorDeposit: deposit, Postponed: postponed}
+	}
 	// The anchor (most recent included deposit) is resolved unconditionally — even for an empty
 	// queue — so callers can tell already-applied deposits from deposits included after the snapshot.
 	// It is fixed for a given snapshot root, so it is cached per root; without the cache every
 	// caller re-runs the block cache walk and, when no deposit is in the cache, a db query.
 	lastIncludedDeposit := bs.depositQueueAnchors.get(queueBlockRoot)
-	if lastIncludedDeposit == nil {
+	if lastIncludedDeposit == nil && !isIzar {
 		lastIncludedDeposit = bs.getRecentIncludedDeposits(ctx, queueBlockRoot)
 		if lastIncludedDeposit != nil && lastIncludedDeposit.Index != nil {
 			bs.depositQueueAnchors.put(queueBlockRoot, lastIncludedDeposit)
@@ -582,7 +631,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 		totalActiveBalance = epochStatsValues.ActiveBalance
 	}
 
-	queueLen := len(queue)
+	queueLen := len(indexedQueue.Queue)
 	newValidators := make(map[types.PubKey]interface{})
 
 	var newValidatorsMutex sync.Mutex
@@ -604,12 +653,12 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 				// on-chain validator. A projected validator (derived from this very
 				// queue) resolves via GetValidatorIndexByPubkey too, so it must still
 				// be counted as new — otherwise TotalNew undercounts.
-				idx, found := bs.beaconIndexer.GetValidatorIndexByDepositPubkey(types.PubKey(work.entry.PendingDeposit.Pubkey), work.entry.PendingDeposit.WithdrawalCredentials)
+				idx, found := bs.beaconIndexer.GetValidatorIndexByDepositPubkey(work.entry.PublicKey(), work.entry.WithdrawalCredentials())
 				if !found || bs.IsProjectedValidatorIndex(idx) {
 					newValidatorsMutex.Lock()
-					_, isNew := newValidators[types.PubKey(work.entry.PendingDeposit.Pubkey)]
+					_, isNew := newValidators[work.entry.PublicKey()]
 					if !isNew {
-						newValidators[types.PubKey(work.entry.PendingDeposit.Pubkey)] = nil
+						newValidators[work.entry.PublicKey()] = nil
 						indexedQueue.TotalNew++
 					}
 					newValidatorsMutex.Unlock()
@@ -625,14 +674,14 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 
 	wg.Wait()
 
-	chainState := bs.consensusPool.GetChainState()
-	specs := chainState.GetSpecs()
-
-	queueEpoch := chainState.EpochOfSlot(queueSlot)
 	// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
 	activationExitChurnLimit := phase0.Gwei(chainState.GetActivationChurnLimit(queueEpoch, uint64(totalActiveBalance)))
 
 	maxPendingDepositsPerEpoch := specs.MaxPendingDepositsPerEpoch
+	if isIzar {
+		activationExitChurnLimit = phase0.Gwei(specs.IzarActivationChurnLimit(coreBalance))
+		maxPendingDepositsPerEpoch = specs.MaxPendingDepositsPerEpochIzar
+	}
 	if maxPendingDepositsPerEpoch == 0 {
 		maxPendingDepositsPerEpoch = 16
 	}
@@ -652,7 +701,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 			// validator is already withdrawable, it is processed like a normal queued deposit
 			// and is no longer flagged postponed; otherwise the exit is the bottleneck and it
 			// keeps waiting. Postponed deposits are applied without consuming churn.
-			exitEpoch := bs.postponedDepositEpoch(types.PubKey(queueEntry.PendingDeposit.Pubkey), queueEntry.PendingDeposit.WithdrawalCredentials)
+			exitEpoch := bs.postponedDepositEpoch(queueEntry.PublicKey(), queueEntry.WithdrawalCredentials())
 			switch {
 			case exitEpoch == 0:
 				// validator/exit unknown: keep flagged, no estimate
@@ -670,7 +719,7 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 				currentEpochCount = 0
 			}
 
-			for queueBalance < queueEntry.PendingDeposit.Amount {
+			for queueBalance < queueEntry.Amount() {
 				queueEpoch++
 				queueBalance += activationExitChurnLimit
 				currentEpochCount = 0
@@ -678,11 +727,11 @@ func (bs *ChainService) GetIndexedDepositQueue(ctx context.Context, headBlock *b
 
 			queueEntry.EpochEstimate = queueEpoch
 			currentEpochCount++
-			queueBalance -= queueEntry.PendingDeposit.Amount
+			queueBalance -= queueEntry.Amount()
 			hasChurnDeposit = true
 		}
 
-		indexedQueue.TotalGwei += queueEntry.PendingDeposit.Amount
+		indexedQueue.TotalGwei += queueEntry.Amount()
 	}
 
 	// Only deposits flowing through the churn queue contribute to the overall processing
@@ -1027,6 +1076,7 @@ func (bs *ChainService) GetFilteredQueuedDeposits(ctx context.Context, filter *Q
 	// Filter queue entries based on criteria
 	filteredQueue := make([]*IndexedDepositQueueEntry, 0)
 	for _, entry := range queue.Queue {
+		publicKey := entry.PublicKey()
 		if filter.MinIndex > 0 && (entry.DepositIndex == nil || *entry.DepositIndex < filter.MinIndex) {
 			continue
 		}
@@ -1036,25 +1086,28 @@ func (bs *ChainService) GetFilteredQueuedDeposits(ctx context.Context, filter *Q
 		if filter.NoIndex && entry.DepositIndex != nil {
 			continue
 		}
-		if len(filter.PublicKey) > 0 && !bytes.Equal(filter.PublicKey, entry.PendingDeposit.Pubkey[:]) {
+		if len(filter.PublicKey) > 0 && !bytes.Equal(filter.PublicKey, publicKey[:]) {
 			continue
 		}
 		if len(filter.WithdrawalAddress) > 0 {
-			wdcreds := entry.PendingDeposit.WithdrawalCredentials[:]
-			if wdcreds[0] != 0x01 && wdcreds[0] != 0x02 {
-				continue
-			}
-			if !bytes.Equal(wdcreds[12:], filter.WithdrawalAddress) {
-				continue
+			if entry.ValidatorDeposit != nil {
+				if !bytes.Equal(entry.ValidatorDeposit.ExecutionAddress[:], filter.WithdrawalAddress) {
+					continue
+				}
+			} else {
+				creds := entry.WithdrawalCredentials()
+				if len(creds) != 32 || (creds[0] != 0x01 && creds[0] != 0x02) || !bytes.Equal(creds[12:], filter.WithdrawalAddress) {
+					continue
+				}
 			}
 		}
-		if len(filter.WithdrawalCreds) > 0 && !bytes.Equal(entry.PendingDeposit.WithdrawalCredentials[:], filter.WithdrawalCreds) {
+		if len(filter.WithdrawalCreds) > 0 && !bytes.Equal(entry.WithdrawalCredentials(), filter.WithdrawalCreds) {
 			continue
 		}
-		if filter.MinAmount > 0 && uint64(entry.PendingDeposit.Amount) < filter.MinAmount {
+		if filter.MinAmount > 0 && uint64(entry.Amount()) < filter.MinAmount {
 			continue
 		}
-		if filter.MaxAmount > 0 && uint64(entry.PendingDeposit.Amount) > filter.MaxAmount {
+		if filter.MaxAmount > 0 && uint64(entry.Amount()) > filter.MaxAmount {
 			continue
 		}
 

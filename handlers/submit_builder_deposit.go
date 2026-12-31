@@ -21,6 +21,12 @@ func SubmitBuilderDeposit(w http.ResponseWriter, r *http.Request) {
 	)
 	var pageTemplate = templates.GetTemplate(templateFiles...)
 
+	chainState := services.GlobalBeaconService.GetChainState()
+	if specs := chainState.GetSpecs(); specs != nil && specs.IsIzarActive(chainState.CurrentEpoch()) {
+		handlePageError(w, r, errors.New("this form submits legacy deposits, which do not fund validators or builders on Izar"))
+		return
+	}
+
 	if !utils.Config.Frontend.ShowSubmitDeposit {
 		handlePageError(w, r, errors.New("submit deposit is not enabled"))
 		return

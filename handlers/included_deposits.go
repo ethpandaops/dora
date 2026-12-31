@@ -242,8 +242,8 @@ func buildFilteredIncludedDepositsPageData(ctx context.Context, pageIdx uint64, 
 		// Add queue status
 		if deposit.IsQueued {
 			depositData.IsQueued = true
-			if !bytes.Equal(deposit.QueueEntry.PendingDeposit.Pubkey[:], deposit.PublicKey()) {
-				logrus.Warnf("queue entry public key mismatch: %x != %x", deposit.QueueEntry.PendingDeposit.Pubkey[:], deposit.PublicKey())
+			if pubkey := deposit.QueueEntry.PublicKey(); !bytes.Equal(pubkey[:], deposit.PublicKey()) {
+				logrus.Warnf("queue entry public key mismatch: %x != %x", pubkey, deposit.PublicKey())
 			}
 
 			depositData.QueuePosition = deposit.QueueEntry.QueuePos

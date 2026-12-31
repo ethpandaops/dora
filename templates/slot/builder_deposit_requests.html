@@ -5,7 +5,7 @@
         <tr>
           <th class="border-0">Builder</th>
           <th class="border-0">Public Key</th>
-          <th class="border-0">Withdrawal Credentials</th>
+          <th class="border-0">{{ if .Block.Izar }}Withdrawal Address / Credentials{{ else }}Withdrawal Credentials{{ end }}</th>
           <th class="border-0">Amount</th>
         </tr>
       </thead>
@@ -13,7 +13,9 @@
         {{ range $i, $req := .Block.BuilderDepositRequests }}
           <tr>
             <td>
-              {{- if $req.HasBuilderIndex }}
+              {{- if $req.IsLegacyDeposit }}
+                <span class="text-muted">Legacy deposit</span>
+              {{- else if $req.HasBuilderIndex }}
                 {{ formatBuilderWithIndex $req.BuilderIndex "" }}
               {{- else if $req.IsInactiveBuilder }}
                 {{ formatInactiveBuilder $req.PublicKey }}
@@ -28,10 +30,14 @@
               0x{{ formatPubKey $req.PublicKey }}
             </td>
             <td class="text-monospace">
-              <div class="ellipsis-copy-btn">
-                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $req.WithdrawalCreds }}"></i>
-              </div>
-              {{ formatWithdawalCredentials $req.WithdrawalCreds }}
+              {{ if $req.IsIzarDeposit }}
+                {{ ethAddressLink $req.ExecutionAddress }}
+              {{ else }}
+                <div class="ellipsis-copy-btn">
+                  <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $req.WithdrawalCreds }}"></i>
+                </div>
+                {{ formatWithdawalCredentials $req.WithdrawalCreds }}
+              {{ end }}
             </td>
             <td>{{ formatEthFromGwei $req.Amount }}</td>
           </tr>
