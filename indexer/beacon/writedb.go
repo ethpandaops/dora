@@ -9,6 +9,7 @@ import (
 	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/db"
 	"github.com/ethpandaops/dora/dbtypes"
+	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
 	"github.com/ethpandaops/dora/utils"
 	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
@@ -441,10 +442,11 @@ func (dbw *dbWriter) buildDbBlock(block *Block, epochStats *EpochStats, override
 	// deposits table and the slot detail page, which attribute requests to the block that
 	// processes them. Gloas builder deposits/exits (EIP-8282) are folded into the combined
 	// deposit/exit counts.
-	var builderDepositCount, builderExitCount int
+	var izarDepositCount, builderDepositCount, builderExitCount int
 	if processedRequests, _ := dbw.getProcessedExecutionRequests(block); processedRequests != nil {
 		depositRequests = processedRequests.Deposits
-		builderDepositCount = len(processedRequests.BuilderDeposits)
+		izarDepositCount = len(processedRequests.ValidatorDeposits)
+		builderDepositCount = len(processedRequests.BuilderDeposits) + len(processedRequests.IzarBuilderDeposits) + len(processedRequests.LegacyBuilderDeposits)
 		builderExitCount = len(processedRequests.BuilderExits)
 	}
 
@@ -479,7 +481,7 @@ func (dbw *dbWriter) buildDbBlock(block *Block, epochStats *EpochStats, override
 		Graffiti:              graffiti[:],
 		GraffitiText:          utils.GraffitiToString(graffiti[:]),
 		AttestationCount:      uint64(len(attestations)),
-		DepositCount:          uint64(len(deposits) + len(depositRequests) + builderDepositCount),
+		DepositCount:          uint64(len(deposits) + len(depositRequests) + izarDepositCount + builderDepositCount),
 		ExitCount:             uint64(len(voluntaryExits) + builderExitCount),
 		AttesterSlashingCount: uint64(len(attesterSlashings)),
 		ProposerSlashingCount: uint64(len(proposerSlashings)),
@@ -714,15 +716,16 @@ func (dbw *dbWriter) buildDbEpoch(epoch phase0.Epoch, blocks []*Block, epochStat
 			// Count the deposits/exits each block processes; in Gloas these come from the
 			// parent payload (parent_execution_requests), consistent with the deposits table.
 			// Gloas builder deposits/exits (EIP-8282) are folded into the combined counts.
-			var builderDepositCount, builderExitCount int
+			var izarDepositCount, builderDepositCount, builderExitCount int
 			if processedRequests, _ := dbw.getProcessedExecutionRequests(block); processedRequests != nil {
 				depositRequests = processedRequests.Deposits
-				builderDepositCount = len(processedRequests.BuilderDeposits)
+				izarDepositCount = len(processedRequests.ValidatorDeposits)
+				builderDepositCount = len(processedRequests.BuilderDeposits) + len(processedRequests.IzarBuilderDeposits) + len(processedRequests.LegacyBuilderDeposits)
 				builderExitCount = len(processedRequests.BuilderExits)
 			}
 
 			dbEpoch.AttestationCount += uint64(len(attestations))
-			dbEpoch.DepositCount += uint64(len(deposits) + len(depositRequests) + builderDepositCount)
+			dbEpoch.DepositCount += uint64(len(deposits) + len(depositRequests) + izarDepositCount + builderDepositCount)
 			dbEpoch.ExitCount += uint64(len(voluntaryExits) + builderExitCount)
 			dbEpoch.AttesterSlashingCount += uint64(len(attesterSlashings))
 			dbEpoch.ProposerSlashingCount += uint64(len(proposerSlashings))
@@ -967,7 +970,7 @@ func (dbw *dbWriter) buildDbDepositRequests(block *Block, orphaned bool, overrid
 
 	deposits := requests.Deposits
 
-	dbDeposits := make([]*dbtypes.Deposit, len(deposits))
+	dbDeposits := make([]*dbtypes.Deposit, len(deposits), len(deposits)+len(requests.ValidatorDeposits))
 	for idx, deposit := range deposits {
 		dbDeposit := &dbtypes.Deposit{
 			Index:                 &deposit.Index,
@@ -988,6 +991,18 @@ func (dbw *dbWriter) buildDbDepositRequests(block *Block, orphaned bool, overrid
 		dbDeposits[idx] = dbDeposit
 	}
 
+	for idx, deposit := range requests.ValidatorDeposits {
+		pubkey := deposit.PublicKey.DepositPubKey()
+		dbDeposit := &dbtypes.Deposit{
+			SlotNumber: uint64(block.Slot), SlotIndex: uint64(len(deposits) + idx), SlotRoot: block.Root[:],
+			Orphaned: orphaned, ForkId: uint64(block.forkId), PublicKey: pubkey[:],
+			WithdrawalCredentials: deposit.ExecutionAddress[:], Amount: uint64(deposit.Amount), CredType: 3,
+		}
+		if overrideForkId != nil {
+			dbDeposit.ForkId = uint64(*overrideForkId)
+		}
+		dbDeposits = append(dbDeposits, dbDeposit)
+	}
 	return dbDeposits
 }
 
@@ -1007,7 +1022,7 @@ func (dbw *dbWriter) persistBlockBuilderDeposits(tx *sqlx.Tx, block *Block, orph
 
 func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrideForkId *ForkKey, sim *stateSimulator) []*dbtypes.BuilderDeposit {
 	requests, blockNumber := dbw.getProcessedExecutionRequests(block)
-	if requests == nil || len(requests.BuilderDeposits) == 0 {
+	if requests == nil {
 		return []*dbtypes.BuilderDeposit{}
 	}
 
@@ -1016,9 +1031,7 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 		blockResults = sim.replayBlockResults(block)
 	}
 
-	blockEpoch := dbw.indexer.consensusPool.GetChainState().EpochOfSlot(block.Slot)
-
-	dbDeposits := make([]*dbtypes.BuilderDeposit, len(requests.BuilderDeposits))
+	dbDeposits := make([]*dbtypes.BuilderDeposit, len(requests.BuilderDeposits), len(requests.BuilderDeposits)+len(requests.LegacyBuilderDeposits)+len(requests.IzarBuilderDeposits))
 	for idx, deposit := range requests.BuilderDeposits {
 		dbDeposit := &dbtypes.BuilderDeposit{
 			SlotNumber:            uint64(block.Slot),
@@ -1032,7 +1045,7 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 			Signature:             deposit.Signature[:],
 			BlockNumber:           blockNumber,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(blockEpoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(deposit.Pubkey)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1046,6 +1059,33 @@ func (dbw *dbWriter) buildDbBuilderDeposits(block *Block, orphaned bool, overrid
 		dbDeposits[idx] = dbDeposit
 	}
 
+	forkID := uint64(block.forkId)
+	if overrideForkId != nil {
+		forkID = uint64(*overrideForkId)
+	}
+	for idx, deposit := range requests.LegacyBuilderDeposits {
+		dbDeposits = append(dbDeposits, &dbtypes.BuilderDeposit{
+			SlotNumber: uint64(block.Slot), SlotRoot: block.Root[:], SlotIndex: uint64(idx),
+			Orphaned: orphaned, ForkId: forkID, PublicKey: deposit.Pubkey[:], WithdrawalCredentials: deposit.WithdrawalCredentials,
+			Amount: uint64(deposit.Amount), Signature: deposit.Signature[:], BlockNumber: blockNumber,
+		})
+	}
+	for idx, deposit := range requests.IzarBuilderDeposits {
+		pubkey := deposit.PublicKey.DepositPubKey()
+		dbDeposit := &dbtypes.BuilderDeposit{
+			SlotNumber: uint64(block.Slot), SlotRoot: block.Root[:], SlotIndex: uint64(len(requests.LegacyBuilderDeposits) + idx),
+			Orphaned: orphaned, ForkId: forkID, PublicKey: pubkey[:], WithdrawalCredentials: deposit.ExecutionAddress[:],
+			Amount: uint64(deposit.Amount), Signature: []byte{}, BlockNumber: blockNumber,
+		}
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(pubkey)); found {
+			resolved := uint64(builderIdx)
+			dbDeposit.BuilderIndex = &resolved
+		}
+		if len(blockResults) > 2 && idx < len(blockResults[2]) {
+			dbDeposit.Result = blockResults[2][idx]
+		}
+		dbDeposits = append(dbDeposits, dbDeposit)
+	}
 	return dbDeposits
 }
 
@@ -1109,7 +1149,7 @@ func (dbw *dbWriter) persistGloasOnboardedBuilderDeposits(tx *sqlx.Tx, epoch pha
 			Signature:             deposit.Signature[:],
 			Result:                result,
 		}
-		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(dbw.indexer.DepositPubkey(epoch, types.PubKey(deposit.Pubkey), deposit.WithdrawalCredentials)); found {
+		if builderIdx, found := dbw.indexer.builderPubkeyCache.Get(types.PubKey(deposit.Pubkey)); found {
 			resolvedIdx := uint64(builderIdx)
 			dbDeposit.BuilderIndex = &resolvedIdx
 		}
@@ -1460,6 +1500,9 @@ func (dbw *dbWriter) getWithdrawalSimResult(block *Block, sim *stateSimulator) *
 //	[remaining without builder flag, exited+withdrawable]         = full withdrawal (type 1)
 //	[remaining without builder flag]                              = sweep withdrawal (type 2)
 func (dbw *dbWriter) classifyWithdrawalType(idx int, simResult *withdrawalSimResult, validatorIndex phase0.ValidatorIndex, amount phase0.Gwei, blockEpoch phase0.Epoch) (uint8, *uint64) {
+	if uint64(validatorIndex) == BuilderIndexFlag|uint64(statetransition.BuilderIndexDepositRefund) {
+		return dbtypes.WithdrawalTypeDepositRefund, nil
+	}
 	isBuilder := uint64(validatorIndex)&BuilderIndexFlag != 0
 
 	// First N withdrawals are builder payments — type and ref slot from sim

@@ -7,9 +7,9 @@ import (
 
 	"github.com/ethpandaops/dora/types"
 
+	"github.com/ethpandaops/dora/clients/consensus"
 	"github.com/ethpandaops/dora/indexer/beacon/depositsig"
 	"github.com/ethpandaops/dora/indexer/beacon/statetransition"
-	"github.com/ethpandaops/go-eth2-client/spec"
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
@@ -69,16 +69,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 	// Resolve signature validity for every creation candidate (deposit whose pubkey
 	// is not yet on chain). Validity depends only on (pubkey, wc, amount, sig),
 	// independent of queue order, so the whole set can be resolved as one batch.
-	sigValid := p.resolveSignatures(deposits, known, domain, in.izar)
-
-	// depositKey is the key a deposit is for: on Izar a legacy BLS key maps to a derived key.
-	depositKey := func(deposit *electra.PendingDeposit) types.PubKey {
-		if in.izar {
-			return types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials))
-		}
-
-		return types.PubKey(deposit.Pubkey)
-	}
+	sigValid := p.resolveSignatures(deposits, known, domain)
 
 	// Estimate the epoch at which each deposit will be processed. The estimate models
 	// the Gloas fork removing still-queued builder deposits, so it both (a) drives the
@@ -97,7 +88,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		// The estimate must advance for every queued deposit (each consumes churn),
 		// so step it before any skip.
 		processingEpoch, onboardedAsBuilder := estimator.next(deposit.Amount, isBuilderWithdrawalCredential(deposit.WithdrawalCredentials))
-		pubkey := depositKey(deposit)
+		pubkey := types.PubKey(deposit.Pubkey)
 
 		if _, ok := known[pubkey]; ok {
 			continue // top-up to an existing on-chain validator
@@ -111,9 +102,6 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		if onboardedAsBuilder {
 			continue // builder deposit onboarded as a builder at the Gloas fork; never a validator
 		}
-		if in.izar && isBLSWithdrawalCredential(deposit.WithdrawalCredentials) {
-			continue // Izar never creates validators with BLS withdrawal credentials
-		}
 		if in.hezeForkEpoch != nil && processingEpoch > *in.hezeForkEpoch && isBLSWithdrawalCredential(deposit.WithdrawalCredentials) {
 			// EIP-8365: process_pending_deposits runs at the epoch boundary before
 			// upgrade_to_heze, so deposits processed at processingEpoch == hezeForkEpoch
@@ -123,7 +111,7 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 		}
 
 		created[pubkey] = struct{}{}
-		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch, in))
+		projectedValidators = append(projectedValidators, validatorFromDeposit(deposit, processingEpoch))
 		projectedBalances = append(projectedBalances, 0)
 	}
 
@@ -133,8 +121,6 @@ func (p *pendingValidatorProjector) project(realValidators []*all.Validator, dep
 // pendingProjectionInput carries the chain context the projection needs. It is
 // passed by value so the projector stays decoupled from ChainState and testable.
 type pendingProjectionInput struct {
-	izar                       bool // deposits carry no signature
-	sweepThreshold             func(withdrawalCredentials []byte) phase0.Gwei
 	genesisForkVersion         phase0.Version
 	currentEpoch               phase0.Epoch
 	depositBalanceToConsume    phase0.Gwei
@@ -239,7 +225,7 @@ func (e *depositProcessingEstimator) next(amount phase0.Gwei, isBuilder bool) (e
 // resolveSignatures returns per-deposit signature validity (indexed like deposits),
 // consulting the cache and batch-verifying any uncached creation candidates. Top-up
 // deposits (pubkey already on chain) are skipped — their signature is irrelevant.
-func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.PendingDeposit, known map[types.PubKey]struct{}, domain zrnt_common.BLSDomain, isIzar bool) []bool {
+func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.PendingDeposit, known map[types.PubKey]struct{}, domain zrnt_common.BLSDomain) []bool {
 	sigValid := make([]bool, len(deposits))
 	keys := make([][32]byte, len(deposits))
 	isCandidate := make([]bool, len(deposits))
@@ -253,10 +239,6 @@ func (p *pendingValidatorProjector) resolveSignatures(deposits []*electra.Pendin
 		deposit := deposits[i]
 		if _, ok := known[types.PubKey(deposit.Pubkey)]; ok {
 			continue // top-up, signature irrelevant
-		}
-		if isIzar {
-			sigValid[i] = true
-			continue
 		}
 		isCandidate[i] = true
 		candidateCount++
@@ -331,7 +313,7 @@ func depositIdentity(deposit *electra.PendingDeposit) [32]byte {
 // being eligible), so it unambiguously marks the entry as projected while still
 // surfacing the estimate. When the chain later creates the validator at this index,
 // the real balance and epochs replace the placeholder via the normal cache update.
-func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase0.Epoch, in pendingProjectionInput) *all.Validator {
+func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase0.Epoch) *all.Validator {
 	validator := &all.Validator{
 		PublicKey:                  all.PubKey(deposit.Pubkey),
 		WithdrawalCredentials:      append([]byte(nil), deposit.WithdrawalCredentials...),
@@ -343,19 +325,46 @@ func validatorFromDeposit(deposit *electra.PendingDeposit, processingEpoch phase
 		WithdrawableEpoch:          FarFutureEpoch,
 	}
 
-	if in.izar {
-		validator.Version = spec.DataVersionIzar
-		validator.PublicKey = types.PubKey(statetransition.ComputeDepositPubkey(deposit.Pubkey, deposit.WithdrawalCredentials)).StateKey()
-		validator.VRFRoot = statetransition.ComputeDepositVRFRoot(deposit)
-
-		// Izar validators carry an execution address and a max effective balance instead
-		copy(validator.ExecutionAddress[:], deposit.WithdrawalCredentials[12:])
-		validator.WithdrawalCredentials = nil
-
-		if in.sweepThreshold != nil {
-			validator.MaxEffectiveBalance = in.sweepThreshold(deposit.WithdrawalCredentials)
-		}
-	}
-
 	return validator
+}
+
+// projectIzarDeposits projects pending validators in on-chain registry order.
+func projectIzarDeposits(state *all.BeaconState, specs *consensus.ChainSpec, epoch phase0.Epoch, coreBalance uint64) ([]*all.Validator, []phase0.Gwei) {
+	if len(state.PendingValidatorDeposits) == 0 {
+		return nil, nil
+	}
+	known := make(map[types.PubKey]struct{}, len(state.Validators))
+	for _, validator := range state.Validators {
+		known[types.ValidatorKey(validator)] = struct{}{}
+	}
+	churn := specs.IzarActivationChurnLimit(coreBalance)
+	estimator := newDepositProcessingEstimator(epoch, state.DepositBalanceToConsume, phase0.Gwei(churn), specs.MaxPendingDepositsPerEpochIzar, nil)
+	var validators []*all.Validator
+	for _, deposit := range state.PendingValidatorDeposits {
+		processingEpoch, _ := estimator.next(deposit.Amount, false)
+		key := types.PubKey(deposit.PublicKey.DepositPubKey())
+		if _, ok := known[key]; ok {
+			continue
+		}
+		known[key] = struct{}{}
+		validator := statetransition.ValidatorFromIzarDeposit(specs, deposit)
+		validator.ActivationEpoch = processingEpoch
+		validator.EffectiveBalance = 0
+		validators = append(validators, validator)
+	}
+	return validators, make([]phase0.Gwei, len(validators))
+}
+
+func izarCoreBalance(state *all.BeaconState, epoch phase0.Epoch) uint64 {
+	var balance uint64
+	for _, set := range state.AttestingSets {
+		if set == nil || set.Epoch != epoch {
+			continue
+		}
+		for _, index := range set.Core {
+			balance += uint64(state.Validators[index].EffectiveBalance)
+		}
+		break
+	}
+	return balance
 }

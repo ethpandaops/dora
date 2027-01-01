@@ -222,10 +222,16 @@ func ExecutionRequestsList(requests *all.ExecutionRequests) [][]byte {
 	add(0x00, len(requests.Deposits), func(i int) sszItem { return requests.Deposits[i] })
 	add(0x01, len(requests.Withdrawals), func(i int) sszItem { return requests.Withdrawals[i] })
 	add(0x02, len(requests.Consolidations), func(i int) sszItem { return requests.Consolidations[i] })
-	add(0x03, len(requests.BuilderDeposits), func(i int) sszItem { return requests.BuilderDeposits[i] })
+	if requests.Version == spec.DataVersionIzar {
+		add(0x03, len(requests.LegacyBuilderDeposits), func(i int) sszItem { return requests.LegacyBuilderDeposits[i] })
+	} else {
+		add(0x03, len(requests.BuilderDeposits), func(i int) sszItem { return requests.BuilderDeposits[i] })
+	}
 	add(0x04, len(requests.BuilderExits), func(i int) sszItem { return requests.BuilderExits[i] })
 	add(0x05, len(requests.ValidatorPQRegistrations), func(i int) sszItem { return requests.ValidatorPQRegistrations[i] })
 	add(0x06, len(requests.BuilderPQRegistrations), func(i int) sszItem { return requests.BuilderPQRegistrations[i] })
+	add(0x07, len(requests.ValidatorDeposits), func(i int) sszItem { return requests.ValidatorDeposits[i] })
+	add(0x08, len(requests.IzarBuilderDeposits), func(i int) sszItem { return requests.IzarBuilderDeposits[i] })
 	return list
 }
 

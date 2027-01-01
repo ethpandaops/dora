@@ -211,7 +211,8 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 	for i := start; i < end; i++ {
 		queueEntry := filteredQueue[i]
 
-		wdCreds := queueEntry.PendingDeposit.WithdrawalCredentials[:]
+		publicKey := queueEntry.PublicKey()
+		wdCreds := queueEntry.WithdrawalCredentials()
 		isBuilder := len(wdCreds) > 0 && wdCreds[0] == 0xB0
 
 		// EpochEstimate is the churn-based epoch for normal deposits and the validator's
@@ -224,14 +225,17 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 		depositData := &models.QueuedDepositsPageDataDeposit{
 			QueuePosition:         queueEntry.QueuePos,
 			EstimatedTime:         estimatedTime,
-			PublicKey:             queueEntry.PendingDeposit.Pubkey[:],
-			Amount:                uint64(queueEntry.PendingDeposit.Amount),
+			PublicKey:             publicKey[:],
+			Amount:                uint64(queueEntry.Amount()),
 			Withdrawalcredentials: wdCreds,
 			IsBuilder:             isBuilder,
 			Postponed:             queueEntry.Postponed,
 		}
 
 		// Get validator status if exists
+		if queueEntry.ValidatorDeposit != nil {
+			depositData.ExecutionAddress = queueEntry.ValidatorDeposit.ExecutionAddress[:]
+		}
 		owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey), depositData.Withdrawalcredentials)
 		switch {
 		case owner.Validator != nil:
@@ -273,7 +277,7 @@ func buildQueuedDepositsPageData(ctx context.Context, pageIdx uint64, pageSize u
 			}
 		}
 
-		if queueEntry.PendingDeposit.Slot == 0 && queueEntry.PendingDeposit.WithdrawalCredentials[0] == 0x02 && bytes.Equal(queueEntry.PendingDeposit.Signature[:], g2AtInfinity) {
+		if queueEntry.PendingDeposit != nil && queueEntry.PendingDeposit.Slot == 0 && queueEntry.PendingDeposit.WithdrawalCredentials[0] == 0x02 && bytes.Equal(queueEntry.PendingDeposit.Signature[:], g2AtInfinity) {
 			depositData.ExcessDeposit = true
 		}
 

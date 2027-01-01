@@ -11,9 +11,12 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
+const izarPQValidatorVersion = 3
+
 // maybeUpgradeToIzar applies the upgrade_to_izar irregular state change at the first slot of
 // IZAR_FORK_EPOCH. It is a no-op for every other slot, for chains without a configured Izar
 // fork, and for states that are not Heze.
+
 func maybeUpgradeToIzar(s *stateAccessor) {
 	if s.specs.IzarForkEpoch == nil || s.Version != spec.DataVersionHeze {
 		return
@@ -125,7 +128,8 @@ func upgradeToIzar(s *stateAccessor) {
 		s.increaseBalance(c.target, amount)
 	}
 
-	s.PendingDeposits = upgradePendingDepositsToIzar(prePendingDeposits, preValidators, validators)
+	s.PendingDeposits = nil
+	s.DepositBalanceToConsume = 0
 
 	// process_legacy_partial_withdrawals
 	partialWithdrawals := make([]*electra.PendingPartialWithdrawal, 0, len(prePartialWithdrawals))
@@ -159,9 +163,6 @@ func upgradeToIzar(s *stateAccessor) {
 		}
 	}
 
-	processEffectiveBalanceUpdates(s)
-	s.caches.invalidateBalanceCaches()
-
 	// process_builder_payments: payments of unregistered builders are cleared, and appended
 	// to the pending withdrawals when they reached the quorum
 	payments := make([]*gloas.BuilderPendingPayment, len(prePayments))
@@ -181,6 +182,10 @@ func upgradeToIzar(s *stateAccessor) {
 		payments[i] = &gloas.BuilderPendingPayment{}
 	}
 	s.BuilderPendingPayments = payments
+	refundForkDeposits(s, prePendingDeposits, preValidators)
+
+	processEffectiveBalanceUpdates(s)
+	s.caches.invalidateBalanceCaches()
 
 	initializeAttestingSets(s)
 
@@ -232,14 +237,16 @@ func upgradeValidatorsToIzar(s *stateAccessor, pre []*all.Validator, registratio
 		legacyKeys[i] = izarStateKey(ComputeLegacyXMSSPubkey(pubkey))
 
 		var executionAddress bellatrix.ExecutionAddress
+		var version uint8
 		if hasExecutionWithdrawalCredential(validator) {
+			version = validator.WithdrawalCredentials[0]
 			copy(executionAddress[:], validator.WithdrawalCredentials[12:])
 		}
 
 		validators[i] = &all.Validator{
 			Version:                    spec.DataVersionIzar,
 			PublicKey:                  legacyKeys[i],
-			VRFRoot:                    izar.VRFRoot(legacyKey(pubkey[:], []byte{legacyVRFRootDomain})),
+			ValidatorVersion:           version,
 			ExecutionAddress:           executionAddress,
 			MaxEffectiveBalance:        s.getMaxEffectiveBalance(validator),
 			EffectiveBalance:           validator.EffectiveBalance,
@@ -261,6 +268,7 @@ func upgradeValidatorsToIzar(s *stateAccessor, pre []*all.Validator, registratio
 		validator := validators[registration.ValidatorIndex]
 		validator.PublicKey = izarStateKey(izar.XMSSPubKey(registration.PQData[:izar.XMSSPubKeySize]))
 		validator.VRFRoot = izar.VRFRoot(registration.PQData[izar.XMSSPubKeySize:])
+		validator.ValidatorVersion = izarPQValidatorVersion
 
 		// get_upgrade_sweep_threshold
 		sweepThreshold := phase0.Gwei(registration.SweepThreshold) * phase0.Gwei(s.specs.EffectiveBalanceIncrement)
@@ -316,43 +324,27 @@ func upgradeBuildersToIzar(pre []*all.Builder, registrations []*heze.BuilderPQRe
 	return builders, registered
 }
 
-// upgradePendingDepositsToIzar implements process_legacy_deposits: a deposit for an existing
-// validator is moved to its XMSS key, one for a new validator keeps its BLS key, and one
-// naming an XMSS key is removed.
-func upgradePendingDepositsToIzar(pre []*electra.PendingDeposit, preValidators, validators []*all.Validator) []*electra.PendingDeposit {
-	deposits := make([]*electra.PendingDeposit, 0, len(pre))
-	if len(pre) == 0 {
-		return deposits
+// refundForkDeposits refunds remaining Heze deposits to the validator's
+// execution credentials when available, otherwise to the deposit credentials.
+func refundForkDeposits(s *stateAccessor, deposits []*electra.PendingDeposit, validators []*all.Validator) {
+	if len(deposits) == 0 {
+		return
 	}
-
-	// the first validator of each BLS key named by a deposit
-	validatorIndex := make(map[phase0.BLSPubKey]int, len(pre))
-	for _, deposit := range pre {
-		validatorIndex[deposit.Pubkey] = -1
+	credentials := make(map[phase0.BLSPubKey][]byte, len(deposits))
+	for _, deposit := range deposits {
+		credentials[deposit.Pubkey] = nil
 	}
-	for i, validator := range preValidators {
-		if index, ok := validatorIndex[phase0.BLSPubKey(validator.PublicKey)]; ok && index < 0 {
-			validatorIndex[phase0.BLSPubKey(validator.PublicKey)] = i
+	for _, validator := range validators {
+		key := phase0.BLSPubKey(validator.PublicKey)
+		if _, ok := credentials[key]; ok && hasExecutionWithdrawalCredential(validator) {
+			credentials[key] = validator.WithdrawalCredentials
 		}
 	}
-
-	for _, deposit := range pre {
-		pubkey := deposit.Pubkey
-
-		if index := validatorIndex[deposit.Pubkey]; index >= 0 {
-			pubkey = phase0.BLSPubKey(validatorKey(validators[index]))
-		} else if !isLegacyPubkey(deposit.Pubkey) {
-			continue
+	for _, deposit := range deposits {
+		creds := credentials[deposit.Pubkey]
+		if creds == nil {
+			creds = deposit.WithdrawalCredentials
 		}
-
-		deposits = append(deposits, &electra.PendingDeposit{
-			Pubkey:                pubkey,
-			WithdrawalCredentials: deposit.WithdrawalCredentials,
-			Amount:                deposit.Amount,
-			Signature:             deposit.Signature,
-			Slot:                  deposit.Slot,
-		})
+		queueLegacyDepositRefund(s, creds, deposit.Amount)
 	}
-
-	return deposits
 }

@@ -446,9 +446,9 @@
               <td>{{ formatFullEthFromGwei $deposit.Amount }}</td>
               <td>
                 <span>
-                  {{ formatWithdawalCredentials $deposit.Withdrawalcredentials }}
+                  {{ if $deposit.ExecutionAddress }}{{ ethAddressLink $deposit.ExecutionAddress }}{{ else }}{{ formatWithdawalCredentials $deposit.Withdrawalcredentials }}{{ end }}
                 </span>
-                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ printf "%x" $deposit.Withdrawalcredentials }}"></i>
+                <i class="fa fa-copy text-muted ml-2 p-1" role="button" data-bs-toggle="tooltip" title="Copy to clipboard" data-clipboard-text="0x{{ if $deposit.ExecutionAddress }}{{ printf "%x" $deposit.ExecutionAddress }}{{ else }}{{ printf "%x" $deposit.Withdrawalcredentials }}{{ end }}"></i>
               </td>
               <td>
                 {{- if $deposit.HasTransaction }}

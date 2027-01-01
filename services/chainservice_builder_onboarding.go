@@ -339,7 +339,7 @@ func newValidatorDepositsInQueue() *validatorDepositsInQueue {
 // add records a queue entry. remains says whether it is still queued at the fork, validSignature
 // whether its proof-of-possession is valid. Builder-credential deposits are ignored.
 func (v *validatorDepositsInQueue) add(entry *IndexedDepositQueueEntry, remains, validSignature bool) {
-	if isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) || !validSignature {
+	if entry.PendingDeposit == nil || isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) || !validSignature {
 		return
 	}
 
@@ -473,7 +473,7 @@ func (bs *ChainService) collectValidatorDepositsInQueue(
 		if entry.DepositIndex == nil || remainsAtFork(entry.EpochEstimate) {
 			continue
 		}
-		if isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) {
+		if entry.PendingDeposit == nil || isBuilderCredential(entry.PendingDeposit.WithdrawalCredentials) {
 			continue
 		}
 		if builderPubkeys[types.PubKey(entry.PendingDeposit.Pubkey)] {

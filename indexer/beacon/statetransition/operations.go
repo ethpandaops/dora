@@ -13,6 +13,7 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/gloas"
 	"github.com/ethpandaops/go-eth2-client/spec/heze"
+	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 )
 
@@ -78,7 +79,11 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 		return
 	}
 	for _, deposit := range requests.Deposits {
-		processDepositRequest(s, deposit)
+		if s.isIzar() {
+			queueLegacyDepositRefund(s, deposit.WithdrawalCredentials, deposit.Amount)
+		} else {
+			processDepositRequest(s, deposit)
+		}
 	}
 	for _, withdrawal := range requests.Withdrawals {
 		processWithdrawalRequest(s, withdrawal)
@@ -88,16 +93,31 @@ func applyExecutionRequests(s *stateAccessor, requests *all.ExecutionRequests) {
 	}
 
 	if s.Version >= spec.DataVersionGloas {
-		for _, builderDeposit := range requests.BuilderDeposits {
-			processBuilderDepositRequest(s, builderDeposit)
+		if s.isIzar() {
+			for _, deposit := range requests.LegacyBuilderDeposits {
+				queueLegacyDepositRefund(s, deposit.WithdrawalCredentials, deposit.Amount)
+			}
+		} else {
+			for _, deposit := range requests.BuilderDeposits {
+				processBuilderDepositRequest(s, deposit)
+			}
 		}
 		for _, builderExit := range requests.BuilderExits {
 			processBuilderExitRequest(s, builderExit)
 		}
 	}
 
-	// Izar keeps the registration lists of Heze in the requests but no longer processes them
-	if isHeze(s.Version) && !s.isIzar() {
+	if s.isIzar() {
+		for _, deposit := range requests.ValidatorDeposits {
+			s.PendingValidatorDeposits = append(s.PendingValidatorDeposits, &izar.PendingValidatorDeposit{
+				PublicKey: deposit.PublicKey, VRFRoot: deposit.VRFRoot, ExecutionAddress: deposit.ExecutionAddress,
+				MaxEffectiveBalance: deposit.MaxEffectiveBalance, Amount: deposit.Amount, Slot: s.Slot,
+			})
+		}
+		for _, deposit := range requests.IzarBuilderDeposits {
+			processIzarBuilderDepositRequest(s, deposit)
+		}
+	} else if isHeze(s.Version) {
 		if len(requests.ValidatorPQRegistrations) > 0 {
 			pqIdx := newValidatorPQRegistrationIndex(s, requests.ValidatorPQRegistrations)
 			for _, reg := range requests.ValidatorPQRegistrations {
@@ -186,11 +206,6 @@ func processDepositRequest(s *stateAccessor, deposit *electra.DepositRequest) {
 		s.DepositRequestsStartIndex = deposit.Index
 	}
 
-	// Izar: deposits naming a BLS key are ignored
-	if s.isIzar() && isLegacyPubkey(deposit.Pubkey) {
-		return
-	}
-
 	s.PendingDeposits = append(s.PendingDeposits, &electra.PendingDeposit{
 		Pubkey:                deposit.Pubkey,
 		WithdrawalCredentials: deposit.WithdrawalCredentials,
@@ -229,18 +244,8 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 
 	pubkey := request.Pubkey
 
-	if s.isIzar() {
-		pubkey = ComputeDepositPubkey(request.Pubkey, request.WithdrawalCredentials)
-	}
-
 	if builderIndex, isBuilder := findBuilderByPubkey(s, pubkey); isBuilder {
 		builder := s.Builders[builderIndex]
-
-		// Izar: a legacy deposit tops up only a builder with its own address
-		if s.isIzar() && isLegacyPubkey(request.Pubkey) &&
-			!bytes.Equal(builder.ExecutionAddress[:], request.WithdrawalCredentials[12:]) {
-			return
-		}
 
 		// The builder exited and its balance has been swept: put it back into the
 		// withdrawal delay so the top-up isn't swept out again right away.
@@ -253,21 +258,42 @@ func processBuilderDepositRequest(s *stateAccessor, request *gloas.BuilderDeposi
 	}
 
 	// New builder: register only if the builder-deposit signature is valid.
-	// Izar builder deposits carry no signature.
-	if !s.isIzar() && !isValidBuilderDepositSignature(s, request) {
+	if !isValidBuilderDepositSignature(s, request) {
 		return
 	}
-
-	builderIndex := getIndexForNewBuilder(s)
 
 	var execAddr bellatrix.ExecutionAddress
 	copy(execAddr[:], request.WithdrawalCredentials[12:])
 	addBuilderToRegistry(s, pubkey, payloadBuilderVersion, execAddr, request.Amount, s.Slot)
 
-	// Izar: the builder of a legacy deposit, which names a BLS key, exits at once
-	if s.isIzar() && isLegacyPubkey(request.Pubkey) {
-		initiateBuilderExit(s, builderIndex)
+}
+
+// queueLegacyDepositRefund emits an execution-credential refund, never a validator or builder deposit.
+func queueLegacyDepositRefund(s *stateAccessor, credentials []byte, amount phase0.Gwei) {
+	if len(credentials) != 32 {
+		return
 	}
+	switch credentials[0] {
+	case 0x01, 0x02, 0xb0:
+		s.BuilderPendingWithdrawals = append(s.BuilderPendingWithdrawals, &gloas.BuilderPendingWithdrawal{
+			BuilderIndex: BuilderIndexDepositRefund,
+			FeeRecipient: bellatrix.ExecutionAddress(credentials[12:]),
+			Amount:       amount,
+		})
+	}
+}
+
+func processIzarBuilderDepositRequest(s *stateAccessor, request *izar.BuilderDepositRequest) {
+	key := request.PublicKey.DepositPubKey()
+	if index, exists := findBuilderByPubkey(s, key); exists {
+		builder := s.Builders[index]
+		if builder.WithdrawableEpoch != FarFutureEpoch && builder.Balance == 0 {
+			builder.WithdrawableEpoch = s.currentEpoch() + phase0.Epoch(s.specs.MinBuilderWithdrawabilityDelay)
+		}
+		builder.Balance += request.Amount
+		return
+	}
+	addBuilderToRegistry(s, key, payloadBuilderVersion, request.ExecutionAddress, request.Amount, s.Slot)
 }
 
 // isValidBuilderDepositSignature implements is_valid_builder_deposit_signature
@@ -1171,12 +1197,6 @@ func processConsolidationRequestIzar(s *stateAccessor, request *electra.Consolid
 
 	// Verify the source execution address
 	if sourceValidator.ExecutionAddress != request.SourceAddress {
-		return
-	}
-
-	// The target may not end up more than one increment above its maximum effective balance
-	consolidatedBalance := s.Balances[*sourceIndex] + s.Balances[*targetIndex]
-	if consolidatedBalance > targetValidator.MaxEffectiveBalance+phase0.Gwei(s.specs.EffectiveBalanceIncrement) {
 		return
 	}
 

@@ -1089,10 +1089,14 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 		}
 
 		if requests != nil {
-			getSlotPageDepositRequests(pageData, requests.Deposits, blockData.Header.Message.Slot)
+			getSlotPageDepositRequests(pageData, requests, blockData.Header.Message.Slot)
 			getSlotPageWithdrawalRequests(pageData, requests.Withdrawals, blockData.Header.Message.Slot)
 			getSlotPageConsolidationRequests(pageData, requests.Consolidations, blockData.Header.Message.Slot)
-			getSlotPageBuilderDeposits(ctx, pageData, requests.BuilderDeposits)
+			if requests.Version == spec.DataVersionIzar {
+				getSlotPageIzarBuilderDeposits(ctx, pageData, requests)
+			} else {
+				getSlotPageBuilderDeposits(ctx, pageData, requests.BuilderDeposits)
+			}
 			getSlotPageBuilderExits(ctx, pageData, requests.BuilderExits)
 			getSlotPageValidatorPQRegistrations(pageData, requests.ValidatorPQRegistrations, blockData.Header.Message.Slot)
 			getSlotPageBuilderPQRegistrations(ctx, pageData, requests.BuilderPQRegistrations)
@@ -1173,7 +1177,9 @@ func getSlotPageBlockData(ctx context.Context, blockData *services.CombinedBlock
 			}
 
 			// Enrich with type and ref slot from chain service data
-			if enriched, ok := enrichedMap[int16(i)]; ok {
+			if blockData.Block.Version == spec.DataVersionIzar && isBuilder && displayIndex == uint64(statetransition.BuilderIndexDepositRefund) {
+				wd.Type = dbtypes.WithdrawalTypeDepositRefund
+			} else if enriched, ok := enrichedMap[int16(i)]; ok {
 				wd.Type = enriched.Type
 				if enriched.RefSlot != nil {
 					wd.RefSlot = *enriched.RefSlot >> 16
@@ -1352,10 +1358,10 @@ func getSlotPageTransactions(ctx context.Context, pageData *models.SlotPageBlock
 	}
 }
 
-func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, depositRequests []*electra.DepositRequest, slot phase0.Slot) {
+func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, requests *all.ExecutionRequests, slot phase0.Slot) {
 	pageData.DepositRequests = make([]*models.SlotPageDepositRequest, 0)
 
-	for _, depositRequest := range depositRequests {
+	for _, depositRequest := range requests.Deposits {
 		receiptData := &models.SlotPageDepositRequest{
 			PublicKey:       depositRequest.Pubkey[:],
 			WithdrawalCreds: depositRequest.WithdrawalCredentials[:],
@@ -1364,7 +1370,8 @@ func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, depositReque
 			Index:           depositRequest.Index,
 		}
 
-		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(depositRequest.Pubkey), depositRequest.WithdrawalCredentials); found {
+		receiptData.IsLegacyDeposit = requests.Version == spec.DataVersionIzar
+		if validatorIdx, found := services.GlobalBeaconService.GetValidatorIndexByDepositPubkey(types.PubKey(depositRequest.Pubkey), depositRequest.WithdrawalCredentials); !receiptData.IsLegacyDeposit && found {
 			receiptData.Exists = true
 			rawIndex := uint64(validatorIdx)
 			if rawIndex&services.BuilderIndexFlag != 0 {
@@ -1379,6 +1386,19 @@ func getSlotPageDepositRequests(pageData *models.SlotPageBlockData, depositReque
 		pageData.DepositRequests = append(pageData.DepositRequests, receiptData)
 	}
 
+	for _, deposit := range requests.ValidatorDeposits {
+		pubkey := deposit.PublicKey.DepositPubKey()
+		data := &models.SlotPageDepositRequest{
+			IsIzarDeposit: true, PublicKey: pubkey[:], ExecutionAddress: deposit.ExecutionAddress[:], VRFRoot: deposit.VRFRoot[:],
+			Amount: uint64(deposit.Amount), MaxEffectiveBalance: uint64(deposit.MaxEffectiveBalance),
+		}
+		if index, found := services.GlobalBeaconService.GetValidatorIndexByPubkey(types.PubKey(pubkey)); found {
+			data.Exists = true
+			data.ValidatorIndex = uint64(index)
+			data.ValidatorName = services.GlobalBeaconService.GetValidatorNameAt(uint64(index), slot)
+		}
+		pageData.DepositRequests = append(pageData.DepositRequests, data)
+	}
 	pageData.DepositRequestsCount = uint64(len(pageData.DepositRequests))
 }
 
@@ -1488,6 +1508,41 @@ func getSlotPageBuilderDeposits(ctx context.Context, pageData *models.SlotPageBl
 	}
 
 	pageData.BuilderDepositRequestsCount = uint64(len(pageData.BuilderDepositRequests))
+}
+
+func getSlotPageIzarBuilderDeposits(ctx context.Context, pageData *models.SlotPageBlockData, requests *all.ExecutionRequests) {
+	deposits := make([]*models.SlotPageBuilderDepositRequest, 0, len(requests.LegacyBuilderDeposits)+len(requests.IzarBuilderDeposits))
+	for _, deposit := range requests.LegacyBuilderDeposits {
+		deposits = append(deposits, &models.SlotPageBuilderDepositRequest{
+			PublicKey: deposit.Pubkey[:], WithdrawalCreds: deposit.WithdrawalCredentials,
+			Amount: uint64(deposit.Amount), Signature: deposit.Signature[:], IsLegacyDeposit: true,
+		})
+	}
+	indexes := make([]gloas.BuilderIndex, 0, len(requests.IzarBuilderDeposits))
+	for _, deposit := range requests.IzarBuilderDeposits {
+		pubkey := deposit.PublicKey.DepositPubKey()
+		data := &models.SlotPageBuilderDepositRequest{
+			IsIzarDeposit: true, PublicKey: pubkey[:], ExecutionAddress: deposit.ExecutionAddress[:], Amount: uint64(deposit.Amount),
+		}
+		if index, found := services.GlobalBeaconService.GetBuilderIndexByPubkey(types.PubKey(pubkey)); found {
+			data.HasBuilderIndex = true
+			data.BuilderIndex = uint64(index)
+			indexes = append(indexes, index)
+		}
+		deposits = append(deposits, data)
+	}
+	builders := services.GlobalBeaconService.GetActiveBuildersByIndexes(ctx, indexes)
+	for _, data := range deposits[len(requests.LegacyBuilderDeposits):] {
+		if data.HasBuilderIndex {
+			builder := builders[gloas.BuilderIndex(data.BuilderIndex)]
+			if builder == nil || types.BuilderKey(builder) != types.PubKey(data.PublicKey) {
+				data.HasBuilderIndex = false
+				data.IsInactiveBuilder = true
+			}
+		}
+	}
+	pageData.BuilderDepositRequests = deposits
+	pageData.BuilderDepositRequestsCount = uint64(len(deposits))
 }
 
 func getSlotPageBuilderExits(ctx context.Context, pageData *models.SlotPageBlockData, builderExits []*gloas.BuilderExitRequest) {

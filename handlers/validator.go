@@ -274,7 +274,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			})
 			queuedDepositGwei := uint64(0)
 			for _, q := range allQueued {
-				queuedDepositGwei += uint64(q.PendingDeposit.Amount)
+				queuedDepositGwei += uint64(q.Amount())
 			}
 			totalIncoming := uint64(validator.Balance) + queuedDepositGwei
 
@@ -311,7 +311,7 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 					cumulative := uint64(validator.Balance)
 					if cumulative < minActivation {
 						for _, q := range allQueued {
-							cumulative += uint64(q.PendingDeposit.Amount)
+							cumulative += uint64(q.Amount())
 							if cumulative >= minActivation {
 								pageData.ShowDepositEstimate = true
 								pageData.DepositEstimateEpoch = uint64(q.EpochEstimate)
@@ -513,8 +513,8 @@ func buildValidatorPageData(ctx context.Context, validatorIndex uint64, tabView 
 			// Add queue status
 			if deposit.IsQueued {
 				depositData.IsQueued = true
-				if !bytes.Equal(deposit.QueueEntry.PendingDeposit.Pubkey[:], deposit.PublicKey()) {
-					logrus.Warnf("queue entry public key mismatch: %x != %x", deposit.QueueEntry.PendingDeposit.Pubkey[:], deposit.PublicKey())
+				if pubkey := deposit.QueueEntry.PublicKey(); !bytes.Equal(pubkey[:], deposit.PublicKey()) {
+					logrus.Warnf("queue entry public key mismatch: %x != %x", pubkey, deposit.PublicKey())
 				}
 
 				depositData.QueuePosition = deposit.QueueEntry.QueuePos

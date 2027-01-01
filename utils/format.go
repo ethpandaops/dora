@@ -1182,6 +1182,9 @@ func formatWithdrawalHash(hash []byte) template.HTML {
 }
 
 func FormatWithdawalCredentials(hash []byte) template.HTML {
+	if len(hash) == common.AddressLength {
+		return FormatEthAddressLink(hash)
+	}
 	if len(hash) != 32 {
 		return "INVALID CREDENTIALS"
 	}

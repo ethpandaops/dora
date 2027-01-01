@@ -113,10 +113,8 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 	}
 
 	var activeValidatorCount uint64
-	var totalEligibleEther uint64
 	if recentEpochStatsValues != nil {
 		activeValidatorCount = recentEpochStatsValues.ActiveValidators
-		totalEligibleEther = uint64(recentEpochStatsValues.VotingBalance())
 	}
 
 	activationQueueLength, _ := services.GlobalBeaconService.GetBeaconIndexer().GetActivationExitQueueLengths(currentEpoch, nil)
@@ -137,7 +135,7 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 		pageData.EnteringValidatorCount = queuedDeposits.TotalNew
 		pageData.EnteringEtherAmount = uint64(queuedDeposits.TotalGwei)
 		// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
-		pageData.EtherChurnPerEpoch = chainState.GetActivationChurnLimit(currentEpoch, totalEligibleEther)
+		pageData.EtherChurnPerEpoch = queuedDeposits.ActivationChurnPerEpoch()
 		pageData.EtherChurnPerDay = pageData.EtherChurnPerEpoch * 225
 
 		// QueueEstimation is 0 for an empty or all-postponed queue; leave the time unset so
@@ -311,7 +309,8 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 
 			for _, queueEntry := range queuedDeposits.Queue[:limit] {
 				// Check if this is a builder deposit (0xB0 withdrawal credentials)
-				wdCreds := queueEntry.PendingDeposit.WithdrawalCredentials[:]
+				publicKey := queueEntry.PublicKey()
+				wdCreds := queueEntry.WithdrawalCredentials()
 				isBuilder := len(wdCreds) > 0 && wdCreds[0] == 0xB0
 
 				// EpochEstimate is the churn-based epoch for normal deposits and the
@@ -324,13 +323,16 @@ func buildDepositsPageData(ctx context.Context, firstEpoch uint64, pageSize uint
 				depositData := &models.DepositsPageDataQueuedDeposit{
 					QueuePosition:         queueEntry.QueuePos,
 					EstimatedTime:         estimatedTime,
-					PublicKey:             queueEntry.PendingDeposit.Pubkey[:],
+					PublicKey:             publicKey[:],
 					Withdrawalcredentials: wdCreds,
-					Amount:                uint64(queueEntry.PendingDeposit.Amount),
+					Amount:                uint64(queueEntry.Amount()),
 					IsBuilder:             isBuilder,
 					Postponed:             queueEntry.Postponed,
 				}
 
+				if queueEntry.ValidatorDeposit != nil {
+					depositData.ExecutionAddress = queueEntry.ValidatorDeposit.ExecutionAddress[:]
+				}
 				owner := resolveDepositPubkeyOwner(types.PubKey(depositData.PublicKey), depositData.Withdrawalcredentials)
 				switch {
 				case owner.Validator != nil:

@@ -162,7 +162,7 @@ func buildIndexPageData(ctx context.Context) (*models.IndexPageData, time.Durati
 			pageData.EnteringValidatorCount = queuedDeposits.TotalNew
 			pageData.EnteringEtherAmount = uint64(queuedDeposits.TotalGwei)
 			// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
-			pageData.EtherChurnPerEpoch = chainState.GetActivationChurnLimit(currentEpoch, pageData.TotalEligibleEther)
+			pageData.EtherChurnPerEpoch = queuedDeposits.ActivationChurnPerEpoch()
 			pageData.EtherChurnPerDay = pageData.EtherChurnPerEpoch * 225
 
 			// QueueEstimation is the epoch the queue is fully processed; render the remaining

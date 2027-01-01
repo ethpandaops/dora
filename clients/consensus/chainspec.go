@@ -145,7 +145,12 @@ type ChainSpecConfig struct {
 	MaxRequestPayloads                   uint64 `yaml:"MAX_REQUEST_PAYLOADS"                       check-if-fork:"GloasForkEpoch"`
 
 	// Izar
+	ActivationChurnLimitQuotientIzar          uint64 `yaml:"ACTIVATION_CHURN_LIMIT_QUOTIENT_IZAR" check-if-fork:"IzarForkEpoch"`
+	CoreEntryChurnLimitQuotient               uint64 `yaml:"CORE_ENTRY_CHURN_LIMIT_QUOTIENT" check-if-fork:"IzarForkEpoch"`
 	CoreSize                                  uint64 `yaml:"CORE_SIZE"                                    check-if-fork:"IzarForkEpoch"`
+	CoreSizeMax                               uint64 `yaml:"CORE_SIZE_MAX" check-if-fork:"IzarForkEpoch"`
+	CoreSizeCycleEpochs                       uint64 `yaml:"CORE_SIZE_CYCLE_EPOCHS" check-if-fork:"IzarForkEpoch"`
+	CoreSizeHoldEpochs                        uint64 `yaml:"CORE_SIZE_HOLD_EPOCHS" check-if-fork:"IzarForkEpoch"`
 	OrbitSize                                 uint64 `yaml:"ORBIT_SIZE"                                   check-if-fork:"IzarForkEpoch"`
 	UnregisteredValidatorWithdrawabilityDelay uint64 `yaml:"UNREGISTERED_VALIDATOR_WITHDRAWABILITY_DELAY" check-if-fork:"IzarForkEpoch"`
 }
@@ -251,9 +256,15 @@ type ChainSpecPreset struct {
 	MaxBuilderPQRegistrationRequestsPerPayload   uint64 `yaml:"MAX_BUILDER_PQ_REGISTRATION_REQUESTS_PER_PAYLOAD"   check-if-fork:"HezeForkEpoch" check-severity:"warning"`
 
 	// Izar
-	PtcSizeIzar             uint64 `yaml:"PTC_SIZE_IZAR"              check-if-fork:"IzarForkEpoch"`
-	MaxEffectiveBalanceIzar uint64 `yaml:"MAX_EFFECTIVE_BALANCE_IZAR" check-if-fork:"IzarForkEpoch"`
-	AttestingSetEpochs      uint64 `yaml:"ATTESTING_SET_EPOCHS"       check-if-fork:"IzarForkEpoch"`
+	PtcSizeIzar                               uint64 `yaml:"PTC_SIZE_IZAR"              check-if-fork:"IzarForkEpoch"`
+	MaxEffectiveBalanceIzar                   uint64 `yaml:"MAX_EFFECTIVE_BALANCE_IZAR" check-if-fork:"IzarForkEpoch"`
+	AttestingSetLimit                         uint64 `yaml:"ATTESTING_SET_LIMIT" check-if-fork:"IzarForkEpoch"`
+	MaxPendingDepositsPerEpochIzar            uint64 `yaml:"MAX_PENDING_DEPOSITS_PER_EPOCH_IZAR" check-if-fork:"IzarForkEpoch"`
+	MaxLegacyBuilderDepositRequestsPerPayload uint64 `yaml:"MAX_LEGACY_BUILDER_DEPOSIT_REQUESTS_PER_PAYLOAD" check-if-fork:"IzarForkEpoch"`
+	MaxValidatorDepositRequestsPerPayload     uint64 `yaml:"MAX_VALIDATOR_DEPOSIT_REQUESTS_PER_PAYLOAD" check-if-fork:"IzarForkEpoch"`
+	MaxAttestationSignaturesPerBlock          uint64 `yaml:"MAX_ATTESTATION_SIGNATURES_PER_BLOCK" check-if-fork:"IzarForkEpoch"`
+	MaxOrbitAttestationSignaturesPerBlock     uint64 `yaml:"MAX_ORBIT_ATTESTATION_SIGNATURES_PER_BLOCK" check-if-fork:"IzarForkEpoch"`
+	AttestingSetEpochs                        uint64 `yaml:"ATTESTING_SET_EPOCHS"       check-if-fork:"IzarForkEpoch"`
 }
 
 type ChainSpecDomainTypes struct {
@@ -499,9 +510,40 @@ func (chain *ChainSpec) Clone() *ChainSpec {
 	return res
 }
 
-// IsIzarActive reports whether the Izar fork is active at the given epoch.
+// IzarActivationChurnLimit returns the rounded activation budget from core stake.
+func (chain *ChainSpec) IzarActivationChurnLimit(coreBalance uint64) uint64 {
+	churn := max(chain.MinPerEpochChurnLimitElectra, coreBalance/chain.ActivationChurnLimitQuotientIzar)
+	return churn - churn%chain.EffectiveBalanceIncrement
+}
+
+// IsIzarActive reports whether Izar is active at epoch.
 func (chain *ChainSpec) IsIzarActive(epoch phase0.Epoch) bool {
 	return chain.IzarForkEpoch != nil && uint64(epoch) >= *chain.IzarForkEpoch
+}
+
+// HasCoreSizeSweep reports whether the network enables the Izar measurement cycle.
+func (chain *ChainSpec) HasCoreSizeSweep() bool {
+	return chain.CoreSizeCycleEpochs > 1 && chain.CoreSizeHoldEpochs > 0 && chain.CoreSizeMax >= chain.CoreSize
+}
+
+// CoreSizeAt returns the configured core size for an epoch, rounded in whole
+// validators per slot as the measurement cycle progresses.
+func (chain *ChainSpec) CoreSizeAt(epoch phase0.Epoch) uint64 {
+	if !chain.HasCoreSizeSweep() {
+		return chain.CoreSize
+	}
+	phase := (uint64(epoch) / chain.CoreSizeHoldEpochs) % chain.CoreSizeCycleEpochs
+	spanPerSlot := (chain.CoreSizeMax - chain.CoreSize) / chain.SlotsPerEpoch
+	extraPerSlot := spanPerSlot * phase / (chain.CoreSizeCycleEpochs - 1)
+	return chain.CoreSize + extraPerSlot*chain.SlotsPerEpoch
+}
+
+// BuilderWithdrawalLimit returns the number of queued builder withdrawals that fit in a payload.
+func (chain *ChainSpec) BuilderWithdrawalLimit(epoch phase0.Epoch) uint64 {
+	if chain.IsIzarActive(epoch) {
+		return chain.MaxWithdrawalsPerPayload / 2
+	}
+	return chain.MaxWithdrawalsPerPayload - 1
 }
 
 // PtcSizeAt returns the size of the payload timeliness committee at the given epoch.

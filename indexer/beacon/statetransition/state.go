@@ -9,11 +9,9 @@ import (
 	"github.com/ethpandaops/go-eth2-client/spec/all"
 	"github.com/ethpandaops/go-eth2-client/spec/altair"
 	"github.com/ethpandaops/go-eth2-client/spec/bellatrix"
-	"github.com/ethpandaops/go-eth2-client/spec/electra"
 	"github.com/ethpandaops/go-eth2-client/spec/izar"
 	"github.com/ethpandaops/go-eth2-client/spec/phase0"
 	dynssz "github.com/pk910/dynamic-ssz"
-	"golang.org/x/crypto/sha3"
 )
 
 // stateAccessor wraps a fork-agnostic *all.BeaconState with ChainSpec, dynSsz,
@@ -493,6 +491,10 @@ func (s *stateAccessor) getGloasChurnLimit() phase0.Gwei {
 //
 // New in Gloas: https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-get_activation_churn_limit
 func (s *stateAccessor) getActivationChurnLimit() phase0.Gwei {
+	if s.isIzar() {
+		return phase0.Gwei(s.specs.IzarActivationChurnLimit(uint64(s.getTotalCoreBalance())))
+	}
+
 	if !s.hasGloasChurn() {
 		return s.getActivationExitChurnLimit()
 	}
@@ -509,11 +511,21 @@ func (s *stateAccessor) getActivationChurnLimit() phase0.Gwei {
 //
 // New in Gloas: https://github.com/ethereum/consensus-specs/blob/master/specs/gloas/beacon-chain.md#new-get_exit_churn_limit
 func (s *stateAccessor) getExitChurnLimit() phase0.Gwei {
+	if s.isIzar() {
+		return s.getIzarChurnLimit(s.specs.ChurnLimitQuotientGloas)
+	}
+
 	if !s.hasGloasChurn() {
 		return s.getActivationExitChurnLimit()
 	}
 
 	return s.getGloasChurnLimit()
+}
+
+// getIzarChurnLimit rounds a core-stake churn limit to whole balance increments.
+func (s *stateAccessor) getIzarChurnLimit(quotient uint64) phase0.Gwei {
+	churn := max(s.specs.MinPerEpochChurnLimitElectra, uint64(s.getTotalCoreBalance())/quotient)
+	return phase0.Gwei(churn - churn%s.specs.EffectiveBalanceIncrement)
 }
 
 // isHeze reports whether the Heze rules apply. Izar builds on Heze.
@@ -549,50 +561,10 @@ func isLegacyPubkey(pubkey phase0.BLSPubKey) bool {
 	return !types.PubKey(pubkey).IsXMSS()
 }
 
-// ComputeDepositPubkey implements compute_deposit_pubkey (Izar), in the form requests name
-// keys: a legacy BLS key maps to an XMSS key bound to the withdrawal credentials.
-func ComputeDepositPubkey(pubkey phase0.BLSPubKey, withdrawalCredentials []byte) phase0.BLSPubKey {
-	if !isLegacyPubkey(pubkey) {
-		return pubkey
-	}
-
-	return legacyKey(pubkey[:], withdrawalCredentials, []byte{legacyDepositPubkeyDomain}).DepositPubKey()
-}
-
 // ComputeLegacyXMSSPubkey implements compute_legacy_xmss_pubkey.
 func ComputeLegacyXMSSPubkey(pubkey phase0.BLSPubKey) izar.XMSSPubKey {
-	return legacyKey(pubkey[:], []byte{legacyXMSSPubkeyDomain})
+	return izar.XMSSPubKey(pubkey[:izar.XMSSPubKeySize])
 }
-
-// ComputeDepositVRFRoot implements compute_deposit_vrf_root (Izar).
-func ComputeDepositVRFRoot(deposit *electra.PendingDeposit) izar.VRFRoot {
-	if isLegacyPubkey(deposit.Pubkey) {
-		return izar.VRFRoot(legacyKey(deposit.Pubkey[:], []byte{legacyVRFRootDomain}))
-	}
-
-	return izar.VRFRoot(deposit.Signature[:izar.VRFRootSize])
-}
-
-// legacyKey returns the keccak256 hash of data, padded with zero bytes to the XMSS key size.
-func legacyKey(data ...[]byte) izar.XMSSPubKey {
-	hasher := sha3.NewLegacyKeccak256()
-	for _, part := range data {
-		hasher.Write(part)
-	}
-
-	var key izar.XMSSPubKey
-
-	hasher.Sum(key[:0])
-
-	return key
-}
-
-// LEGACY_XMSS_PUBKEY_DOMAIN, LEGACY_VRF_ROOT_DOMAIN and LEGACY_DEPOSIT_PUBKEY_DOMAIN.
-const (
-	legacyXMSSPubkeyDomain    byte = 0x00
-	legacyVRFRootDomain       byte = 0x01
-	legacyDepositPubkeyDomain byte = 0x02
-)
 
 // xmssKey returns the XMSS key a request public key carries.
 func xmssKey(pubkey phase0.BLSPubKey) izar.XMSSPubKey {

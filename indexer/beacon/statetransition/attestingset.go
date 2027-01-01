@@ -180,10 +180,11 @@ func computeCoreIndicesAndUpdateChurn(s *stateAccessor, epoch phase0.Epoch) []ph
 
 	// no validator enters a non-empty core during an inactivity leak
 	if isInInactivityLeak(s) && len(core) > 0 {
+		slices.Sort(core)
 		return core
 	}
 
-	budget := s.CoreEntryBalance + s.getExitChurnLimit()
+	budget := s.CoreEntryBalance + s.getIzarChurnLimit(s.specs.CoreEntryChurnLimitQuotient)
 
 	eligible := slices.Clone(core)
 	for _, index := range s.getAttestingCandidates(epoch) {
@@ -229,7 +230,10 @@ func computeCoreIndicesAndUpdateChurn(s *stateAccessor, epoch phase0.Epoch) []ph
 		s.CoreEntryBalance = 0
 	}
 
-	return sortByCoreRank(s, epoch, append(staying, admitted...))
+	core = append(staying, admitted...)
+	slices.Sort(core)
+
+	return core
 }
 
 // computeOrbitIndices implements compute_orbit_indices (Izar/EIP-8558).
@@ -267,11 +271,34 @@ func newAttestingSet(s *stateAccessor, epoch phase0.Epoch, core []phase0.Validat
 	}
 }
 
+// computeRankedCore selects the top eligible validators without consuming entry churn.
+func computeRankedCore(s *stateAccessor, epoch phase0.Epoch) []phase0.ValidatorIndex {
+	candidates := s.getAttestingCandidates(epoch)
+	coreCandidates := candidates[:0]
+	for _, index := range candidates {
+		if s.Validators[index].ExitEpoch == FarFutureEpoch {
+			coreCandidates = append(coreCandidates, index)
+		}
+	}
+	core := sortByCoreRank(s, epoch, coreCandidates)
+	core = core[:min(uint64(len(core)), s.specs.CoreSizeAt(epoch))]
+	slices.Sort(core)
+	return core
+}
+
 // processAttestingSetUpdate implements process_attesting_set_update (Izar/EIP-8558): fixes the
 // attesting set of the epoch after next.
 func processAttestingSetUpdate(s *stateAccessor) {
 	epoch := s.currentEpoch() + phase0.Epoch(s.specs.MinSeedLookahead) + 1
-	core := computeCoreIndicesAndUpdateChurn(s, epoch)
+	var core []phase0.ValidatorIndex
+	switch {
+	case !s.specs.HasCoreSizeSweep():
+		core = computeCoreIndicesAndUpdateChurn(s, epoch)
+	case uint64(epoch)%s.specs.CoreSizeHoldEpochs == 0:
+		core = computeRankedCore(s, epoch)
+	default:
+		core = s.getAttestingSet(epoch - 1).Core
+	}
 
 	s.AttestingSets[uint64(epoch)%uint64(len(s.AttestingSets))] = newAttestingSet(s, epoch, core)
 	s.caches.attestingIndices = nil
@@ -296,20 +323,11 @@ func initializeAttestingSets(s *stateAccessor) {
 		sets[uint64(epoch-1)%uint64(len(sets))].Epoch = epoch - 1
 	}
 
-	candidates := s.getAttestingCandidates(epoch)
-	coreCandidates := make([]phase0.ValidatorIndex, 0, len(candidates))
-	for _, index := range candidates {
-		if s.Validators[index].ExitEpoch == FarFutureEpoch {
-			coreCandidates = append(coreCandidates, index)
-		}
-	}
-
-	core := sortByCoreRank(s, epoch, coreCandidates)
-	if uint64(len(core)) > s.specs.CoreSize {
-		core = core[:s.specs.CoreSize]
-	}
-
+	core := computeRankedCore(s, epoch)
 	for _, setEpoch := range []phase0.Epoch{epoch, epoch + 1} {
-		sets[uint64(setEpoch)%uint64(len(sets))] = newAttestingSet(s, setEpoch, slices.Clone(core))
+		if setEpoch != epoch && s.specs.HasCoreSizeSweep() && uint64(setEpoch)%s.specs.CoreSizeHoldEpochs == 0 {
+			core = computeRankedCore(s, setEpoch)
+		}
+		sets[uint64(setEpoch)%uint64(len(sets))] = newAttestingSet(s, setEpoch, core)
 	}
 }

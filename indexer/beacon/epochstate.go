@@ -43,6 +43,8 @@ type epochState struct {
 	syncCommittee             []phase0.ValidatorIndex
 	depositBalanceToConsume   phase0.Gwei
 	pendingDeposits           []*electra.PendingDeposit
+	pendingValidatorDeposits  []*izar.PendingValidatorDeposit
+	coreBalance               uint64
 	pendingPartialWithdrawals []*electra.PendingPartialWithdrawal
 	builderPendingWithdrawals []*gloas.BuilderPendingWithdrawal
 	delayedBuilderPaymentRefs []uint16                  // references to the slots of the delayed builder payments
@@ -244,7 +246,13 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 	validators := state.Validators
 	balances := state.Balances
 
-	if cache != nil && state.Version >= spec.DataVersionElectra && len(state.PendingDeposits) > 0 {
+	if state.Version == spec.DataVersionIzar {
+		s.pendingValidatorDeposits = state.PendingValidatorDeposits
+		if cache != nil {
+			s.coreBalance = izarCoreBalance(state, cache.indexer.consensusPool.GetChainState().EpochOfSlot(state.Slot))
+		}
+	}
+	if cache != nil && (len(state.PendingDeposits) > 0 || len(state.PendingValidatorDeposits) > 0) {
 		chainState := cache.indexer.consensusPool.GetChainState()
 		finalizedEpoch, _ := chainState.GetFinalizedCheckpoint()
 		if chainState.EpochOfSlot(state.Slot) > finalizedEpoch {
@@ -260,22 +268,24 @@ func (s *epochState) processState(state *all.BeaconState, cache *epochCache) err
 				hezeForkEpoch = &e
 			}
 			stateEpoch := chainState.EpochOfSlot(state.Slot)
-			projectedValidators, projectedBalances := cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
-				izar: state.Version == spec.DataVersionIzar,
-				sweepThreshold: func(withdrawalCredentials []byte) phase0.Gwei {
-					return statetransition.DepositSweepThreshold(specs, withdrawalCredentials)
-				},
-				genesisForkVersion:         specs.GenesisForkVersion,
-				currentEpoch:               stateEpoch,
-				depositBalanceToConsume:    state.DepositBalanceToConsume,
-				maxPendingDepositsPerEpoch: specs.MaxPendingDepositsPerEpoch,
-				gloasForkEpoch:             gloasForkEpoch,
-				hezeForkEpoch:              hezeForkEpoch,
-				churnLimit: func(totalActiveBalance uint64) uint64 {
-					// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
-					return chainState.GetActivationChurnLimit(stateEpoch, totalActiveBalance)
-				},
-			})
+			var projectedValidators []*all.Validator
+			var projectedBalances []phase0.Gwei
+			if state.Version == spec.DataVersionIzar {
+				projectedValidators, projectedBalances = projectIzarDeposits(state, specs, stateEpoch, s.coreBalance)
+			} else {
+				projectedValidators, projectedBalances = cache.indexer.pendingValidators.project(state.Validators, state.PendingDeposits, pendingProjectionInput{
+					genesisForkVersion:         specs.GenesisForkVersion,
+					currentEpoch:               stateEpoch,
+					depositBalanceToConsume:    state.DepositBalanceToConsume,
+					maxPendingDepositsPerEpoch: specs.MaxPendingDepositsPerEpoch,
+					gloasForkEpoch:             gloasForkEpoch,
+					hezeForkEpoch:              hezeForkEpoch,
+					churnLimit: func(totalActiveBalance uint64) uint64 {
+						// Deposits consume the activation-only churn budget from Gloas on (EIP-8061).
+						return chainState.GetActivationChurnLimit(stateEpoch, totalActiveBalance)
+					},
+				})
+			}
 			if len(projectedValidators) > 0 {
 				validators = make([]*all.Validator, 0, realValidatorCount+len(projectedValidators))
 				validators = append(validators, state.Validators...)

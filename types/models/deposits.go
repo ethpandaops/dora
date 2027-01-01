@@ -90,6 +90,7 @@ type DepositsPageDataQueuedDeposit struct {
 	Index                 uint64                                  `json:"index"`
 	HasIndex              bool                                    `json:"has_index"`
 	PublicKey             []byte                                  `json:"pubkey" ssz-size:"48"`
+	ExecutionAddress      []byte                                  `json:"execution_address,omitempty" ssz-size:"?,1" ssz-max:"20"`
 	Withdrawalcredentials []byte                                  `json:"wtdcreds" ssz-size:"32"`
 	Amount                uint64                                  `json:"amount"`
 	QueuePosition         uint64                                  `json:"queue_position"`
