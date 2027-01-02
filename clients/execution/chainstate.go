@@ -19,8 +19,9 @@ var DefaultSystemContractAddresses = map[string]common.Address{
 	rpc.WithdrawalRequestContract:              common.HexToAddress("0x00000961Ef480Eb55e80D19ad83579A64c007002"),
 	rpc.BuilderDepositRequestContract:          common.HexToAddress("0x0000bFF46984e3725691FA540a8C7589300D8282"),
 	rpc.BuilderExitRequestContract:             common.HexToAddress("0x000064D678505ad48F8cCb093BC65613800E8282"),
-	rpc.ValidatorPQRegistrationRequestContract: common.HexToAddress("0x0000A087e18201ADFAb5f03b33Cb571F7E158344"),
-	rpc.BuilderPQRegistrationRequestContract:   common.HexToAddress("0x00001d225e8c1148b8f9C412a514727f9808ee20"),
+	rpc.ValidatorPQRegistrationRequestContract: common.HexToAddress("0x8874C93c00294137fc7f76089058d1cdf40A8483"),
+	rpc.BuilderPQRegistrationRequestContract:   common.HexToAddress("0xB02e5E352e1aBbD14eBB6968110CAc90270b8483"),
+	rpc.LeanXMSSVerifierContract:               common.HexToAddress("0x0435CdB9d078c10dD7bf49838f916C1A260c8483"),
 	rpc.BeaconRootsContract:                    common.HexToAddress("0x000F3df6D732807Ef1319fB7B8bB8522d0Beac02"),
 	rpc.HistoryStorageContract:                 common.HexToAddress("0x0000F90827F1C53a10cb7A02335B175320002935"),
 }

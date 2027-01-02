@@ -544,6 +544,7 @@ func resolveSystemContractAddresses(specs *consensus.ChainSpec, execChainState *
 	hezeLabels := map[string]string{
 		exerpc.ValidatorPQRegistrationRequestContract: "Validator PQ Registration (EIP-8483)",
 		exerpc.BuilderPQRegistrationRequestContract:   "Builder PQ Registration (EIP-8483)",
+		exerpc.LeanXMSSVerifierContract:               "leanXMSS Verifier (EIP-8483)",
 	}
 	result := make(map[common.Address]string, len(labels)+len(hezeLabels)+2)
 

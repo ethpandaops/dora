@@ -17,6 +17,7 @@ import (
 func TestResolveSystemContractAddressesEIP8483Gating(t *testing.T) {
 	defaultValPQ := execution.DefaultSystemContractAddresses[exerpc.ValidatorPQRegistrationRequestContract]
 	defaultBldPQ := execution.DefaultSystemContractAddresses[exerpc.BuilderPQRegistrationRequestContract]
+	defaultVerPQ := execution.DefaultSystemContractAddresses[exerpc.LeanXMSSVerifierContract]
 	overrideValPQ := common.HexToAddress("0x0000000000000000000000000000000000008483")
 	overrideBldPQ := common.HexToAddress("0x0000000000000000000000000000000000008484")
 
@@ -53,6 +54,9 @@ func TestResolveSystemContractAddressesEIP8483Gating(t *testing.T) {
 				}
 				if _, ok := addrs[defaultBldPQ]; ok {
 					t.Errorf("pre-Heze unexpectedly included default builder PQ contract %s", defaultBldPQ.Hex())
+				}
+				if _, ok := addrs[defaultVerPQ]; ok {
+					t.Errorf("pre-Heze unexpectedly included default leanXMSS verifier %s", defaultVerPQ.Hex())
 				}
 			}
 		}
@@ -91,6 +95,9 @@ func TestResolveSystemContractAddressesEIP8483Gating(t *testing.T) {
 			}
 			if addrs[defaultBldPQ] != "Builder PQ Registration (EIP-8483)" {
 				t.Errorf("builder PQ label = %q, want EIP-8483 label", addrs[defaultBldPQ])
+			}
+			if addrs[defaultVerPQ] != "leanXMSS Verifier (EIP-8483)" {
+				t.Errorf("leanXMSS verifier label = %q, want EIP-8483 label", addrs[defaultVerPQ])
 			}
 		}
 	})

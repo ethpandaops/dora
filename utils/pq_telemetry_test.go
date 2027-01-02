@@ -149,3 +149,20 @@ func TestPrecompileDetectionAndInnerOnlyTraceCounting(t *testing.T) {
 		t.Fatalf("inner counts = %+v, want {EcRecover:2 P256Verify:1}", counts)
 	}
 }
+
+func TestLeanXMSSVerifierAnd160BitLeanSphincsConstants(t *testing.T) {
+	verifier := common.HexToAddress("0x0435CdB9d078c10dD7bf49838f916C1A260c8483")
+	if !IsLeanXMSSVerifierAddress(verifier[:]) {
+		t.Fatalf("expected %s to match IsLeanXMSSVerifierAddress", verifier.Hex())
+	}
+	if IsLeanXMSSVerifierAddress(common.HexToAddress("0x0000A087e18201ADFAb5f03b33Cb571F7E158344").Bytes()) {
+		t.Fatalf("unexpected match for non-verifier address")
+	}
+	if IsLeanXMSSVerifierAddress([]byte{0x04, 0x35}) {
+		t.Fatalf("unexpected match for short slice")
+	}
+	if LeanSphincs160PublicKeyLength != 40 || LeanSphincs160MessageLength != 40 || LeanSphincs160ClaimLength != 82 || LeanSphincs160SignatureLength != 6772 || LeanSphincs160ProofLength != 6772 {
+		t.Fatalf("unexpected 160-bit leanSPHINCS lengths: pk=%d msg=%d claim=%d sig=%d proof=%d",
+			LeanSphincs160PublicKeyLength, LeanSphincs160MessageLength, LeanSphincs160ClaimLength, LeanSphincs160SignatureLength, LeanSphincs160ProofLength)
+	}
+}
